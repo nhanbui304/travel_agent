@@ -140,10 +140,6 @@ khai OAuth Web riêng cho từng user.
 
 ## Demo
 
-Giao diện Streamlit khi chạy local được minh họa bằng screenshot trong phần
-demo của project. Để đưa ảnh vào repository, lưu screenshot tại
-`docs/images/streamlit-demo.png` rồi thêm:
-
 ```markdown
 ![Streamlit demo](docs/images/streamlit-demo.png)
 ```
