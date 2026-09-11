@@ -20,8 +20,7 @@ Trợ lý lập kế hoạch du lịch bằng tiếng Việt. Ứng dụng nghi�
 - **LangGraph**: điều phối workflow
 - **Agno**: xây dựng Researcher và Planner agent
 - **OpenAI-compatible API**: OpenRouter hoặc provider tương thích khác
-- **SerpAPI**: tìm kiếm web, chuyến bay và khách sạn
-- **httpx + trafilatura**: fetch và trích xuất nội dung web
+- **SerpAPI**: tìm kiếm địa điểm du lịch, chuyến bay và khách sạn
 - **icalendar**: xuất lịch `.ics`
 - **Google Calendar API**: tạo calendar riêng khi chạy local
 
@@ -140,9 +139,8 @@ khai OAuth Web riêng cho từng user.
 
 ## Demo
 
-```markdown
 ![Streamlit demo](docs/images/streamlit-demo.png)
-```
+
 
 ## Kiểm tra
 
