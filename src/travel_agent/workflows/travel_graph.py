@@ -8,7 +8,7 @@ from langgraph.graph import END, START, StateGraph
 
 from travel_agent.agents.planner import create_planner
 from travel_agent.agents.researcher import create_researcher
-from travel_agent.config.settings import settings
+from travel_agent.config.settings import Settings, settings
 from travel_agent.models.itinerary import Itinerary
 from travel_agent.models.workflow_state import TravelWorkflowState
 from travel_agent.prompts.planner_prompts import PLANNER_REPAIR_REQUEST, PLANNER_REQUEST
