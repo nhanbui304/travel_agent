@@ -18,10 +18,12 @@ from travel_agent.services.travel_search_service import TravelSearchService
 from travel_agent.services.web_content_service import fetch_source_pages
 
 
+
 class TravelGraph:
-	def __init__(self):
-		self.researcher = create_researcher()
-		self.planner = create_planner()
+	def __init__(self, config: Settings = settings):
+		self.config = config
+		self.researcher = create_researcher(config)
+		self.planner = create_planner(config)
 		self.graph = self._build_graph()
 
 	def invoke(self, state: TravelWorkflowState) -> Itinerary:
@@ -77,7 +79,7 @@ class TravelGraph:
 		departure_airport = preferences.departure_airport
 		if not departure_airport:
 			raise ValueError("Departure airport IATA code is required for flight search.")
-		service = TravelSearchService(settings.serpapi_api_key)
+		service = TravelSearchService(self.config.serpapi_api_key)
 		flights = service.search_flights(
 			departure_id=departure_airport,
 			arrival_id=preferences.arrival_airport,
@@ -92,7 +94,7 @@ class TravelGraph:
 
 	def _search_hotels(self, state: TravelWorkflowState) -> dict:
 		preferences = state["preferences"]
-		service = TravelSearchService(settings.serpapi_api_key)
+		service = TravelSearchService(self.config.serpapi_api_key)
 		hotels = service.search_hotels(
 			destination=preferences.destination,
 			check_in_date=preferences.start_date,

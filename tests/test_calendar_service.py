@@ -40,6 +40,18 @@ def test_parser_accepts_markdown_headings_and_unbulleted_timed_lines():
 	assert itinerary.days[0].activities[0].start_time.hour == 8
 
 
+def test_parser_accepts_day_heading_without_title_separator():
+	itinerary = parse_itinerary_text(
+		"""### Ngày 1
+08:00 SA Tham quan Hồ Gươm
+"""
+	)
+
+	assert len(itinerary.days) == 1
+	assert itinerary.days[0].day_number == 1
+	assert itinerary.days[0].activities[0].title == "Tham quan Hồ Gươm"
+
+
 def test_parser_accepts_vietnamese_day_and_time_markers():
 	itinerary = parse_itinerary_text(
 		"""### Ngày 1: Khám phá Nha Trang

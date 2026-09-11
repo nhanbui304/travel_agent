@@ -2,12 +2,13 @@ from datetime import date
 
 from travel_agent.models.itinerary import Itinerary
 from travel_agent.models.travel_preferences import TravelPreferences
+from travel_agent.config.settings import Settings, settings
 from travel_agent.workflows.travel_graph import TravelGraph, _destination_airport
 
 
 class TravelWorkflow:
-	def __init__(self):
-		self.graph = TravelGraph()
+	def __init__(self, config: Settings = settings):
+		self.graph = TravelGraph(config)
 
 	def generate(
 		self,

@@ -9,7 +9,8 @@ _TIME_PATTERN = re.compile(
 	re.IGNORECASE,
 )
 _DAY_PATTERN = re.compile(
-	r"^\s*#{0,6}\s*\**(?:Day|Ngày)\s+(?P<number>\d+)\s*:\s*(?P<title>.*?)\**\s*$",
+	r"^\s*#{0,6}\s*\**(?:Day|Ngày)\s+(?P<number>\d+)"
+	r"\s*(?::\s*|-\s+)?(?P<title>.*?)\**\s*$",
 	re.IGNORECASE,
 )
 _ACTIVITY_PATTERN = re.compile(r"^\s*[-*]\s+(?P<content>.+?)\s*$")

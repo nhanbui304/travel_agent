@@ -3,20 +3,20 @@ from textwrap import dedent
 from agno.agent import Agent
 from agno.models.openai import OpenAIChat
 
-from travel_agent.config.settings import settings
+from travel_agent.config.settings import Settings, settings
 
 
-def create_planner() -> Agent:
+def create_planner(config: Settings = settings) -> Agent:
 	return Agent(
 		name="Planner",
 		role="Generates a draft itinerary from travel research",
 		model=OpenAIChat(
-			id=settings.llm_model,
-			api_key=settings.llm_api_key,
-			base_url=settings.llm_base_url,
-			max_completion_tokens=settings.llm_max_tokens,
+			id=config.llm_model,
+			api_key=config.llm_api_key,
+			base_url=config.llm_base_url,
+			max_completion_tokens=config.llm_max_tokens,
 			reasoning_effort="none",
-			timeout=settings.llm_timeout,
+			timeout=config.llm_timeout,
 			max_retries=1,
 		),
 		# Local development option:
