@@ -3,7 +3,10 @@ from datetime import date
 from icalendar import Calendar
 
 from travel_agent.services.calendar_service import generate_ics_content
-from travel_agent.services.itinerary_service import parse_itinerary_text
+from travel_agent.services.itinerary_service import (
+	needs_itinerary_cleanup,
+	parse_itinerary_text,
+)
 
 
 def test_timed_activities_become_separate_events():
@@ -86,3 +89,25 @@ def test_parser_uses_corrected_activity_and_removes_meta_notes():
 	activity = itinerary.days[0].activities[0]
 	assert activity.title == "Tham quan Bảo tàng Hồ Chí Minh"
 	assert activity.start_time.hour == 11
+
+
+def test_parser_ignores_source_and_note_lines():
+	itinerary = parse_itinerary_text(
+		"""### Ngày 1: Khám phá
+08:00 SA Tham quan Hồ Gươm
+URL:** [Hồ Gươm](https://example.com/ho-guom)
+Lưu ý: Kiểm tra giờ mở cửa
+10:00 SA Tham quan Phố cổ
+"""
+	)
+
+	assert [activity.title for activity in itinerary.days[0].activities] == [
+		"Tham quan Hồ Gươm",
+		"Tham quan Phố cổ",
+	]
+
+
+def test_cleanup_detector_catches_mixed_language_and_malformed_times():
+	assert needs_itinerary_cleanup("13:30 SA Đoán仔 Quan Âm Pagoda") is True
+	assert needs_itinerary_cleanup("15:00 SA Mua quà souvenirs") is True
+	assert needs_itinerary_cleanup("08:00 SA Tham quan Hồ Gươm") is False

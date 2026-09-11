@@ -3,6 +3,7 @@ from datetime import date
 from travel_agent.models.travel_preferences import TravelPreferences
 from travel_agent.services import travel_search_service
 from travel_agent.services.web_content_service import extract_urls
+from travel_agent.workflows.travel_graph import _planner_context
 
 
 def test_flight_and_hotel_search_are_opt_in():
@@ -58,3 +59,21 @@ def test_extract_urls_ignores_local_urls_and_limits_sources():
 		"https://example.com/a",
 		"https://example.com/b",
 	]
+
+
+def test_planner_context_is_capped_for_small_models():
+	context = _planner_context(
+		{
+			"research_results": "r" * 20000,
+			"fetched_pages": [
+				{"url": "https://example.com", "content": "p" * 10000}
+			],
+			"flight_results": [],
+			"hotel_results": [],
+		}
+	)
+
+	assert "r" * 10000 in context
+	assert "r" * 10001 not in context
+	assert "p" * 2000 in context
+	assert "p" * 2001 not in context

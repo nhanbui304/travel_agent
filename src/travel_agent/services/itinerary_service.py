@@ -24,6 +24,25 @@ _META_NOTE_PATTERN = re.compile(
 	r"\s*\((?:cần|phải|đúng là|trùng lặp|lỗi|cần làm rõ|cần xác thực).*?\)",
 	re.IGNORECASE,
 )
+_NON_ACTIVITY_PREFIX_PATTERN = re.compile(
+	r"^\s*(?:url|lưu ý|ghi chú|thời gian tự do|kết thúc chuyến)\s*[:：]",
+	re.IGNORECASE,
+)
+_CLEANUP_TOKEN_PATTERN = re.compile(
+	r"\b(?:old quarter|souvenirs|basement|déjeuner|visit|explore|lunch|breakfast)\b",
+	re.IGNORECASE,
+)
+_FOREIGN_CHARACTER_PATTERN = re.compile(r"[\u3400-\u9fff\ud800-\udfff]")
+
+
+def needs_itinerary_cleanup(plan_text: str) -> bool:
+	"""Detect common small-model output problems without judging valid place names."""
+	return bool(
+		_CLEANUP_TOKEN_PATTERN.search(plan_text)
+		or _FOREIGN_CHARACTER_PATTERN.search(plan_text)
+		or re.search(r"URL\s*:\s*\*", plan_text, re.IGNORECASE)
+		or re.search(r"\b(?:1[3-9]|2[0-3]):\d{2}\s*(?:SA|AM|CH|PM)\b", plan_text, re.IGNORECASE)
+	)
 
 
 def _parse_time(value: str) -> time | None:
@@ -78,6 +97,8 @@ def parse_itinerary_text(plan_text: str) -> Itinerary:
 			continue
 
 		content = _clean_activity_content(_clean_markdown(activity_match.group("content")))
+		if _NON_ACTIVITY_PREFIX_PATTERN.match(content):
+			continue
 		time_match = _TIME_PATTERN.search(content)
 		start_time = _parse_time(content) if time_match else None
 		title = content

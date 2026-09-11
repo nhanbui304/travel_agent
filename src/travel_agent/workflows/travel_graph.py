@@ -11,11 +11,35 @@ from travel_agent.agents.researcher import create_researcher
 from travel_agent.config.settings import Settings, settings
 from travel_agent.models.itinerary import Itinerary
 from travel_agent.models.workflow_state import TravelWorkflowState
-from travel_agent.prompts.planner_prompts import PLANNER_REPAIR_REQUEST, PLANNER_REQUEST
+from travel_agent.prompts.planner_prompts import (
+	PLANNER_CLEANUP_REQUEST,
+	PLANNER_REPAIR_REQUEST,
+	PLANNER_REQUEST,
+)
 from travel_agent.prompts.researcher_prompts import RESEARCH_REQUEST
-from travel_agent.services.itinerary_service import parse_itinerary_text
+from travel_agent.services.itinerary_service import (
+	needs_itinerary_cleanup,
+	parse_itinerary_text,
+)
 from travel_agent.services.travel_search_service import TravelSearchService
 from travel_agent.services.web_content_service import fetch_source_pages
+
+
+def _planner_context(state: TravelWorkflowState) -> str:
+	"""Keep external research within a context budget suitable for small models."""
+	research = str(state.get("research_results", ""))[:10000]
+	pages = [
+		{"url": page.get("url", ""), "content": page.get("content", "")[:2000]}
+		for page in state.get("fetched_pages", [])[:5]
+	]
+	flights = state.get("flight_results", [])[:4]
+	hotels = state.get("hotel_results", [])[:4]
+	return (
+		f"Nghiên cứu:\n{research}\n"
+		f"Nguồn web chọn lọc:\n{pages}\n"
+		f"Chuyến bay:\n{flights}\n"
+		f"Khách sạn:\n{hotels}"
+	)
 
 
 
@@ -105,15 +129,7 @@ class TravelGraph:
 
 	def _plan_itinerary(self, state: TravelWorkflowState) -> dict:
 		preferences = state["preferences"]
-		research_results = (
-			state.get("research_results", "")
-			+ "\nNội dung các trang nguồn đã trích xuất:\n"
-			+ str(state.get("fetched_pages", []))
-			+ "\nFlight results:\n"
-			+ str(state.get("flight_results", []))
-			+ "\nHotel results:\n"
-			+ str(state.get("hotel_results", []))
-		)
+		research_results = _planner_context(state)
 		prompt = PLANNER_REQUEST.format(
 			destination=preferences.destination,
 			num_days=preferences.num_days,
@@ -147,6 +163,15 @@ class TravelGraph:
 			if not response.content:
 				raise ValueError("LLM trả về nội dung rỗng khi sửa lại lịch trình.")
 			itinerary = parse_itinerary_text(response.content)
+		if needs_itinerary_cleanup(itinerary.raw_text):
+			cleanup_prompt = PLANNER_CLEANUP_REQUEST.format(
+				itinerary=itinerary.raw_text[:12000],
+			)
+			response = self.planner.run(cleanup_prompt, stream=False)
+			if response.content:
+				cleaned_itinerary = parse_itinerary_text(response.content)
+				if cleaned_itinerary.days:
+					itinerary = cleaned_itinerary
 		itinerary.start_date = preferences.start_date
 		itinerary.flight_results = state.get("flight_results", [])
 		itinerary.hotel_results = state.get("hotel_results", [])

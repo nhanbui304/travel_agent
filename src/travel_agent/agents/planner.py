@@ -30,9 +30,8 @@ def create_planner(config: Settings = settings) -> Agent:
 		),
 		instructions=[
 			"Use one heading in the exact form '### Ngày N: Tiêu đề' for each day.",
-			"Put every activity with a specific time on its own line.",
-			"Use times such as '10:00 SA Tham quan ...' whenever the schedule is known.",
-			"Include source URLs where possible and never invent facts or availability.",
+			"Write 3-5 concrete activities per day in natural Vietnamese, with a time on every line.",
+			"Do not copy source typos, mix languages, or output separate URL/note lines.",
 		],
 		add_datetime_to_context=True,
 	)

@@ -45,8 +45,8 @@ def _render_runtime_settings():
 
 
 def run_app() -> None:
-	st.title("Trợ lý lập kế hoạch du lịch AI")
-	st.caption("Nghiên cứu điểm đến và biến lịch trình theo giờ thành sự kiện lịch.")
+	st.title("Đi đây đi đó")
+	st.caption("Lên plan đi du lịch chỉ trong vài giây.")
 	initialize_session_state()
 	runtime_settings = _render_runtime_settings()
 
