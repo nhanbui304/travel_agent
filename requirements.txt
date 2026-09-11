@@ -1,0 +1,14 @@
+streamlit
+agno>=2.2.10
+openai
+google-search-results
+icalendar
+python-dotenv
+pytest
+google-api-python-client
+google-auth-httplib2
+google-auth-oauthlib
+langgraph
+httpx
+trafilatura
+langgraph-cli[inmem]

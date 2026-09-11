@@ -1,0 +1,76 @@
+from datetime import date
+
+from icalendar import Calendar
+
+from travel_agent.services.calendar_service import generate_ics_content
+from travel_agent.services.itinerary_service import parse_itinerary_text
+
+
+def test_timed_activities_become_separate_events():
+	text = """Day 1: Arrival and Exploration
+- 10:00 AM: Visit Ho Chi Minh Mausoleum
+- 12:30 PM: Enjoy lunch near the mausoleum
+- 2:00 PM: Explore One Pillar Pagoda
+"""
+
+	itinerary = parse_itinerary_text(text)
+	content = generate_ics_content(itinerary, date(2026, 9, 11))
+	calendar = Calendar.from_ical(content)
+	events = [component for component in calendar.walk() if component.name == "VEVENT"]
+
+	assert len(events) == 3
+	assert events[0].get("summary") == "Visit Ho Chi Minh Mausoleum"
+	assert events[0].get("dtstart").dt.hour == 10
+	assert events[0].get("dtend").dt.hour == 12
+
+
+def test_parser_accepts_markdown_headings_and_unbulleted_timed_lines():
+	text = """### Day 1: Exploring Hanoi's Old Quarter[](http://localhost:8501/#day-1)
+
+08:00 AM Start with breakfast at Cafe Pho Co ([https://example.com/cafe](https://example.com/cafe))
+09:30 AM Visit Dong Xuan Market ([https://example.com/market](https://example.com/market))
+12:00 PM Enjoy lunch at a local restaurant
+"""
+
+	itinerary = parse_itinerary_text(text)
+
+	assert len(itinerary.days) == 1
+	assert len(itinerary.days[0].activities) == 3
+	assert itinerary.days[0].activities[0].title.startswith("Start with breakfast")
+	assert itinerary.days[0].activities[0].start_time.hour == 8
+
+
+def test_parser_accepts_vietnamese_day_and_time_markers():
+	itinerary = parse_itinerary_text(
+		"""### Ngày 1: Khám phá Nha Trang
+08:00 SA Ăn sáng tại chợ địa phương
+02:00 CH Tham quan Tháp Bà Ponagar
+"""
+	)
+
+	assert len(itinerary.days) == 1
+	assert itinerary.days[0].activities[0].start_time.hour == 8
+	assert itinerary.days[0].activities[1].start_time.hour == 14
+
+
+def test_parser_keeps_activity_when_llm_returns_invalid_time():
+	itinerary = parse_itinerary_text(
+		"""### Ngày 1: Khám phá
+25:00 CH Hoạt động có giờ không hợp lệ
+"""
+	)
+
+	assert len(itinerary.days[0].activities) == 1
+	assert itinerary.days[0].activities[0].start_time is None
+
+
+def test_parser_uses_corrected_activity_and_removes_meta_notes():
+	itinerary = parse_itinerary_text(
+		"""### Ngày 1: Khám phá Hà Nội
+11:00 AM Tham quan chùa Linh Mụ (đúng là Huế – lỗi!) → Sửa lại: 11:00 SA Tham quan Bảo tàng Hồ Chí Minh (cần kiểm tra giờ mở cửa)
+"""
+	)
+
+	activity = itinerary.days[0].activities[0]
+	assert activity.title == "Tham quan Bảo tàng Hồ Chí Minh"
+	assert activity.start_time.hour == 11

@@ -1,0 +1,175 @@
+from dataclasses import asdict
+from typing import Literal
+
+from datetime import date
+
+from agno.run.agent import RunOutput
+from langgraph.graph import END, START, StateGraph
+
+from travel_agent.agents.planner import create_planner
+from travel_agent.agents.researcher import create_researcher
+from travel_agent.config.settings import settings
+from travel_agent.models.itinerary import Itinerary
+from travel_agent.models.workflow_state import TravelWorkflowState
+from travel_agent.prompts.planner_prompts import PLANNER_REPAIR_REQUEST, PLANNER_REQUEST
+from travel_agent.prompts.researcher_prompts import RESEARCH_REQUEST
+from travel_agent.services.itinerary_service import parse_itinerary_text
+from travel_agent.services.travel_search_service import TravelSearchService
+from travel_agent.services.web_content_service import fetch_source_pages
+
+
+class TravelGraph:
+	def __init__(self):
+		self.researcher = create_researcher()
+		self.planner = create_planner()
+		self.graph = self._build_graph()
+
+	def invoke(self, state: TravelWorkflowState) -> Itinerary:
+		result = self.graph.invoke(state)
+		return result["itinerary"]
+
+	def _build_graph(self):
+		builder = StateGraph(TravelWorkflowState)
+		builder.add_node("research", self._research)
+		builder.add_node("fetch_sources", self._fetch_sources)
+		builder.add_node("search_flights", self._search_flights)
+		builder.add_node("route_hotels", lambda _: {})
+		builder.add_node("search_hotels", self._search_hotels)
+		builder.add_node("plan_itinerary", self._plan_itinerary)
+		builder.add_edge(START, "research")
+		builder.add_edge("research", "fetch_sources")
+		builder.add_conditional_edges(
+			"fetch_sources",
+			self._route_flights,
+			{"search_flights": "search_flights", "route_hotels": "route_hotels"},
+		)
+		builder.add_conditional_edges(
+			"search_flights",
+			self._route_hotels,
+			{"search_hotels": "search_hotels", "plan_itinerary": "plan_itinerary"},
+		)
+		builder.add_conditional_edges(
+			"route_hotels",
+			self._route_hotels,
+			{"search_hotels": "search_hotels", "plan_itinerary": "plan_itinerary"},
+		)
+		builder.add_conditional_edges(
+			"search_hotels",
+			lambda _: "plan_itinerary",
+			{"plan_itinerary": "plan_itinerary"},
+		)
+		builder.add_edge("plan_itinerary", END)
+		return builder.compile()
+
+	def _research(self, state: TravelWorkflowState) -> dict:
+		preferences = state["preferences"]
+		result: RunOutput = self.researcher.run(
+			RESEARCH_REQUEST.format(
+				destination=preferences.destination,
+				num_days=preferences.num_days,
+			),
+			stream=False,
+		)
+		return {"research_results": result.content}
+
+	def _search_flights(self, state: TravelWorkflowState) -> dict:
+		preferences = state["preferences"]
+		departure_airport = preferences.departure_airport
+		if not departure_airport:
+			raise ValueError("Departure airport IATA code is required for flight search.")
+		service = TravelSearchService(settings.serpapi_api_key)
+		flights = service.search_flights(
+			departure_id=departure_airport,
+			arrival_id=preferences.arrival_airport,
+			outbound_date=preferences.start_date,
+			return_date=preferences.end_date,
+		)
+		return {"flight_results": [asdict(flight) for flight in flights]}
+
+	def _fetch_sources(self, state: TravelWorkflowState) -> dict:
+		pages = fetch_source_pages(state.get("research_results", ""))
+		return {"fetched_pages": pages}
+
+	def _search_hotels(self, state: TravelWorkflowState) -> dict:
+		preferences = state["preferences"]
+		service = TravelSearchService(settings.serpapi_api_key)
+		hotels = service.search_hotels(
+			destination=preferences.destination,
+			check_in_date=preferences.start_date,
+			check_out_date=preferences.end_date,
+			adults=preferences.adults,
+		)
+		return {"hotel_results": [asdict(hotel) for hotel in hotels]}
+
+	def _plan_itinerary(self, state: TravelWorkflowState) -> dict:
+		preferences = state["preferences"]
+		research_results = (
+			state.get("research_results", "")
+			+ "\nNội dung các trang nguồn đã trích xuất:\n"
+			+ str(state.get("fetched_pages", []))
+			+ "\nFlight results:\n"
+			+ str(state.get("flight_results", []))
+			+ "\nHotel results:\n"
+			+ str(state.get("hotel_results", []))
+		)
+		prompt = PLANNER_REQUEST.format(
+			destination=preferences.destination,
+			num_days=preferences.num_days,
+			research_results=research_results,
+		)
+		response: RunOutput = self.planner.run(prompt, stream=False)
+		if not response.content:
+			raise ValueError(
+				"LLM không trả về nội dung. Model có thể bị rate-limit hoặc hết token; "
+				"hãy đổi LLM_MODEL sang model cố định và thử lại."
+			)
+		itinerary = parse_itinerary_text(response.content)
+		if not itinerary.days:
+			raise ValueError(
+				"LLM không trả về lịch trình hợp lệ. Hãy kiểm tra LLM_MODEL/API key "
+				"hoặc thử lại với model khác."
+			)
+		day_numbers = {day.day_number for day in itinerary.days}
+		expected_days = set(range(1, preferences.num_days + 1))
+		if day_numbers != expected_days:
+			missing_days = ", ".join(
+				str(day_number) for day_number in sorted(expected_days - day_numbers)
+			)
+			repair_prompt = PLANNER_REPAIR_REQUEST.format(
+				destination=preferences.destination,
+				num_days=preferences.num_days,
+				missing_days=missing_days or "Không có ngày liên tục hoặc có ngày thừa",
+				research_results=research_results,
+			)
+			response = self.planner.run(repair_prompt, stream=False)
+			if not response.content:
+				raise ValueError("LLM trả về nội dung rỗng khi sửa lại lịch trình.")
+			itinerary = parse_itinerary_text(response.content)
+		itinerary.start_date = preferences.start_date
+		itinerary.flight_results = state.get("flight_results", [])
+		itinerary.hotel_results = state.get("hotel_results", [])
+		return {"itinerary": itinerary}
+
+	@staticmethod
+	def _route_flights(state: TravelWorkflowState) -> Literal["search_flights", "route_hotels"]:
+		return "search_flights" if state["preferences"].include_flights else "route_hotels"
+
+	@staticmethod
+	def _route_hotels(state: TravelWorkflowState) -> Literal["search_hotels", "plan_itinerary"]:
+		return "search_hotels" if state["preferences"].include_hotels else "plan_itinerary"
+
+
+def _destination_airport(destination: str) -> str:
+	"""Resolve common Vietnamese destinations to airport codes."""
+	airport_codes = {
+		"hanoi": "HAN",
+		"ha noi": "HAN",
+		"ho chi minh": "SGN",
+		"ho chi minh city": "SGN",
+		"saigon": "SGN",
+		"da nang": "DAD",
+		"danang": "DAD",
+		"phu quoc": "PQC",
+		"nha trang": "CXR",
+	}
+	return airport_codes.get(destination.lower().strip(), destination.upper()[:3])

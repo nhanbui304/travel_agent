@@ -1,0 +1,38 @@
+from datetime import date
+
+from travel_agent.models.itinerary import Itinerary
+from travel_agent.models.travel_preferences import TravelPreferences
+from travel_agent.workflows.travel_graph import TravelGraph, _destination_airport
+
+
+class TravelWorkflow:
+	def __init__(self):
+		self.graph = TravelGraph()
+
+	def generate(
+		self,
+		destination: str,
+		num_days: int,
+		start_date: date | None = None,
+		include_flights: bool = False,
+		include_hotels: bool = False,
+		departure_airport: str = "",
+		adults: int = 2,
+	) -> Itinerary:
+		preferences = TravelPreferences(
+			destination=destination,
+			num_days=num_days,
+			start_date=start_date or date.today(),
+			include_flights=include_flights,
+			include_hotels=include_hotels,
+			departure_airport=departure_airport,
+			arrival_airport=_destination_airport(destination),
+			adults=adults,
+		)
+		return self.graph.invoke(
+			{
+				"preferences": preferences,
+				"flight_results": [],
+				"hotel_results": [],
+			}
+		)

@@ -1,0 +1,95 @@
+import re
+from datetime import time
+
+from travel_agent.models.itinerary import Itinerary, ItineraryActivity, ItineraryDay
+
+
+_TIME_PATTERN = re.compile(
+	r"(?P<hour>\d{1,2})(?::(?P<minute>\d{2}))?\s*(?P<meridiem>a\.?m\.?|p\.?m\.?|sa|ch)",
+	re.IGNORECASE,
+)
+_DAY_PATTERN = re.compile(
+	r"^\s*#{0,6}\s*\**(?:Day|Ngày)\s+(?P<number>\d+)\s*:\s*(?P<title>.*?)\**\s*$",
+	re.IGNORECASE,
+)
+_ACTIVITY_PATTERN = re.compile(r"^\s*[-*]\s+(?P<content>.+?)\s*$")
+_TIMED_ACTIVITY_PATTERN = re.compile(
+	r"^\s*(?P<content>\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?|sa|ch).+?)\s*$",
+	re.IGNORECASE,
+)
+_MARKDOWN_LINK_PATTERN = re.compile(r"\[([^\]]+)\]\([^)]*\)")
+_CORRECTION_PATTERN = re.compile(r"(?:→|->)\s*Sửa lại\s*:\s*(?P<replacement>.+)$", re.IGNORECASE)
+_META_NOTE_PATTERN = re.compile(
+	r"\s*\((?:cần|phải|đúng là|trùng lặp|lỗi|cần làm rõ|cần xác thực).*?\)",
+	re.IGNORECASE,
+)
+
+
+def _parse_time(value: str) -> time | None:
+	match = _TIME_PATTERN.search(value)
+	if not match:
+		return None
+
+	hour = int(match.group("hour"))
+	minute = int(match.group("minute") or 0)
+	meridiem = match.group("meridiem").lower().replace(".", "")
+	if hour < 1 or hour > 12 or minute > 59:
+		return None
+	if meridiem in {"pm", "ch"} and hour != 12:
+		hour += 12
+	if meridiem in {"am", "sa"} and hour == 12:
+		hour = 0
+	return time(hour=hour, minute=minute)
+
+
+def _clean_markdown(value: str) -> str:
+	return value.strip().strip("*").strip()
+
+
+def _clean_title(value: str) -> str:
+	return _MARKDOWN_LINK_PATTERN.sub(r"\1", _clean_markdown(value))
+
+
+def _clean_activity_content(value: str) -> str:
+	correction_match = _CORRECTION_PATTERN.search(value)
+	if correction_match:
+		value = correction_match.group("replacement")
+	return _META_NOTE_PATTERN.sub("", value).strip()
+
+
+def parse_itinerary_text(plan_text: str) -> Itinerary:
+	"""Parse the planner's Markdown-like output into calendar-ready data."""
+	itinerary = Itinerary(raw_text=plan_text)
+	current_day: ItineraryDay | None = None
+
+	for line in plan_text.splitlines():
+		day_match = _DAY_PATTERN.match(line)
+		if day_match:
+			current_day = ItineraryDay(
+				day_number=int(day_match.group("number")),
+				title=_clean_title(day_match.group("title")),
+			)
+			itinerary.days.append(current_day)
+			continue
+
+		activity_match = _ACTIVITY_PATTERN.match(line) or _TIMED_ACTIVITY_PATTERN.match(line)
+		if not activity_match or current_day is None:
+			continue
+
+		content = _clean_activity_content(_clean_markdown(activity_match.group("content")))
+		time_match = _TIME_PATTERN.search(content)
+		start_time = _parse_time(content) if time_match else None
+		title = content
+		if time_match and start_time:
+			title = _clean_title(content[time_match.end():].lstrip(" :-"))
+
+		current_day.activities.append(
+			ItineraryActivity(
+				day_number=current_day.day_number,
+				title=title or _clean_title(content),
+				description=content,
+				start_time=start_time,
+			)
+		)
+
+	return itinerary
