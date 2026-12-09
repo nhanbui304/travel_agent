@@ -4,8 +4,12 @@ from datetime import time
 from travel_agent.models.itinerary import Itinerary, ItineraryActivity, ItineraryDay
 
 
+# "08:00", "8h30", "08:00 SA", "2 PM". SA/CH/AM/PM must be a standalone word so that
+# e.g. "07:00 CHĂM ..." is read as 07:00, not 19:00.
+_MERIDIEM = r"(?P<meridiem>a\.?m\.?|p\.?m\.?|sa|ch)(?![^\W\d_])"
 _TIME_PATTERN = re.compile(
-	r"(?P<hour>\d{1,2})(?::(?P<minute>\d{2}))?\s*(?P<meridiem>a\.?m\.?|p\.?m\.?|sa|ch)",
+	r"(?<!\d)(?P<hour>\d{1,2})(?:(?:[:hH](?P<minute>\d{2}))(?:\s*" + _MERIDIEM + r")?"
+	r"|\s*" + _MERIDIEM.replace("meridiem", "meridiem_only") + r")",
 	re.IGNORECASE,
 )
 _DAY_PATTERN = re.compile(
@@ -15,9 +19,10 @@ _DAY_PATTERN = re.compile(
 )
 _ACTIVITY_PATTERN = re.compile(r"^\s*[-*]\s+(?P<content>.+?)\s*$")
 _TIMED_ACTIVITY_PATTERN = re.compile(
-	r"^\s*(?P<content>\d{1,2}(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?|sa|ch).+?)\s*$",
+	r"^\s*(?P<content>\d{1,2}(?:[:hH]\d{2}|\s*(?:a\.?m\.?|p\.?m\.?|sa|ch)(?![^\W\d_])).+?)\s*$",
 	re.IGNORECASE,
 )
+_SOURCE_LINK_PATTERN = re.compile(r"\s*\(?\[(?:nguồn|source)[^\]]*\]\([^)]*\)\)?", re.IGNORECASE)
 _MARKDOWN_LINK_PATTERN = re.compile(r"\[([^\]]+)\]\([^)]*\)")
 _CORRECTION_PATTERN = re.compile(r"(?:→|->)\s*Sửa lại\s*:\s*(?P<replacement>.+)$", re.IGNORECASE)
 _META_NOTE_PATTERN = re.compile(
@@ -52,9 +57,14 @@ def _parse_time(value: str) -> time | None:
 
 	hour = int(match.group("hour"))
 	minute = int(match.group("minute") or 0)
-	meridiem = match.group("meridiem").lower().replace(".", "")
-	if hour < 1 or hour > 12 or minute > 59:
+	meridiem = (match.group("meridiem") or match.group("meridiem_only") or "").lower().replace(".", "")
+	if minute > 59:
 		return None
+	if not meridiem:
+		return time(hour=hour, minute=minute) if hour <= 23 else None
+	if hour < 1 or hour > 12:
+		# "13:30 CH" style: the model already used 24h, keep it.
+		return time(hour=hour, minute=minute) if 13 <= hour <= 23 else None
 	if meridiem in {"pm", "ch"} and hour != 12:
 		hour += 12
 	if meridiem in {"am", "sa"} and hour == 12:
@@ -67,7 +77,8 @@ def _clean_markdown(value: str) -> str:
 
 
 def _clean_title(value: str) -> str:
-	return _MARKDOWN_LINK_PATTERN.sub(r"\1", _clean_markdown(value))
+	value = _SOURCE_LINK_PATTERN.sub("", _clean_markdown(value))
+	return _MARKDOWN_LINK_PATTERN.sub(r"\1", value).strip()
 
 
 def _clean_activity_content(value: str) -> str:
@@ -103,7 +114,7 @@ def parse_itinerary_text(plan_text: str) -> Itinerary:
 		start_time = _parse_time(content) if time_match else None
 		title = content
 		if time_match and start_time:
-			title = _clean_title(content[time_match.end():].lstrip(" :-"))
+			title = _clean_title(content[time_match.end():].lstrip(" :-–—"))
 
 		current_day.activities.append(
 			ItineraryActivity(

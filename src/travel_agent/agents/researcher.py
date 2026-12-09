@@ -1,9 +1,9 @@
 from textwrap import dedent
 
 from agno.agent import Agent
-from agno.models.openai import OpenAIChat
 from agno.tools.serpapi import SerpApiTools
 
+from travel_agent.agents.llm import create_chat_model
 from travel_agent.config.settings import Settings, settings
 
 
@@ -11,15 +11,7 @@ def create_researcher(config: Settings = settings) -> Agent:
 	return Agent(
 		name="Researcher",
 		role="Searches for travel destinations, activities, and accommodations",
-		model=OpenAIChat(
-			id=config.llm_model,
-			api_key=config.llm_api_key,
-			base_url=config.llm_base_url,
-			max_completion_tokens=config.llm_max_tokens,
-			reasoning_effort="none",
-			timeout=config.llm_timeout,
-			max_retries=1,
-		),
+		model=create_chat_model(config),
 		# Local development option:
 		# from agno.models.ollama import Ollama
 		# model=Ollama(id=settings.ollama_model),

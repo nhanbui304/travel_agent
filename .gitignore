@@ -5,3 +5,5 @@ __pycache__/
 credentials.json
 token.json
 .langgraph_api/
+.venv/
+.streamlit/secrets.toml

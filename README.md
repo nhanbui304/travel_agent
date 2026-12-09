@@ -29,36 +29,25 @@ Trợ lý lập kế hoạch du lịch bằng tiếng Việt. Ứng dụng nghi�
 Mở ứng dụng tại [AI Travel Planner trên Streamlit](https://travelagent-hjjytfk4i88unxxfgjgb3e.streamlit.app/).
 Bạn không cần mở VS Code, terminal hoặc chạy Streamlit local để sử dụng web.
 
-### 1. Tạo API key
+### 1. Dùng thử miễn phí
 
-Ứng dụng cần hai API key để nghiên cứu và lập lịch trình:
+Nhấn **Đăng nhập với Google** ở thanh bên. Mỗi tài khoản Google có **5 lượt miễn phí
+mỗi tuần** (reset 00:00 thứ Hai, giờ Việt Nam). Cả app có thêm trần chung mỗi ngày để
+giữ hạn mức API miễn phí. Lượt chạy bị lỗi không bị trừ.
 
-- [Tạo tài khoản và lấy SerpAPI key](https://serpapi.com/users/sign_up)
-- [Tạo tài khoản và lấy OpenRouter API key](https://openrouter.ai/settings/keys)
+### 2. Hoặc dùng API key riêng
 
-Khuyến khích dùng OpenRouter vì cung cấp API tương thích OpenAI và cho phép chọn
-nhiều model trong cùng một giao diện. Người dùng cần tự kiểm tra hạn mức, giá
-và điều kiện sử dụng của từng provider/model.
+Mở **Dùng API key riêng** ở thanh bên và nhập:
 
-### 2. Nhập cấu hình trong web
+- [SerpAPI key](https://serpapi.com/users/sign_up)
+- LLM API key: [Gemini (Google AI Studio)](https://aistudio.google.com/apikey) hoặc
+  [OpenRouter](https://openrouter.ai/settings/keys)
 
-1. Mở mục **Cấu hình API** ở thanh bên trái.
-2. Dán **SerpAPI key** vào ô `SerpAPI key`.
-3. Dán **OpenRouter API key** vào ô `LLM API key`.
-4. Ở ô `LLM model`, nhập model OpenRouter muốn dùng. Có thể bắt đầu với:
+Mặc định model là `gemini-3.5-flash` với base URL
+`https://generativelanguage.googleapis.com/v1beta/openai/`. Dùng OpenRouter thì đổi
+base URL thành `https://openrouter.ai/api/v1` và chọn model tương ứng.
 
-	```text
-	nvidia/nemotron-3.5-lightning:free
-	```
-
-5. Giữ `LLM base URL` là:
-
-	```text
-	https://openrouter.ai/api/v1
-	```
-
-API key được nhập dưới dạng mật khẩu và chỉ dùng cho phiên chạy hiện tại.
-Không gửi key qua chat, screenshot, URL hoặc commit vào GitHub.
+Key chỉ dùng trong phiên hiện tại và không được lưu.
 
 ### 3. Tạo lịch trình
 
@@ -75,6 +64,7 @@ Không gửi key qua chat, screenshot, URL hoặc commit vào GitHub.
 > Các tính năng dưới đây hiện vẫn đang trong quá trình phát triển:
 >
 > - **Tìm chuyến bay / Tìm khách sạn:** Kết quả có thể thiếu, sai hoặc chưa được cập nhật. Không nên sử dụng làm căn cứ duy nhất để đặt chuyến bay hoặc phòng.
+> - Các tính năng flight, hotel và Google Calendar bị ẩn trên bản public; bật bằng `ENABLE_EXPERIMENTAL=true`.
 > - **Google Calendar:** Tính năng hiện chưa ổn định và chủ yếu phù hợp khi chạy local với OAuth. Không khuyến khích sử dụng trên web public.
 > - **Xuất lịch trình:** Luồng được khuyến nghị là tạo itinerary và sử dụng **Tải lịch trình (.ics)**.
 > - **OpenRouter:** Nếu model miễn phí bị quá tải hoặc cho kết quả không ổn định, hãy thử chọn một model cố định khác.
@@ -122,6 +112,22 @@ GOOGLE_CALENDAR_TIMEZONE=Asia/Ho_Chi_Minh
 ```
 
 Không commit `.env`, API key, `credentials.json` hoặc `token.json`.
+
+## Bật chế độ dùng thử (cho người deploy)
+
+1. **Key máy chủ:** điền `TRIAL_LLM_API_KEY` (Gemini) và `TRIAL_SERPAPI_API_KEY`
+   (hoặc `SERPAPI_API_KEY`) vào `.env` hoặc Streamlit Secrets. Các key này không bao giờ hiển thị trên UI.
+2. **Supabase (lưu lượt dùng):** tạo project free tại [supabase.com](https://supabase.com),
+   vào **SQL Editor**, chạy nội dung [docs/supabase_quota.sql](docs/supabase_quota.sql). Lấy
+   `Project URL` và `service_role` key ở **Project Settings → API**, điền vào
+   `SUPABASE_URL` / `SUPABASE_SERVICE_KEY`. Không có Supabase thì quota lưu trong bộ nhớ và mất khi app restart.
+3. **Đăng nhập Google:** trong [Google Cloud Console](https://console.cloud.google.com/apis/credentials)
+   tạo **OAuth client ID** loại *Web application*, thêm Authorized redirect URI
+   `http://localhost:8501/oauth2callback` (local) và `https://<app>.streamlit.app/oauth2callback` (Cloud).
+   Điền `client_id`, `client_secret` và một `cookie_secret` ngẫu nhiên theo mẫu
+   [.streamlit/secrets.example.toml](.streamlit/secrets.example.toml) vào `.streamlit/secrets.toml`
+   (local) hoặc mục Secrets của Streamlit Cloud.
+4. Chỉnh hạn mức bằng `TRIAL_WEEKLY_QUOTA` (mặc định 5) và `TRIAL_DAILY_GLOBAL_CAP` (mặc định 10).
 
 ## Chạy local
 

@@ -4,6 +4,7 @@ from typing import Literal
 from datetime import date
 
 from agno.run.agent import RunOutput
+from agno.run.base import RunStatus
 from langgraph.graph import END, START, StateGraph
 
 from travel_agent.agents.planner import create_planner
@@ -43,6 +44,13 @@ def _planner_context(state: TravelWorkflowState) -> str:
 
 
 
+def _ensure_ok(result: RunOutput, step: str) -> RunOutput:
+	"""Agno returns errors as content instead of raising; surface them instead."""
+	if result.status == RunStatus.error:
+		raise RuntimeError(f"Bước {step} lỗi khi gọi LLM: {str(result.content)[:300]}")
+	return result
+
+
 class TravelGraph:
 	def __init__(self, config: Settings = settings):
 		self.config = config
@@ -50,9 +58,18 @@ class TravelGraph:
 		self.planner = create_planner(config)
 		self.graph = self._build_graph()
 
-	def invoke(self, state: TravelWorkflowState) -> Itinerary:
-		result = self.graph.invoke(state)
-		return result["itinerary"]
+	def invoke(self, state: TravelWorkflowState, on_step=None) -> Itinerary:
+		"""Run the graph; on_step(node_name) is called after each node finishes."""
+		itinerary = None
+		for update in self.graph.stream(state, stream_mode="updates"):
+			for node_name, node_output in update.items():
+				if on_step:
+					on_step(node_name)
+				if node_output and "itinerary" in node_output:
+					itinerary = node_output["itinerary"]
+		if itinerary is None:
+			raise ValueError("Workflow kết thúc nhưng không tạo được lịch trình.")
+		return itinerary
 
 	def _build_graph(self):
 		builder = StateGraph(TravelWorkflowState)
@@ -96,6 +113,7 @@ class TravelGraph:
 			),
 			stream=False,
 		)
+		_ensure_ok(result, "nghiên cứu")
 		return {"research_results": result.content}
 
 	def _search_flights(self, state: TravelWorkflowState) -> dict:
@@ -135,7 +153,7 @@ class TravelGraph:
 			num_days=preferences.num_days,
 			research_results=research_results,
 		)
-		response: RunOutput = self.planner.run(prompt, stream=False)
+		response: RunOutput = _ensure_ok(self.planner.run(prompt, stream=False), "lập lịch")
 		if not response.content:
 			raise ValueError(
 				"LLM không trả về nội dung. Model có thể bị rate-limit hoặc hết token; "
@@ -159,7 +177,7 @@ class TravelGraph:
 				missing_days=missing_days or "Không có ngày liên tục hoặc có ngày thừa",
 				research_results=research_results,
 			)
-			response = self.planner.run(repair_prompt, stream=False)
+			response = _ensure_ok(self.planner.run(repair_prompt, stream=False), "sửa lịch")
 			if not response.content:
 				raise ValueError("LLM trả về nội dung rỗng khi sửa lại lịch trình.")
 			itinerary = parse_itinerary_text(response.content)
