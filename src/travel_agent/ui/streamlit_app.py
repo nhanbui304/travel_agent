@@ -3,7 +3,7 @@ from datetime import timedelta
 
 import streamlit as st
 
-from travel_agent.config.settings import Settings, settings
+from travel_agent.config.settings import Settings
 from travel_agent.models.itinerary import Itinerary
 from travel_agent.services.calendar_service import generate_ics_content
 from travel_agent.services.quota_service import (
@@ -55,35 +55,45 @@ def _current_email() -> str | None:
 	return None
 
 
-@st.cache_resource
+def _cfg() -> Settings:
+	# Re-read every call so changes to Streamlit secrets apply without rebooting the app.
+	return Settings.load()
+
+
 def _quota_service() -> QuotaService:
-	if settings.supabase_url and settings.supabase_key:
-		store = SupabaseQuotaStore(settings.supabase_url, settings.supabase_key)
-	else:
-		store = InMemoryQuotaStore()
-	return QuotaService(store, settings.weekly_quota, settings.daily_global_cap)
+	cfg = _cfg()
+	return _build_quota_service(
+		cfg.supabase_url, cfg.supabase_key, cfg.weekly_quota, cfg.daily_global_cap
+	)
+
+
+@st.cache_resource
+def _build_quota_service(url: str, key: str, weekly: int, daily: int) -> QuotaService:
+	store = SupabaseQuotaStore(url, key) if url and key else InMemoryQuotaStore()
+	return QuotaService(store, weekly, daily)
 
 
 def _render_sidebar() -> tuple[Settings | None, str | None]:
 	"""Return (settings to run with, trial email or None if BYOK)."""
+	cfg = _cfg()
 	email = _current_email()
 	st.sidebar.markdown("### Tài khoản")
 	if email:
 		st.sidebar.write(email)
-		if settings.trial_available:
+		if cfg.trial_available:
 			try:
 				remaining = _quota_service().remaining(email)
 				st.sidebar.markdown(
-					f"<span class='quota'>Còn {remaining}/{settings.weekly_quota} lượt miễn phí tuần này</span>",
+					f"<span class='quota'>Còn {remaining}/{cfg.weekly_quota} lượt miễn phí tuần này</span>",
 					unsafe_allow_html=True,
 				)
 			except Exception:
 				st.sidebar.caption("Không đọc được số lượt còn lại, thử tải lại trang sau.")
 		if st.sidebar.button("Đăng xuất"):
 			st.logout()
-	elif _auth_configured() and settings.trial_available:
+	elif _auth_configured() and cfg.trial_available:
 		st.sidebar.caption(
-			f"Đăng nhập Google để dùng thử miễn phí {settings.weekly_quota} lượt mỗi tuần."
+			f"Đăng nhập Google để dùng thử miễn phí {cfg.weekly_quota} lượt mỗi tuần."
 		)
 		if st.sidebar.button("Đăng nhập với Google", type="primary", use_container_width=True):
 			st.login("google")
@@ -95,13 +105,13 @@ def _render_sidebar() -> tuple[Settings | None, str | None]:
 		# Never prefill secret values: Streamlit sends widget values to the browser.
 		own_serpapi = st.text_input("SerpAPI key", type="password").strip()
 		own_llm = st.text_input("LLM API key", type="password").strip()
-		own_model = st.text_input("LLM model", value=settings.llm_model).strip()
-		own_base_url = st.text_input("LLM base URL", value=settings.llm_base_url).strip()
+		own_model = st.text_input("LLM model", value=cfg.llm_model).strip()
+		own_base_url = st.text_input("LLM base URL", value=cfg.llm_base_url).strip()
 
 	if own_serpapi and own_llm:
 		return (
 			replace(
-				settings,
+				cfg,
 				serpapi_api_key=own_serpapi,
 				llm_api_key=own_llm,
 				llm_model=own_model,
@@ -109,14 +119,14 @@ def _render_sidebar() -> tuple[Settings | None, str | None]:
 			),
 			None,
 		)
-	if email and settings.trial_available:
+	if email and cfg.trial_available:
 		return (
 			replace(
-				settings,
-				serpapi_api_key=settings.trial_serpapi_api_key,
-				llm_api_key=settings.trial_llm_api_key,
-				llm_model=settings.trial_llm_model,
-				llm_base_url=settings.trial_llm_base_url,
+				cfg,
+				serpapi_api_key=cfg.trial_serpapi_api_key,
+				llm_api_key=cfg.trial_llm_api_key,
+				llm_model=cfg.trial_llm_model,
+				llm_base_url=cfg.trial_llm_base_url,
 			),
 			email,
 		)
@@ -218,7 +228,7 @@ def _render_itinerary(itinerary: Itinerary, request: TripRequest) -> None:
 		use_container_width=True,
 	)
 
-	if settings.enable_experimental:
+	if _cfg().enable_experimental:
 		_render_google_calendar_button(itinerary, request)
 
 
@@ -232,7 +242,7 @@ def _render_google_calendar_button(itinerary: Itinerary, request: TripRequest) -
 					itinerary,
 					calendar_name=f"{request.destination} Trip - {request.start_date}",
 					start_date=request.start_date,
-					time_zone=settings.google_calendar_timezone,
+					time_zone=_cfg().google_calendar_timezone,
 				)
 			st.success("Đã tạo Google Calendar riêng.")
 			st.link_button("Mở Google Calendar", calendar_url)
@@ -255,7 +265,7 @@ def run_app() -> None:
 	initialize_session_state()
 	run_settings, trial_email = _render_sidebar()
 
-	request = render_trip_form(settings.enable_experimental)
+	request = render_trip_form(_cfg().enable_experimental)
 	if request:
 		if not request.destination:
 			st.error("Vui lòng nhập điểm đến.")
