@@ -1,4 +1,4 @@
-streamlit
+streamlit[auth]>=1.45
 agno>=2.2.10
 openai
 google-search-results
@@ -12,3 +12,4 @@ langgraph
 httpx
 trafilatura
 langgraph-cli[inmem]
+supabase

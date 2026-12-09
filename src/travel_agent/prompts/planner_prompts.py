@@ -11,7 +11,8 @@ Quy tắc:
 1. Viết bằng tiếng Việt và tạo chính xác {num_days} ngày, từ
    "### Ngày 1: ..." đến "### Ngày {num_days}: ...".
 2. Mỗi ngày có 3-5 hoạt động cụ thể về tham quan, văn hóa, thiên nhiên hoặc ẩm thực.
-3. Mỗi hoạt động là một dòng bắt đầu bằng giờ, ví dụ "08:00 SA Tham quan ...".
+3. Mỗi hoạt động là một dòng bắt đầu bằng giờ dạng 24h, ví dụ "08:00 Tham quan ..." hoặc
+   "14:30 Ăn trưa ...". Không viết SA/CH/AM/PM, không thêm nhãn viết hoa trước nội dung.
 4. Gom địa điểm gần nhau, không lặp địa điểm, không tự thêm ngày về.
 5. Chỉ dùng thông tin trong nghiên cứu nhưng phải diễn đạt lại bằng tiếng Việt tự nhiên;
    không chép lỗi chính tả, không dùng tiếng Anh/Pháp, không bịa dữ kiện.
@@ -28,7 +29,7 @@ Số ngày bắt buộc: {num_days}
 Các ngày còn thiếu: {missing_days}
 
 Tạo chính xác các heading từ "### Ngày 1:" đến "### Ngày {num_days}:".
-Mỗi ngày có 3-5 hoạt động cụ thể. Mỗi hoạt động bắt đầu bằng giờ và viết bằng tiếng Việt
+Mỗi ngày có 3-5 hoạt động cụ thể. Mỗi hoạt động bắt đầu bằng giờ 24h (ví dụ "08:00") và viết bằng tiếng Việt
 tự nhiên. Không lặp địa điểm, không chép lỗi nguồn, không dùng tiếng Anh/Pháp, không tạo
 dòng riêng bắt đầu bằng "URL:", "Lưu ý:" hoặc "Ghi chú:". Chỉ trả về lịch trình.
 
@@ -43,8 +44,8 @@ Hãy biên tập lại lịch trình dưới đây, không thay đổi số ngà
 Bắt buộc:
 - Chỉ dùng tiếng Việt tự nhiên, sửa lỗi chính tả và bỏ từ tiếng Anh/Pháp hoặc ký tự lạ.
 - Dùng tên địa điểm, món ăn phổ biến và đúng chính tả; không tự bịa tên mới.
-- Mỗi hoạt động nằm trên một dòng, bắt đầu bằng giờ dạng "08:00 SA" hoặc "02:00 CH".
-- Đổi AM thành SA, PM thành CH; giờ từ 13:00 đến 23:00 dùng trực tiếp, không thêm SA.
+- Mỗi hoạt động nằm trên một dòng, bắt đầu bằng giờ dạng 24h như "08:00" hoặc "14:30".
+- Bỏ SA/CH/AM/PM, đổi sang giờ 24h tương ứng.
 - Bỏ các dòng URL, Lưu ý, Ghi chú và link localhost.
 - Giữ đúng các heading "### Ngày N: ..." và chỉ trả về lịch trình cuối cùng.
 

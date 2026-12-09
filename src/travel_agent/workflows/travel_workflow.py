@@ -19,6 +19,7 @@ class TravelWorkflow:
 		include_hotels: bool = False,
 		departure_airport: str = "",
 		adults: int = 2,
+		on_step=None,
 	) -> Itinerary:
 		preferences = TravelPreferences(
 			destination=destination,
@@ -35,5 +36,6 @@ class TravelWorkflow:
 				"preferences": preferences,
 				"flight_results": [],
 				"hotel_results": [],
-			}
+			},
+			on_step=on_step,
 		)

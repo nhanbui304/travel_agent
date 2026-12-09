@@ -111,3 +111,21 @@ def test_cleanup_detector_catches_mixed_language_and_malformed_times():
 	assert needs_itinerary_cleanup("13:30 SA Đoán仔 Quan Âm Pagoda") is True
 	assert needs_itinerary_cleanup("15:00 SA Mua quà souvenirs") is True
 	assert needs_itinerary_cleanup("08:00 SA Tham quan Hồ Gươm") is False
+
+
+def test_parser_reads_24h_times_and_strips_source_links():
+	itinerary = parse_itinerary_text(
+		"""### Ngày 1: Đà Lạt
+05:00 Săn mây đồi chè Cầu Đất
+13:30 Thăm Quảng trường Lâm Viên [Nguồn](https://vietnam.travel/dalat)
+18h00 Ăn lẩu gà lá é
+"""
+	)
+	activities = itinerary.days[0].activities
+	assert [a.start_time.strftime("%H:%M") for a in activities] == ["05:00", "13:30", "18:00"]
+	assert activities[1].title == "Thăm Quảng trường Lâm Viên"
+
+
+def test_ch_prefix_inside_a_word_is_not_read_as_afternoon():
+	itinerary = parse_itinerary_text("### Ngày 1: Đà Lạt\n07:00 CHĂM THƯỞNG THỨC bánh mì xíu mại\n")
+	assert itinerary.days[0].activities[0].start_time.strftime("%H:%M") == "07:00"

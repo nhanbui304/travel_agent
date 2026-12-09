@@ -1,8 +1,8 @@
 from textwrap import dedent
 
 from agno.agent import Agent
-from agno.models.openai import OpenAIChat
 
+from travel_agent.agents.llm import create_chat_model
 from travel_agent.config.settings import Settings, settings
 
 
@@ -10,15 +10,7 @@ def create_planner(config: Settings = settings) -> Agent:
 	return Agent(
 		name="Planner",
 		role="Generates a draft itinerary from travel research",
-		model=OpenAIChat(
-			id=config.llm_model,
-			api_key=config.llm_api_key,
-			base_url=config.llm_base_url,
-			max_completion_tokens=config.llm_max_tokens,
-			reasoning_effort="none",
-			timeout=config.llm_timeout,
-			max_retries=1,
-		),
+		model=create_chat_model(config),
 		# Local development option:
 		# from agno.models.ollama import Ollama
 		# model=Ollama(id=settings.ollama_model),
@@ -30,7 +22,7 @@ def create_planner(config: Settings = settings) -> Agent:
 		),
 		instructions=[
 			"Use one heading in the exact form '### Ngày N: Tiêu đề' for each day.",
-			"Write 3-5 concrete activities per day in natural Vietnamese, with a time on every line.",
+			"Write 3-5 concrete activities per day in natural Vietnamese, starting each line with a 24-hour time like 08:00 or 14:30 (no SA/CH/AM/PM).",
 			"Do not copy source typos, mix languages, or output separate URL/note lines.",
 		],
 		add_datetime_to_context=True,
