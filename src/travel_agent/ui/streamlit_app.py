@@ -71,11 +71,14 @@ def _render_sidebar() -> tuple[Settings | None, str | None]:
 	if email:
 		st.sidebar.write(email)
 		if settings.trial_available:
-			remaining = _quota_service().remaining(email)
-			st.sidebar.markdown(
-				f"<span class='quota'>Còn {remaining}/{settings.weekly_quota} lượt miễn phí tuần này</span>",
-				unsafe_allow_html=True,
-			)
+			try:
+				remaining = _quota_service().remaining(email)
+				st.sidebar.markdown(
+					f"<span class='quota'>Còn {remaining}/{settings.weekly_quota} lượt miễn phí tuần này</span>",
+					unsafe_allow_html=True,
+				)
+			except Exception:
+				st.sidebar.caption("Không đọc được số lượt còn lại, thử tải lại trang sau.")
 		if st.sidebar.button("Đăng xuất"):
 			st.logout()
 	elif _auth_configured() and settings.trial_available:
@@ -125,7 +128,11 @@ def _render_sidebar() -> tuple[Settings | None, str | None]:
 def _run(request: TripRequest, run_settings: Settings, trial_email: str | None) -> None:
 	quota = _quota_service()
 	if trial_email:
-		result = quota.consume(trial_email)
+		try:
+			result = quota.consume(trial_email)
+		except Exception:
+			st.error("Hệ thống đếm lượt dùng thử đang lỗi, vui lòng thử lại sau hoặc dùng API key riêng.")
+			return
 		if result is ConsumeResult.USER_LIMIT:
 			st.warning(
 				"Bạn đã dùng hết lượt miễn phí tuần này. Lượt mới có vào thứ Hai, "
