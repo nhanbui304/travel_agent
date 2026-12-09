@@ -12,4 +12,3 @@ langgraph
 httpx
 trafilatura
 langgraph-cli[inmem]
-supabase

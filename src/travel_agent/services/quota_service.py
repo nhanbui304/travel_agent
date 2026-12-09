@@ -69,41 +69,51 @@ class InMemoryQuotaStore:
 
 
 class SupabaseQuotaStore:
-	"""Uses the SQL functions in docs/supabase_quota.sql so check-and-increment is atomic."""
+	"""Talks to Supabase's REST API (PostgREST) directly with httpx.
 
-	def __init__(self, url: str, key: str) -> None:
-		from supabase import create_client
+	Uses the SQL functions in docs/supabase_quota.sql so check-and-increment is atomic.
+	Avoids the supabase-py package, whose dependency tree conflicted on Streamlit Cloud.
+	"""
 
-		self._client = create_client(url, key)
+	def __init__(self, url: str, key: str, timeout: float = 10.0) -> None:
+		import httpx
+
+		headers = {"apikey": key, "Content-Type": "application/json"}
+		# Legacy JWT keys also need a Bearer header; new sb_secret_ keys use apikey only.
+		if key.count(".") == 2:
+			headers["Authorization"] = f"Bearer {key}"
+		self._client = httpx.Client(
+			base_url=url.rstrip("/") + "/rest/v1", headers=headers, timeout=timeout
+		)
 
 	def user_count(self, email: str, week: str) -> int:
-		rows = (
-			self._client.table("trial_usage_weekly")
-			.select("count")
-			.eq("email", email)
-			.eq("week", week)
-			.execute()
-			.data
+		response = self._client.get(
+			"/trial_usage_weekly",
+			params={"select": "count", "email": f"eq.{email}", "week": f"eq.{week}"},
 		)
+		response.raise_for_status()
+		rows = response.json()
 		return int(rows[0]["count"]) if rows else 0
 
 	def consume(self, email, week, day, weekly_limit, daily_limit) -> ConsumeResult:
-		result = self._client.rpc(
-			"consume_trial",
-			{
+		response = self._client.post(
+			"/rpc/consume_trial",
+			json={
 				"p_email": email,
 				"p_week": week,
 				"p_day": day,
 				"p_weekly_limit": weekly_limit,
 				"p_daily_limit": daily_limit,
 			},
-		).execute()
-		return ConsumeResult(result.data)
+		)
+		response.raise_for_status()
+		return ConsumeResult(response.json())
 
 	def refund(self, email, week, day) -> None:
-		self._client.rpc(
-			"refund_trial", {"p_email": email, "p_week": week, "p_day": day}
-		).execute()
+		response = self._client.post(
+			"/rpc/refund_trial", json={"p_email": email, "p_week": week, "p_day": day}
+		)
+		response.raise_for_status()
 
 
 @dataclass
