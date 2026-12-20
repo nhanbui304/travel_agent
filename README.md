@@ -1,3 +1,13 @@
+---
+title: Đi đây đi đó
+emoji: 🧭
+colorFrom: green
+colorTo: blue
+sdk: docker
+app_port: 7860
+pinned: false
+---
+
 # AI Travel Planner
 
 Trợ lý lập kế hoạch du lịch bằng tiếng Việt. Ứng dụng nghiên cứu điểm đến,

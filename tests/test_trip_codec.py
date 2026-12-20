@@ -5,6 +5,7 @@ from travel_agent.models.itinerary import (
 	Itinerary,
 	ItineraryActivity,
 	ItineraryDay,
+	ItineraryOption,
 	Leg,
 	RouteSuggestion,
 )
@@ -62,6 +63,8 @@ def test_itinerary_round_trip():
 						place_id="ChIJ_pho",
 						rating=4.4,
 						reviews=5320,
+						thumbnail="https://lh5.googleusercontent.com/p/pho.jpg",
+						category="food",
 					),
 					ItineraryActivity(day_number=1, title="Dạo Hồ Gươm"),
 					ItineraryActivity(
@@ -86,6 +89,20 @@ def test_itinerary_round_trip():
 					[1256.0, 0.0, 2400.0],
 					[None, 2480.0, 0.0],
 				],
+				warnings=["Buổi sáng chạy xe khoảng 1 giờ 30 phút"],
+			)
+		],
+		options=[
+			ItineraryOption(
+				name="Hồ Đá Xanh",
+				place_id="ChIJ_hdx",
+				lat=10.52,
+				lon=107.18,
+				rating=4.3,
+				reviews=2100,
+				thumbnail="https://lh5.googleusercontent.com/p/hdx.jpg",
+				category="sight",
+				distance_km=28.5,
 			)
 		],
 	)
@@ -131,6 +148,10 @@ def test_itinerary_round_trip():
 		[1300.0, 0.0, 2400.0],
 		[None, 2500.0, 0.0],
 	]
+	assert day.warnings == orig_day.warnings
+	assert decoded.options == it.options
+	assert encoded["options"][0]["name"] == "Hồ Đá Xanh"
+	assert encoded["days"][0]["warnings"] == ["Buổi sáng chạy xe khoảng 1 giờ 30 phút"]
 
 
 def test_compact_drops_empty_fields():
@@ -170,7 +191,11 @@ def test_decode_ignores_unknown_and_missing():
 	assert decoded.days[0].suggestion is None
 	assert decoded.days[0].duration_matrix is None
 	assert decoded.days[0].distance_matrix is None
+	assert decoded.days[0].warnings == []
+	assert decoded.options == []
 	assert decoded.days[0].activities == [ItineraryActivity(day_number=1, title="A")]
+	assert decoded.days[0].activities[0].thumbnail is None
+	assert decoded.days[0].activities[0].category is None
 
 
 def test_size_three_days_under_20kb():
@@ -228,3 +253,36 @@ def test_apply_order_works_after_decode():
 	apply_order(decoded, decoded.suggestion.order)
 	assert [a.title for a in decoded.activities] == ["A", "C", "B"]
 	assert decoded.legs == [Leg(minutes=2, km=1.0), Leg(minutes=5, km=2.5)]
+
+
+def test_old_payload_without_options_warnings_thumbnail_category():
+	old_payload = {
+		"start_date": "2026-08-01",
+		"days": [
+			{
+				"day_number": 1,
+				"title": "Ngày 1",
+				"activities": [
+					{
+						"day_number": 1,
+						"title": "Ăn sáng",
+						"description": "07:30 Ăn sáng | Chợ Mới",
+						"start_time": "07:30",
+						"location": "Chợ Mới",
+						"is_meal": True,
+						"lat": 10.34,
+						"lon": 107.08,
+						"place_id": "pid-old",
+					}
+				],
+				"legs": [],
+			}
+		],
+	}
+	decoded = itinerary_from_dict(old_payload)
+	assert decoded.options == []
+	assert decoded.days[0].warnings == []
+	act = decoded.days[0].activities[0]
+	assert act.thumbnail is None
+	assert act.category is None
+	assert act.place_id == "pid-old"

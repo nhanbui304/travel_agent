@@ -1,5 +1,6 @@
+from copy import deepcopy
 from dataclasses import replace
-from datetime import timedelta
+from datetime import time
 import logging
 
 import streamlit as st
@@ -10,7 +11,8 @@ from travel_agent.models.itinerary import Itinerary, ItineraryDay
 from travel_agent.models.trip_request import TripRequest
 from travel_agent.services.calendar_service import generate_ics_content
 from travel_agent.services.chat_service import ChatContext, ChatResult, ChatService, validate_image
-from travel_agent.services.maps_links import day_directions_urls, place_url
+from travel_agent.services.day_routing import refresh_day_routes
+from travel_agent.services.maps_links import day_directions_urls
 from travel_agent.services.maps_search_service import MapsSearchService
 from travel_agent.services.places_store import (
 	InMemoryPlacesStore,
@@ -25,6 +27,7 @@ from travel_agent.services.quota_service import (
 )
 from travel_agent.services.route_optimizer import apply_order
 from travel_agent.services.routing_service import RoutingService
+from travel_agent.services.trip_editor import add_place_to_day, option_to_place
 from travel_agent.services.trip_store import (
 	InMemoryTripStore,
 	SupabaseTripStore,
@@ -34,8 +37,8 @@ from travel_agent.services.trip_store import (
 )
 from travel_agent.ui.chat_panel import render_chat
 from travel_agent.ui.forms import prefill_form, render_trip_form
-from travel_agent.ui.map_view import render_day_map
 from travel_agent.ui.session_state import initialize_session_state
+from travel_agent.ui.trip_board import render_trip_board
 from travel_agent.workflows.travel_workflow import TravelWorkflow
 
 logger = logging.getLogger(__name__)
@@ -52,8 +55,27 @@ STEP_LABELS = {
 CSS = """
 <style>
 /* Compact page shell built on the light palette in .streamlit/config.toml */
-[data-testid="stHeader"] {background: transparent; height: 2.4rem;}
-.block-container {max-width: 100%; padding: 1.85rem 1.5rem 4.25rem;}
+/* Hide Streamlit header bar, deploy button, menu, footer and decoration line,
+   while keeping the sidebar toggle clickable. */
+[data-testid="stDecoration"],
+[data-testid="stToolbarActions"],
+[data-testid="stAppDeployButton"],
+.stDeployButton,
+[data-testid="stMainMenu"],
+#MainMenu,
+footer {display: none !important;}
+[data-testid="stHeader"] {
+	background: transparent !important;
+	height: 2.6rem;
+	pointer-events: none;
+}
+[data-testid="stHeader"] [data-testid="stExpandSidebarButton"],
+[data-testid="stSidebarCollapsedControl"],
+[data-testid="stSidebarCollapseButton"],
+[data-testid="collapsedControl"] {
+	pointer-events: auto;
+}
+.block-container {max-width: 100%; padding: 1.5rem 1.5rem 6rem;}
 
 .hero {
 	display: flex;
@@ -89,151 +111,14 @@ CSS = """
 }
 .start-sub {color: #4f6660; margin: 0 0 1rem; font-size: 0.92rem; line-height: 1.5;}
 
-/* Main 2-column trip layout: itinerary (left, scrolls) | map (right, stays visible) */
-.st-key-main_layout > div > [data-testid="stHorizontalBlock"],
-.st-key-main_layout > [data-testid="stHorizontalBlock"] {align-items: flex-start;}
-.st-key-main_layout > div > [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:last-child,
-.st-key-main_layout > [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:last-child {
-	position: sticky;
-	top: 1rem;
-	align-self: flex-start;
-}
-/* Drop sticky when viewport is shorter than toolbar + map so the map bottom stays reachable */
-@media (max-height: 750px) {
-	.st-key-main_layout > div > [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:last-child,
-	.st-key-main_layout > [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:last-child {
-		position: static;
-	}
-}
-
-.st-key-day_scroll {
-	max-height: max(360px, calc(100vh - 305px));
-	overflow-y: auto;
-	padding-right: 0.35rem;
-	scrollbar-gutter: stable;
-	scrollbar-width: thin;
-	scrollbar-color: #c2d4cb transparent;
-}
-.st-key-day_scroll::-webkit-scrollbar,
 .st-key-chat_messages::-webkit-scrollbar {width: 6px;}
-.st-key-day_scroll::-webkit-scrollbar-thumb,
 .st-key-chat_messages::-webkit-scrollbar-thumb {
 	background: #c2d4cb;
 	border-radius: 999px;
 }
-.st-key-day_scroll::-webkit-scrollbar-track,
 .st-key-chat_messages::-webkit-scrollbar-track {background: transparent;}
-.st-key-day_scroll [data-testid="stVerticalBlockBorderWrapper"] {
-	background: #ffffff;
-	border-color: #d6e3dc;
-	border-radius: 12px;
-}
 
-/* Day card timeline: solid rail, numbered dots, muted travel legs */
-.day-head {
-	font-size: 0.95rem;
-	font-weight: 600;
-	color: #16302a;
-	line-height: 1.4;
-	padding-bottom: 0.6rem;
-	margin-bottom: 0.85rem;
-	border-bottom: 1px solid #d6e3dc;
-}
-.day-head .day-meta {color: #4f6660; font-weight: 400;}
-.timeline {display: flex; flex-direction: column;}
-.timeline-item {display: flex; gap: 0.7rem; align-items: stretch;}
-.timeline-rail {
-	width: 26px;
-	flex-shrink: 0;
-	display: flex;
-	flex-direction: column;
-	align-items: center;
-}
-.idx {
-	display: inline-flex;
-	align-items: center;
-	justify-content: center;
-	width: 26px;
-	height: 26px;
-	border-radius: 999px;
-	background: #1f6f5c;
-	color: #ffffff;
-	font-size: 0.78rem;
-	font-weight: 700;
-	font-variant-numeric: tabular-nums;
-	flex-shrink: 0;
-}
-.rail-line {
-	width: 2px;
-	flex: 1 1 auto;
-	min-height: 14px;
-	margin: 4px 0;
-	background: #d6e3dc;
-	border-radius: 1px;
-}
-.timeline-body {flex: 1 1 auto; min-width: 0; padding-bottom: 0.75rem;}
-.timeline-item:last-child .timeline-body {padding-bottom: 0.1rem;}
-.activity {
-	display: flex;
-	align-items: baseline;
-	gap: 0.55rem;
-	min-height: 26px;
-}
-.activity .time {
-	font-variant-numeric: tabular-nums;
-	font-weight: 600;
-	font-size: 0.86rem;
-	color: #1f6f5c;
-	min-width: 2.85rem;
-	flex-shrink: 0;
-}
-.activity a {
-	color: #16302a;
-	text-decoration: none;
-	font-weight: 500;
-	font-size: 0.94rem;
-	line-height: 1.4;
-	flex: 1 1 auto;
-	min-width: 0;
-}
-.activity a:hover {text-decoration: underline; color: #1f6f5c;}
-.activity a:focus-visible {
-	outline: 2px solid #1f6f5c;
-	outline-offset: 2px;
-	border-radius: 4px;
-}
-.activity .rating {
-	color: #4f6660;
-	font-size: 0.8rem;
-	white-space: nowrap;
-	flex-shrink: 0;
-	font-variant-numeric: tabular-nums;
-}
-.leg {
-	margin-top: 0.3rem;
-	font-size: 0.79rem;
-	color: #4f6660;
-	font-weight: 400;
-	line-height: 1.3;
-}
-
-/* Map toolbar + rounded map container */
-.map-title {
-	font-size: 1.05rem;
-	font-weight: 600;
-	color: #16302a;
-	margin: 0;
-	line-height: 1.3;
-}
-.st-key-map_frame {
-	border: 1px solid #d6e3dc;
-	border-radius: 12px;
-	overflow: hidden;
-	background: #eef4f1;
-}
-.st-key-map_frame [data-testid="stDeckGlJsonChart"],
-.st-key-map_frame iframe,
-.st-key-map_frame canvas {border-radius: 12px;}
+.st-key-option_add_row [data-testid="stHorizontalBlock"] {align-items: flex-end;}
 
 /* Quota badge in sidebar */
 .quota {
@@ -247,15 +132,15 @@ CSS = """
 	font-size: 0.84rem;
 }
 
-/* Floating chat panel + bottom-right round toggle button */
+/* Floating chat panel + bottom-right round toggle button (lifted clear of host badges) */
 .st-key-chat_panel {
 	position: fixed;
 	right: 20px;
-	bottom: 86px;
+	bottom: 152px;
 	z-index: 999995;
 	width: 380px;
 	max-width: calc(100vw - 32px);
-	height: min(70vh, 620px);
+	height: min(calc(100vh - 176px), 580px);
 	background: #ffffff;
 	border: 1px solid #d6e3dc;
 	border-radius: 16px;
@@ -402,11 +287,11 @@ CSS = """
 }
 .st-key-chat_messages [data-testid="stChatMessage"] p:last-child {margin-bottom: 0;}
 
-/* Round floating toggle button */
+/* Round floating toggle button at bottom: 88px so it never covers host corner badges */
 .st-key-chat_toggle {
 	position: fixed;
 	right: 20px;
-	bottom: 20px;
+	bottom: 88px;
 	z-index: 999996;
 	width: auto !important;
 }
@@ -444,58 +329,41 @@ CSS = """
 	outline: 3px solid #e3912b !important;
 	outline-offset: 3px !important;
 }
-.st-key-new_trip_btn button:focus-visible,
-.st-key-map_toolbar button:focus-visible,
-.st-key-map_toolbar a:focus-visible,
-.st-key-day_scroll button:focus-visible,
-.st-key-day_scroll a:focus-visible,
+.st-key-trip_header button:focus-visible,
+.st-key-trip_header a:focus-visible,
+.st-key-option_add_row button:focus-visible,
+.st-key-day_actions button:focus-visible,
+.st-key-day_actions a:focus-visible,
 .st-key-chat_panel button:focus-visible {
 	outline: 2px solid #1f6f5c !important;
 	outline-offset: 2px !important;
 }
 
-/* Stack itinerary and map below 900px instead of squeezing text */
+/* Narrow viewport: tighter padding and wrap header buttons */
 @media (max-width: 900px) {
-	.block-container {padding: 2.15rem 1rem 4.75rem;}
-	.st-key-main_layout > div > [data-testid="stHorizontalBlock"],
-	.st-key-main_layout > [data-testid="stHorizontalBlock"] {
-		flex-direction: column;
-		flex-wrap: nowrap;
-	}
-	.st-key-main_layout > div > [data-testid="stHorizontalBlock"] > [data-testid="stColumn"],
-	.st-key-main_layout > [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {
-		width: 100% !important;
-		flex: 1 1 100% !important;
-		min-width: 0 !important;
-		position: static !important;
-	}
-	.st-key-day_scroll {max-height: none; overflow-y: visible; padding-right: 0;}
-}
-
-/* Phone viewport: wrap map toolbar and activity rating; full-width floating chat */
-@media (max-width: 639px) {
-	.activity {flex-wrap: wrap; row-gap: 0.15rem;}
-	.activity .rating {width: 100%; padding-left: 3.4rem;}
-	.st-key-map_toolbar > div > [data-testid="stHorizontalBlock"],
-	.st-key-map_toolbar > [data-testid="stHorizontalBlock"] {
+	.block-container {padding: 1.75rem 0.9rem 6.5rem;}
+	.st-key-trip_header > div > [data-testid="stHorizontalBlock"],
+	.st-key-trip_header > [data-testid="stHorizontalBlock"],
+	.st-key-option_add_row > div > [data-testid="stHorizontalBlock"],
+	.st-key-option_add_row > [data-testid="stHorizontalBlock"] {
 		flex-wrap: wrap;
 		gap: 0.5rem;
 	}
-	.st-key-map_toolbar > div > [data-testid="stHorizontalBlock"] > [data-testid="stColumn"],
-	.st-key-map_toolbar > [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {
-		min-width: 200px;
-	}
+}
+
+/* Phone viewport: full-width floating chat lifted above bottom badge area */
+@media (max-width: 639px) {
 	.st-key-chat_panel {
 		left: 8px;
 		right: 8px;
-		bottom: 72px;
+		bottom: 146px;
 		width: auto;
 		max-width: none;
-		height: calc(100vh - 88px);
-		height: calc(100dvh - 88px);
+		height: calc(100vh - 166px);
+		height: calc(100dvh - 166px);
 		border-radius: 16px;
 	}
-	.st-key-chat_toggle {right: 14px; bottom: 14px;}
+	.st-key-chat_toggle {right: 14px; bottom: 88px;}
 	.st-key-chat_toggle button {
 		width: 48px !important;
 		height: 48px !important;
@@ -785,6 +653,11 @@ def _run(
 	st.session_state.trip_save_warning = False
 	with st.status(f"Đang lập kế hoạch cho {request.destination}...", expanded=True) as status:
 		try:
+			user_notes = "\n".join(
+				m.get("content", "")
+				for m in st.session_state.get("messages", [])
+				if m.get("role") == "user" and m.get("content")
+			)
 			itinerary = TravelWorkflow(run_settings, places_store=_places_store()).generate(
 				request.destination,
 				request.num_days,
@@ -797,6 +670,7 @@ def _run(
 				pace=request.pace,
 				meal_times=request.meal_times,
 				transport=request.transport,
+				notes=user_notes,
 			)
 		except Exception as error:
 			if global_only:
@@ -950,48 +824,90 @@ def _handle_chat_submission(
 
 # ---------- Rendering ----------
 
-def _render_day_card(itinerary: Itinerary, request: TripRequest, day: ItineraryDay) -> None:
+_CANDIDATE_OPTION_SLOTS = (time(9, 0), time(10, 30), time(14, 0), time(15, 30), time(17, 0))
+
+
+def pick_option_start_time(day: ItineraryDay) -> time:
+	timed_minutes = [
+		act.start_time.hour * 60 + act.start_time.minute
+		for act in day.activities
+		if act.start_time is not None
+	]
+	if not timed_minutes:
+		return time(9, 0)
+	for slot in _CANDIDATE_OPTION_SLOTS:
+		slot_min = slot.hour * 60 + slot.minute
+		if all(abs(slot_min - existing) >= 60 for existing in timed_minutes):
+			return slot
+	return time(15, 0)
+
+
+def add_option_to_day(
+	itinerary: Itinerary,
+	destination: str,
+	transport: str,
+	option_index: int,
+	day_number: int,
+	routing_factory,
+	trip_id: str | None = None,
+	trip_store: TripStore | None = None,
+) -> bool:
+	if not (0 <= option_index < len(itinerary.options)):
+		return False
+	target_day = next((d for d in itinerary.days if d.day_number == day_number), None)
+	if target_day is None:
+		return False
+
+	prev_options = list(itinerary.options)
+	prev_activities = deepcopy(target_day.activities)
+	prev_legs = deepcopy(target_day.legs)
+	prev_suggestion = deepcopy(target_day.suggestion)
+	prev_durations = deepcopy(target_day.duration_matrix)
+	prev_distances = deepcopy(target_day.distance_matrix)
+	prev_warnings = list(target_day.warnings)
+
+	try:
+		option = itinerary.options[option_index]
+		place = option_to_place(option, destination)
+		start = pick_option_start_time(target_day)
+		add_place_to_day(itinerary, place, day_number, "insert", start, None)
+
+		routing = routing_factory() if routing_factory is not None else None
+		if routing is not None:
+			refresh_day_routes(
+				target_day,
+				destination,
+				transport,
+				routing,
+				geocode_missing=False,
+			)
+		else:
+			target_day.legs = []
+			target_day.suggestion = None
+			target_day.duration_matrix = None
+			target_day.distance_matrix = None
+			target_day.warnings = []
+
+		del itinerary.options[option_index]
+		if trip_id and trip_store is not None:
+			trip_store.update_itinerary(trip_id, itinerary)
+	except Exception:
+		itinerary.options = prev_options
+		target_day.activities = prev_activities
+		target_day.legs = prev_legs
+		target_day.suggestion = prev_suggestion
+		target_day.duration_matrix = prev_durations
+		target_day.distance_matrix = prev_distances
+		target_day.warnings = prev_warnings
+		raise
+	return True
+
+
+def _render_single_day_actions(itinerary: Itinerary, request: TripRequest, day: ItineraryDay) -> None:
 	trip_id = st.session_state.trip_id
-	day_date = request.start_date + timedelta(days=day.day_number - 1)
-	known_legs = [leg for leg in day.legs if leg is not None]
-	travel_suffix = (
-		f" · ~{sum(leg.minutes for leg in known_legs)} phút di chuyển"
-		if known_legs
-		else ""
-	)
-	with st.container(border=True):
-		head_html = (
-			f"<div class='day-head'>Ngày {day.day_number}"
-			f" <span class='day-meta'>· {day_date:%d/%m} — {_escape(day.title)}"
-			f"{_escape(travel_suffix)}</span></div>"
-		)
-		items: list[str] = []
-		last_idx = len(day.activities) - 1
-		for idx, activity in enumerate(day.activities):
-			time_label = activity.start_time.strftime("%H:%M") if activity.start_time else "—"
-			url = place_url(activity.location or activity.title, request.destination)
-			rating_badge = _format_rating(activity.rating, activity.reviews)
-			rating_html = (
-				f"<span class='rating'>{_escape(rating_badge)}</span>"
-				if rating_badge
-				else ""
-			)
-			rail_line = "<span class='rail-line'></span>" if idx < last_idx else ""
-			leg_html = ""
-			if idx < len(day.legs) and day.legs[idx] is not None:
-				leg = day.legs[idx]
-				km_label = f"{leg.km:.1f}".replace(".", ",")
-				leg_html = f"<div class='leg'>↓ {leg.minutes} phút · {km_label} km</div>"
-			items.append(
-				f"<div class='timeline-item'>"
-				f"<div class='timeline-rail'><span class='idx'>{idx + 1}</span>{rail_line}</div>"
-				f"<div class='timeline-body'>"
-				f"<div class='activity'><span class='time'>{time_label}</span>"
-				f"<a href='{_escape(url)}' target='_blank' rel='noopener noreferrer'>"
-				f"{_escape(activity.title)}</a>{rating_html}</div>"
-				f"{leg_html}</div></div>"
-			)
-		st.markdown(f"{head_html}<div class='timeline'>{''.join(items)}</div>", unsafe_allow_html=True)
+	with st.container(key="day_actions"):
+		for warning in day.warnings:
+			st.warning(warning)
 
 		day_locations = [a.location or a.title for a in day.activities]
 		day_urls = day_directions_urls(day_locations, request.destination, request.transport)
@@ -1040,14 +956,94 @@ def _render_day_card(itinerary: Itinerary, request: TripRequest, day: ItineraryD
 					st.link_button(label, url)
 
 
+def _option_ids(options: list) -> list[str]:
+	seen: dict[str, int] = {}
+	ids: list[str] = []
+	for opt in options:
+		base = (opt.place_id or opt.name or "").strip() or "opt"
+		count = seen.get(base, 0)
+		seen[base] = count + 1
+		ids.append(base if count == 0 else f"{base}#{count}")
+	return ids
+
+
+def _render_option_add_row(itinerary: Itinerary, request: TripRequest, routing_factory) -> None:
+	if not itinerary.options:
+		return
+	day_numbers = [d.day_number for d in itinerary.days]
+	option_keys = _option_ids(itinerary.options)
+	label_by_key = {
+		option_keys[idx]: (
+			f"{chr(ord('A') + idx) if idx < 26 else f'G{idx - 25}'}. {opt.name}"
+			+ (f" (~{round(opt.distance_km)} km)" if opt.distance_km is not None else "")
+		)
+		for idx, opt in enumerate(itinerary.options)
+	}
+	if st.session_state.get("option_pick_key") not in option_keys:
+		st.session_state.pop("option_pick_key", None)
+	if st.session_state.get("option_pick_day") not in day_numbers:
+		st.session_state.pop("option_pick_day", None)
+
+	with st.container(key="option_add_row"):
+		col_opt, col_day, col_btn = st.columns([3, 1.2, 1.3], vertical_alignment="bottom")
+		with col_opt:
+			chosen_key = st.selectbox(
+				"Gợi ý thêm",
+				options=option_keys,
+				format_func=label_by_key.get,
+				key="option_pick_key",
+			)
+		with col_day:
+			chosen_day = st.selectbox(
+				"Ngày",
+				options=day_numbers,
+				format_func=lambda n: f"Ngày {n}",
+				key="option_pick_day",
+			)
+		with col_btn:
+			if st.button("＋ Thêm vào lịch", key="add_option_btn", use_container_width=True):
+				chosen_idx = option_keys.index(chosen_key)
+				try:
+					added = add_option_to_day(
+						itinerary,
+						request.destination,
+						request.transport,
+						chosen_idx,
+						int(chosen_day),
+						routing_factory,
+						trip_id=st.session_state.trip_id,
+						trip_store=_trip_store(),
+					)
+				except Exception as exc:
+					logger.warning("add_option_to_day failed: %s", type(exc).__name__)
+					st.toast("Chưa lưu được thay đổi.")
+					return
+				if added:
+					st.session_state.pop("option_pick_key", None)
+					st.session_state.pending_selected_day = int(chosen_day)
+					st.rerun()
+
+
 def _render_itinerary_header(itinerary: Itinerary, request: TripRequest) -> None:
-	head_col, btn_col = st.columns([2, 1], vertical_alignment="center")
-	with head_col:
-		st.markdown(f"#### 🧳 {request.destination} · {request.num_days} ngày")
-	with btn_col:
-		if st.button("🆕 Chuyến mới", key="new_trip_btn", help="Lập một chuyến đi mới", use_container_width=True):
-			reset_current_trip()
-			st.rerun()
+	with st.container(key="trip_header"):
+		head_col, ics_col, btn_col = st.columns([2.6, 1.25, 1], vertical_alignment="center")
+		with head_col:
+			st.markdown(f"#### 🧳 {request.destination} · {request.num_days} ngày")
+		with ics_col:
+			st.download_button(
+				label="📅 Tải lịch trình (.ics)",
+				help="Tải file .ics để thêm vào Google/Apple Calendar",
+				data=generate_ics_content(itinerary, destination=request.destination),
+				file_name="travel_itinerary.ics",
+				mime="text/calendar",
+				use_container_width=True,
+			)
+		with btn_col:
+			if st.button("🆕 Chuyến mới", key="new_trip_btn", help="Lập một chuyến đi mới", use_container_width=True):
+				reset_current_trip()
+				st.rerun()
+		if _cfg().enable_experimental:
+			_render_google_calendar_button(itinerary, request)
 	trip_id = st.session_state.trip_id
 	if trip_id:
 		with st.expander("🔗 Link trip (bấm biểu tượng copy để sao chép)", expanded=False):
@@ -1076,27 +1072,6 @@ def _render_itinerary_header(itinerary: Itinerary, request: TripRequest) -> None
 				st.write(" · ".join(parts))
 
 
-def _render_map_toolbar(itinerary: Itinerary, request: TripRequest, day: ItineraryDay) -> None:
-	with st.container(key="map_toolbar"):
-		title_col, btn_col = st.columns([1.25, 1], vertical_alignment="center")
-		with title_col:
-			st.markdown(
-				f"<div class='map-title'>🗺️ Bản đồ ngày {day.day_number}</div>",
-				unsafe_allow_html=True,
-			)
-		with btn_col:
-			st.download_button(
-				label="📅 Tải lịch trình (.ics)",
-				help="Tải file .ics để thêm vào Google/Apple Calendar",
-				data=generate_ics_content(itinerary),
-				file_name="travel_itinerary.ics",
-				mime="text/calendar",
-				use_container_width=True,
-			)
-	if _cfg().enable_experimental:
-		_render_google_calendar_button(itinerary, request)
-
-
 def _render_google_calendar_button(itinerary: Itinerary, request: TripRequest) -> None:
 	from travel_agent.services.google_calendar_service import create_google_calendar
 
@@ -1113,28 +1088,6 @@ def _render_google_calendar_button(itinerary: Itinerary, request: TripRequest) -
 			st.link_button("Mở Google Calendar", calendar_url)
 		except Exception as error:
 			st.error(f"Không thể tạo Google Calendar: {error}")
-
-
-def _format_rating(rating: float | None, reviews: int | None) -> str:
-	if rating is None:
-		return ""
-	if reviews is None:
-		return f"⭐ {rating:.1f}"
-	if reviews >= 1000:
-		reviews_label = f"{reviews / 1000:.1f}".rstrip("0").rstrip(".") + "k"
-	else:
-		reviews_label = str(reviews)
-	return f"⭐ {rating:.1f} ({reviews_label})"
-
-
-def _escape(text: str) -> str:
-	return (
-		text.replace("&", "&amp;")
-		.replace("<", "&lt;")
-		.replace(">", "&gt;")
-		.replace('"', "&quot;")
-		.replace("'", "&#39;")
-	)
 
 
 def _load_trip_from_query() -> None:
@@ -1284,35 +1237,33 @@ def run_app() -> None:
 
 	layout = st.container(key="main_layout")
 	if has_trip:
-		col_plan, col_map = layout.columns([5, 6], gap="medium")
-		with col_plan:
+		with layout:
 			_render_itinerary_header(itinerary, trip)
 			day_numbers = [day.day_number for day in itinerary.days]
-			if st.session_state.get("selected_day") not in day_numbers:
+			day_options = ["all", *day_numbers]
+			if st.session_state.get("selected_day") not in day_options:
 				st.session_state.selected_day = day_numbers[0]
-			selected_day_num = st.segmented_control(
+			selected_day_val = st.segmented_control(
 				"Chọn ngày",
-				options=day_numbers,
-				format_func=lambda n: f"Ngày {n}",
+				options=day_options,
+				format_func=lambda v: "Tất cả ngày" if v == "all" else f"Ngày {v}",
 				key="selected_day",
 				label_visibility="collapsed",
 			)
-			if selected_day_num not in day_numbers:
-				selected_day_num = day_numbers[0]
-			selected_day = next(
-				day for day in itinerary.days if day.day_number == selected_day_num
+			if selected_day_val not in day_options:
+				selected_day_val = day_numbers[0]
+			render_trip_board(
+				itinerary,
+				trip.destination,
+				selected_day_val,
+				start_date=trip.start_date,
 			)
-			# The day list scrolls on its own so the map stays in view beside it.
-			with st.container(border=False, key="day_scroll"):
-				_render_day_card(itinerary, trip, selected_day)
-		with col_map:
-			_render_map_toolbar(itinerary, trip, selected_day)
-			render_day_map(
-				selected_day,
-				trip.transport,
-				run_settings.ors_api_key if run_settings is not None else "",
-				show_title=False,
-			)
+			_render_option_add_row(itinerary, trip, routing_factory)
+			if selected_day_val != "all":
+				selected_day = next(
+					day for day in itinerary.days if day.day_number == selected_day_val
+				)
+				_render_single_day_actions(itinerary, trip, selected_day)
 	else:
 		with layout:
 			with st.container(key="start_shell"):

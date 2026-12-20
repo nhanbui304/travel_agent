@@ -20,7 +20,8 @@ PLANNER_INSTRUCTIONS = [
 	"Mỗi ngày có đủ 3 bữa ăn (breakfast, lunch, dinner) đúng giờ người dùng chọn và số điểm tham quan (visit) nằm trong nhịp độ.",
 	"Ưu tiên chọn địa điểm bằng place_ref từ danh sách ứng viên; không lặp địa điểm trong toàn chuyến đi.",
 	"Nếu có ứng viên ghi bữa: sáng thì bữa sáng bắt buộc dùng ứng viên đó.",
-	"Gom các địa điểm gần nhau trong cùng một ngày.",
+	"Mỗi ngày chỉ đi trong một khu hoặc hai khu liền kề nhau; đặt tiêu đề ngày (title) theo tên khu vực tự nhiên (ví dụ: \"Bãi Trước và Bạch Dinh\"), KHÔNG ghi mã \"Khu A\", \"Khu B\" vào tiêu đề.",
+	"Không tự ý thêm địa điểm xa trung tâm (> 15 km) trừ khi yêu cầu người dùng nêu rõ tên địa điểm đó; nếu đi điểm xa thì bữa ăn cùng buổi phải ở cùng khu hoặc khu gần nhất.",
 ]
 
 
@@ -42,12 +43,16 @@ def build_plan_prompt(
 	schedule_rules_text: str,
 	candidates_text: str,
 	tips: list[str],
+	zones_text: str = "",
 ) -> str:
 	parts = [
 		f"Điểm đến: {destination}",
 		f"Số ngày bắt buộc: {num_days} ngày (đánh số từ 1 đến {num_days}).",
 		f"Nhịp độ và giờ ăn:\n{schedule_rules_text}",
 	]
+
+	if zones_text.strip():
+		parts.append(f"Các khu vực:\n{zones_text}")
 
 	if candidates_text.strip():
 		parts.append(f"Danh sách địa điểm ứng viên:\n{candidates_text}")
@@ -71,7 +76,9 @@ def build_plan_prompt(
 		*place_rules,
 		"Không lặp lại địa điểm nào trong suốt chuyến đi.",
 		"Viết tiêu đề hoạt động tự nhiên bằng tiếng Việt, không dùng tiếng Anh, không dùng AM/PM/SA/CH.",
-		"Gom các địa điểm gần nhau vào cùng một ngày.",
+		"Mỗi ngày chỉ đi trong một khu hoặc hai khu liền kề nhau; không chạy qua chạy lại giữa các khu xa nhau.",
+		"Tiêu đề ngày (title) ghi tên khu vực tự nhiên của ngày đó (ví dụ: \"Núi Lớn + Bãi Dứa\"), KHÔNG ghi nhãn nội bộ như \"Khu A\", \"Khu B\".",
+		"Không tự ý đưa điểm xa trung tâm (> 15 km) vào lịch trừ khi yêu cầu người dùng nêu rõ tên điểm đó; nếu có đi điểm xa, bữa ăn cùng buổi phải chọn ở cùng khu hoặc khu gần nhất với điểm xa đó.",
 	]
 	rules_block = "\n".join(f"{idx}. {rule}" for idx, rule in enumerate(rules, start=1))
 	parts.append(f"Quy tắc:\n{rules_block}")

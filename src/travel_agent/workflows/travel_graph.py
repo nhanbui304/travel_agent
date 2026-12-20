@@ -23,11 +23,15 @@ from travel_agent.services.itinerary_service import match_place
 from travel_agent.services.maps_search_service import MapsSearchService
 from travel_agent.services.places_store import InMemoryPlacesStore, PlacesStore
 from travel_agent.services.plan_builder import (
+	assign_zones,
 	build_candidates,
+	build_options,
 	draft_problems,
 	draft_to_itinerary,
 	fix_draft,
 	format_candidates,
+	format_zones,
+	split_candidates_by_distance,
 )
 from travel_agent.services.research_service import extract_findings, search_sources
 from travel_agent.services.routing_service import RoutingService
@@ -62,6 +66,16 @@ def _median_coords(places: list[Place]) -> tuple[float, float] | None:
 	lats = sorted(place.lat for place in places)
 	lons = sorted(place.lon for place in places)
 	return (lats[len(lats) // 2], lons[len(lons) // 2])
+
+
+def _request_text_from_state(state: TravelWorkflowState) -> str:
+	preferences = state["preferences"]
+	parts = [
+		preferences.destination,
+		getattr(preferences, "notes", "") or "",
+		state.get("notes") or "",
+	]
+	return "\n".join(str(part).strip() for part in parts if part and str(part).strip())
 
 
 class TravelGraph:
@@ -306,6 +320,8 @@ class TravelGraph:
 			activity.place_id = place.place_id
 			activity.rating = place.rating
 			activity.reviews = place.reviews
+			activity.thumbnail = place.thumbnail
+			activity.category = place.category
 		if found:
 			places = list(found.values())
 			self._safe_store_call("planned", "save", lambda: self.places_store.upsert(places))
@@ -321,14 +337,26 @@ class TravelGraph:
 		preferences = state["preferences"]
 		findings = state.get("research") or ResearchFindings()
 		candidates = state.get("candidates") or []
+		zoned_all = assign_zones(candidates, preferences.num_days)
+		schedulable_raw, _ = split_candidates_by_distance(
+			zoned_all,
+			request_text=_request_text_from_state(state),
+		)
+		schedulable = assign_zones(
+			schedulable_raw,
+			preferences.num_days,
+			keep_distance=True,
+		)
 		rules = schedule_rules(preferences)
-		candidates_text = format_candidates(candidates)
+		zones_text = format_zones(schedulable)
+		candidates_text = format_candidates(schedulable)
 		prompt = build_plan_prompt(
 			destination=preferences.destination,
 			num_days=preferences.num_days,
 			schedule_rules_text=rules,
 			candidates_text=candidates_text,
 			tips=findings.tips,
+			zones_text=zones_text,
 		)
 		draft = self.llm.run(
 			prompt,
@@ -353,13 +381,14 @@ class TravelGraph:
 			if problem:
 				raise ValueError(f"LLM không trả về lịch trình hợp lệ: {problem}")
 
-		fixed = fix_draft(draft, candidates, preferences)
-		itinerary = draft_to_itinerary(fixed, candidates)
+		fixed = fix_draft(draft, schedulable, preferences)
+		itinerary = draft_to_itinerary(fixed, schedulable)
 		self._resolve_unmatched_places(
 			itinerary,
 			preferences.destination,
-			[cand.place for cand in candidates if cand.place is not None],
+			[cand.place for cand in zoned_all if cand.place is not None],
 		)
+		itinerary.options = build_options(itinerary, zoned_all)
 		itinerary.start_date = preferences.start_date
 		itinerary.flight_results = state.get("flight_results", [])
 		itinerary.hotel_results = state.get("hotel_results", [])

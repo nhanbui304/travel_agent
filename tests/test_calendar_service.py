@@ -129,3 +129,64 @@ def test_parser_reads_24h_times_and_strips_source_links():
 def test_ch_prefix_inside_a_word_is_not_read_as_afternoon():
 	itinerary = parse_itinerary_text("### Ngày 1: Đà Lạt\n07:00 CHĂM THƯỞNG THỨC bánh mì xíu mại\n")
 	assert itinerary.days[0].activities[0].start_time.strftime("%H:%M") == "07:00"
+
+
+def test_ics_includes_location_maps_link_and_geo():
+	from urllib.parse import parse_qs, urlparse
+	from travel_agent.models.itinerary import Itinerary, ItineraryActivity, ItineraryDay
+
+	it = Itinerary(
+		start_date=date(2026, 12, 20),
+		days=[
+			ItineraryDay(
+				day_number=1,
+				title="Vũng Tàu",
+				activities=[
+					ItineraryActivity(
+						day_number=1,
+						title="Tham quan Bạch Dinh",
+						description="08:00 Tham quan Bạch Dinh",
+						start_time=itinerary_time(8, 0),
+						location="Bạch Dinh",
+						lat=10.3481,
+						lon=107.0715,
+					),
+					ItineraryActivity(
+						day_number=1,
+						title="Ăn trưa Hải sản",
+						description="12:00 Ăn trưa",
+						start_time=itinerary_time(12, 0),
+						location="Quán Gành Hào",
+					),
+				],
+			)
+		],
+	)
+	content = generate_ics_content(it, date(2026, 12, 20), destination="Vũng Tàu")
+	cal = Calendar.from_ical(content)
+	events = [c for c in cal.walk() if c.name == "VEVENT"]
+	assert len(events) == 2
+
+	ev_with_coords = events[0]
+	assert str(ev_with_coords.get("location")) == "Bạch Dinh, Vũng Tàu"
+	desc_0 = str(ev_with_coords.get("description"))
+	assert desc_0.endswith("https://www.google.com/maps/search/?api=1&query=10.3481,107.0715")
+	geo = ev_with_coords.get("geo")
+	assert geo is not None
+	assert abs(geo.latitude - 10.3481) < 1e-6
+	assert abs(geo.longitude - 107.0715) < 1e-6
+
+	ev_without_coords = events[1]
+	assert str(ev_without_coords.get("location")) == "Quán Gành Hào, Vũng Tàu"
+	desc_1 = str(ev_without_coords.get("description"))
+	last_line = desc_1.splitlines()[-1]
+	parsed = urlparse(last_line)
+	assert parsed.netloc == "www.google.com"
+	assert parse_qs(parsed.query)["query"] == ["Quán Gành Hào, Vũng Tàu"]
+	assert ev_without_coords.get("geo") is None
+
+
+def itinerary_time(h: int, m: int):
+	from datetime import time
+
+	return time(h, m)

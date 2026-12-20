@@ -218,3 +218,5 @@ def match_itinerary_places(
 				activity.place_id = matched.place_id
 				activity.rating = matched.rating
 				activity.reviews = matched.reviews
+				activity.thumbnail = matched.thumbnail
+				activity.category = matched.category

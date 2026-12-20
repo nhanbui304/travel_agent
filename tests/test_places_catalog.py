@@ -14,7 +14,8 @@ from travel_agent.services.itinerary_service import (
 )
 from travel_agent.services.maps_search_service import MapsSearchService
 from travel_agent.services.places_store import InMemoryPlacesStore, SupabasePlacesStore
-from travel_agent.ui.streamlit_app import STEP_LABELS, _format_rating
+from travel_agent.ui.streamlit_app import STEP_LABELS
+from travel_agent.ui.trip_board import _format_rating
 from travel_agent.workflows import travel_graph
 from travel_agent.workflows.travel_graph import TravelGraph
 import httpx
@@ -388,9 +389,9 @@ def test_optimize_routes_geocodes_only_activities_without_coords(monkeypatch):
 
 def test_ui_step_label_and_rating_format():
 	assert STEP_LABELS["collect_places"] == "📍 Đã lấy danh sách địa điểm từ Google Maps"
-	assert _format_rating(4.5, 1200) == "⭐ 4.5 (1.2k)"
-	assert _format_rating(4.8, 350) == "⭐ 4.8 (350)"
-	assert _format_rating(4.3, None) == "⭐ 4.3"
+	assert _format_rating(4.5, 1200) == "★ 4.5 (1.2k)"
+	assert _format_rating(4.8, 350) == "★ 4.8 (350)"
+	assert _format_rating(4.3, None) == "★ 4.3"
 	assert _format_rating(None, 500) == ""
 
 
@@ -783,3 +784,17 @@ def test_fresh_places_reads_meals():
 	assert "meals" in seen[0].url.params["select"].split(",")
 	assert len(places) == 1
 	assert places[0].meals == ["breakfast", "lunch"]
+
+
+def test_match_itinerary_places_copies_thumbnail_and_category():
+	from travel_agent.services.itinerary_service import match_itinerary_places
+
+	place = _make_place(1, category="sight", name="Hồ Gươm")
+	place.thumbnail = "https://example.com/hg.jpg"
+	activity = ItineraryActivity(day_number=1, title="Dạo Hồ Gươm", location="Hồ Gươm")
+	it = Itinerary(days=[ItineraryDay(day_number=1, activities=[activity])])
+
+	match_itinerary_places(it, [place], destination="Hà Nội")
+	assert activity.place_id == place.place_id
+	assert activity.thumbnail == "https://example.com/hg.jpg"
+	assert activity.category == "sight"

@@ -194,3 +194,95 @@ def test_retime_description_handles_unpadded_and_missing_times():
 	assert _retime_description("8:30 Tham quan", _time(8, 30), _time(10, 0)) == "10:00 Tham quan"
 	assert _retime_description("Tham quan", _time(8, 30), _time(10, 0)) == "Tham quan"
 	assert _retime_description("09:000 x", _time(9, 0), _time(10, 0)) == "09:000 x"
+
+
+def test_timing_check_no_change_when_enough_time():
+	from travel_agent.models.itinerary import Leg
+	from travel_agent.services.route_optimizer import apply_timing_check
+
+	day = ItineraryDay(
+		day_number=1,
+		activities=[
+			_act("Ăn sáng", 7, is_meal=True),
+			_act("Bạch Dinh", 9),
+			_act("Ăn trưa", 12, is_meal=True),
+		],
+		legs=[Leg(minutes=15, km=3.0), Leg(minutes=20, km=4.0)],
+	)
+	warnings = apply_timing_check(day)
+	assert warnings == []
+	assert day.warnings == []
+	assert [a.start_time for a in day.activities] == [time(7, 0), time(9, 0), time(12, 0)]
+
+
+def test_timing_check_cascading_push_and_round_up_5():
+	from travel_agent.models.itinerary import Leg
+	from travel_agent.services.route_optimizer import apply_timing_check
+
+	day = ItineraryDay(
+		day_number=1,
+		activities=[
+			ItineraryActivity(1, "Điểm 1", description="08:00 Điểm 1", start_time=time(8, 0), lat=10.3, lon=107.0),
+			ItineraryActivity(1, "Điểm 2", description="09:00 Điểm 2", start_time=time(9, 0), lat=10.31, lon=107.01),
+			ItineraryActivity(1, "Ăn trưa Quán Ngon", description="10:00 Ăn trưa", start_time=time(10, 0), is_meal=True, lat=10.32, lon=107.02),
+		],
+		# 08:00 + 45 + 22 = 09:07 -> 09:10; then 09:10 + 45 + 11 = 10:06 -> 10:10
+		legs=[Leg(minutes=22, km=5.0), Leg(minutes=11, km=2.0)],
+	)
+	warnings = apply_timing_check(day)
+	assert [a.start_time for a in day.activities] == [time(8, 0), time(9, 10), time(10, 10)]
+	assert day.activities[1].description.startswith("09:10 ")
+	assert day.activities[2].description.startswith("10:10 ")
+	assert any("Đã lùi giờ ăn trưa sang 10:10" in w for w in warnings)
+
+
+def test_timing_check_half_day_riding_threshold_and_vung_tau_day2():
+	from travel_agent.models.itinerary import Leg
+	from travel_agent.services.route_optimizer import apply_timing_check
+
+	# Exactly 60 min in morning -> no warning.
+	border = ItineraryDay(
+		day_number=1,
+		activities=[
+			_act("Ăn sáng", 7, is_meal=True),
+			_act("Điểm A", 9),
+			_act("Ăn trưa", 12, is_meal=True),
+		],
+		legs=[Leg(minutes=30, km=10.0), Leg(minutes=30, km=10.0)],
+	)
+	assert apply_timing_check(border) == []
+
+	# Vũng Tàu day 2 shape: city breakfast -> Hồ Đá Xanh (55m) -> Đồi Cừu (10m) -> city lunch (55m).
+	vt_day2 = ItineraryDay(
+		day_number=2,
+		title="Ngoài phố",
+		activities=[
+			ItineraryActivity(2, "Ăn sáng", start_time=time(7, 30), is_meal=True, lat=10.34, lon=107.08),
+			ItineraryActivity(2, "Hồ Đá Xanh", start_time=time(9, 0), lat=10.52, lon=107.18),
+			ItineraryActivity(2, "Đồi Cừu", start_time=time(10, 0), lat=10.53, lon=107.19),
+			ItineraryActivity(2, "Ăn trưa", start_time=time(12, 0), is_meal=True, lat=10.34, lon=107.08),
+		],
+		legs=[Leg(minutes=55, km=36.0), Leg(minutes=10, km=3.0), Leg(minutes=55, km=38.0)],
+	)
+	warnings = apply_timing_check(vt_day2)
+	assert any(w == "Buổi sáng chạy xe khoảng 2 giờ" for w in warnings)
+	assert vt_day2.activities[1].start_time == time(9, 10)
+	assert vt_day2.activities[2].start_time == time(10, 5)
+	assert vt_day2.warnings == warnings
+
+
+def test_timing_check_warns_when_clamped_at_2355():
+	from travel_agent.models.itinerary import Leg
+	from travel_agent.services.route_optimizer import apply_timing_check
+
+	day = ItineraryDay(
+		day_number=1,
+		activities=[
+			ItineraryActivity(1, "Dạo tối", start_time=time(23, 0), lat=10.34, lon=107.08),
+			ItineraryActivity(1, "Ăn đêm", start_time=time(23, 15), is_meal=True, lat=10.35, lon=107.09),
+		],
+		legs=[Leg(minutes=30, km=10.0)],  # 23:00 + 45 + 30 = 24:15 > 23:55
+	)
+	warnings = apply_timing_check(day)
+	assert day.activities[1].start_time == time(23, 55)
+	assert any("23:55" in w and "trùng giờ" in w for w in warnings)

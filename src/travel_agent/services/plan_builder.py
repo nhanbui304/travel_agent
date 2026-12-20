@@ -1,20 +1,41 @@
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import time
 import re
 
-from travel_agent.models.itinerary import Itinerary, ItineraryActivity, ItineraryDay
+from travel_agent.models.itinerary import (
+	Itinerary,
+	ItineraryActivity,
+	ItineraryDay,
+	ItineraryOption,
+)
 from travel_agent.models.llm_schemas import (
 	PlanDraft,
 	PlannedActivity,
 	PlannedDay,
 	ResearchFindings,
 )
-from travel_agent.models.place import Place, merge_meals
+from travel_agent.models.place import Place, merge_meals, normalize_name
 from travel_agent.models.travel_preferences import PACE_STOPS, TravelPreferences
 from travel_agent.prompts.planner_prompts import (
 	CANDIDATE_CATEGORIES,
 	MAX_CANDIDATES_PER_CATEGORY,
 )
+from travel_agent.services.maps_search_service import haversine_km
+
+FAR_KM = 15
+MAX_OPTION_KM = 60
+ZONE_LINK_KM = 3.0
+MAX_OPTIONS = 8
+_ZONE_TITLE_PREFIX_RE = re.compile(r"^\s*khu\s+[a-zA-Z]\s*[-–—:]\s*", re.IGNORECASE)
+
+
+def clean_day_title(title: str) -> str:
+	"""Strip internal leading zone label such as 'Khu A - ' from day titles."""
+	raw = (title or "").strip()
+	if not raw:
+		return ""
+	cleaned = _ZONE_TITLE_PREFIX_RE.sub("", raw).strip()
+	return cleaned or raw
 
 _MEAL_LABELS = {
 	"breakfast": "sáng",
@@ -41,6 +62,8 @@ class Candidate:
 	why: str = ""
 	source_url: str = ""
 	mentions: int = 0
+	zone: str = ""
+	distance_km: float | None = None
 
 	@property
 	def rating(self) -> float | None:
@@ -49,6 +72,270 @@ class Candidate:
 	@property
 	def reviews(self) -> int | None:
 		return self.place.reviews if self.place is not None else None
+
+
+def _zone_label(index: int) -> str:
+	if index < 26:
+		return chr(ord("A") + index)
+	return f"Z{index - 25}"
+
+
+def _format_km(km: float) -> str:
+	return f"{km:.1f}".replace(".", ",")
+
+
+def _format_approx_km(km: float) -> str:
+	if km >= 1.0:
+		return f"~{round(km)} km"
+	return f"~{_format_km(km)} km"
+
+
+def _median_center(candidates: list[Candidate]) -> tuple[float, float] | None:
+	placed = [cand.place for cand in candidates if cand.place is not None]
+	if not placed:
+		return None
+	lats = sorted(p.lat for p in placed)
+	lons = sorted(p.lon for p in placed)
+	return (lats[len(lats) // 2], lons[len(lons) // 2])
+
+
+def _is_named_in_request(name: str, request_text: str) -> bool:
+	target = normalize_name(name)
+	req_norm = normalize_name(request_text)
+	if not target or len(target) < 3 or not req_norm:
+		return False
+	return f" {target} " in f" {req_norm} "
+
+
+def _ensure_distances(candidates: list[Candidate]) -> list[Candidate]:
+	center = _median_center(candidates)
+	if center is None:
+		return list(candidates)
+	result: list[Candidate] = []
+	for cand in candidates:
+		if cand.place is not None and cand.distance_km is None:
+			dist = round(haversine_km(center, (cand.place.lat, cand.place.lon)), 1)
+			result.append(replace(cand, distance_km=dist))
+		else:
+			result.append(cand)
+	return result
+
+
+def assign_zones(
+	candidates: list[Candidate],
+	num_days: int = 3,
+	*,
+	link_km: float = ZONE_LINK_KM,
+	keep_distance: bool = False,
+) -> list[Candidate]:
+	"""Deterministically cluster placed candidates into distance-based zones."""
+	if not candidates:
+		return []
+	center = _median_center(candidates)
+	if center is None:
+		return [replace(cand, zone="") for cand in candidates]
+
+	updated = [
+		replace(
+			cand,
+			zone="",
+			distance_km=(
+				cand.distance_km
+				if keep_distance and cand.distance_km is not None
+				else (
+					round(haversine_km(center, (cand.place.lat, cand.place.lon)), 1)
+					if cand.place is not None
+					else None
+				)
+			),
+		)
+		for cand in candidates
+	]
+
+	placed_indices = [i for i, cand in enumerate(updated) if cand.place is not None]
+	if not placed_indices:
+		return updated
+
+	dist_cache: dict[tuple[int, int], float] = {}
+	for pos_a, idx_a in enumerate(placed_indices):
+		pa = updated[idx_a].place
+		for idx_b in placed_indices[pos_a + 1 :]:
+			pb = updated[idx_b].place
+			d = haversine_km((pa.lat, pa.lon), (pb.lat, pb.lon))
+			dist_cache[(idx_a, idx_b)] = d
+			dist_cache[(idx_b, idx_a)] = d
+
+	max_zones = max(1, num_days + 2)
+	clusters: list[list[int]] = [[idx] for idx in placed_indices]
+
+	def _cluster_key(cluster: list[int]) -> tuple[tuple[str, str], ...]:
+		return tuple(sorted((updated[i].ref, updated[i].name) for i in cluster))
+
+	while len(clusters) > 1:
+		best_pair: tuple[int, int] | None = None
+		best_dist = float("inf")
+		best_tie: tuple = ()
+		for a in range(len(clusters)):
+			for b in range(a + 1, len(clusters)):
+				pair_dist = min(dist_cache[(i, j)] for i in clusters[a] for j in clusters[b])
+				tie = (_cluster_key(clusters[a]), _cluster_key(clusters[b]))
+				if pair_dist < best_dist or (pair_dist == best_dist and tie < best_tie):
+					best_dist = pair_dist
+					best_pair = (a, b)
+					best_tie = tie
+		if best_pair is None:
+			break
+		if best_dist > link_km and len(clusters) <= max_zones:
+			break
+		a, b = best_pair
+		clusters[a] = clusters[a] + clusters[b]
+		del clusters[b]
+
+	def _zone_sort_key(cluster: list[int]) -> tuple[float, float, float, str]:
+		dists = [updated[i].distance_km or 0.0 for i in cluster]
+		lats = [updated[i].place.lat for i in cluster]
+		lons = [updated[i].place.lon for i in cluster]
+		first_ref = min(updated[i].ref for i in cluster)
+		return (
+			sum(dists) / len(dists),
+			sum(lats) / len(lats),
+			sum(lons) / len(lons),
+			first_ref,
+		)
+
+	clusters.sort(key=_zone_sort_key)
+	for zone_idx, cluster in enumerate(clusters):
+		label = _zone_label(zone_idx)
+		for idx in cluster:
+			updated[idx] = replace(updated[idx], zone=label)
+	return updated
+
+
+def split_candidates_by_distance(
+	candidates: list[Candidate],
+	request_text: str = "",
+	far_km: float = FAR_KM,
+	max_option_km: float = MAX_OPTION_KM,
+) -> tuple[list[Candidate], list[Candidate]]:
+	"""Separate far candidates (> far_km) unless named in request_text; drop > max_option_km."""
+	with_dist = _ensure_distances(candidates)
+	schedulable: list[Candidate] = []
+	far: list[Candidate] = []
+	for cand in with_dist:
+		if cand.distance_km is not None and cand.distance_km > max_option_km:
+			continue
+		is_far = cand.distance_km is not None and cand.distance_km > far_km
+		if is_far and not _is_named_in_request(cand.name, request_text):
+			far.append(cand)
+		else:
+			schedulable.append(cand)
+	return schedulable, far
+
+
+def format_zones(candidates: list[Candidate], max_names: int = 4) -> str:
+	grouped: dict[str, list[Candidate]] = {}
+	for cand in candidates:
+		if not cand.zone:
+			continue
+		grouped.setdefault(cand.zone, []).append(cand)
+	if not grouped:
+		return ""
+	lines: list[str] = []
+	for zone in sorted(grouped.keys(), key=lambda z: (len(z), z)):
+		members = sorted(grouped[zone], key=_cand_rank)
+		names = [m.name for m in members[:max_names]]
+		dists = [m.distance_km for m in members if m.distance_km is not None]
+		if dists:
+			avg_km = sum(dists) / len(dists)
+			lines.append(f"khu {zone}: {', '.join(names)} — cách trung tâm {_format_approx_km(avg_km)}")
+		else:
+			lines.append(f"khu {zone}: {', '.join(names)}")
+	return "\n".join(lines)
+
+
+def _option_sort_key(cand: Candidate) -> tuple[float, int, str]:
+	return (
+		-(cand.rating if cand.rating is not None else -1.0),
+		-(cand.reviews or 0),
+		cand.name,
+	)
+
+
+def build_options(
+	itinerary: Itinerary,
+	candidates: list[Candidate],
+	max_options: int = MAX_OPTIONS,
+) -> list[ItineraryOption]:
+	"""Pick up to max_options unscheduled far places plus top unused sights/cafés."""
+	with_dist = _ensure_distances(candidates)
+	used_ids: set[str] = set()
+	used_names: set[str] = set()
+	for day in itinerary.days:
+		for act in day.activities:
+			if act.place_id:
+				used_ids.add(act.place_id)
+			if act.location:
+				norm_loc = normalize_name(act.location)
+				if norm_loc:
+					used_names.add(norm_loc)
+			elif act.title:
+				norm_title = normalize_name(act.title)
+				if norm_title:
+					used_names.add(norm_title)
+
+	def _is_duplicate(cand: Candidate) -> bool:
+		if cand.place is not None and cand.place.place_id in used_ids:
+			return True
+		norm = normalize_name(cand.name)
+		return bool(norm and norm in used_names)
+
+	def _mark_used(cand: Candidate) -> None:
+		if cand.place is not None:
+			used_ids.add(cand.place.place_id)
+		norm = normalize_name(cand.name)
+		if norm:
+			used_names.add(norm)
+
+	far_pool = [
+		cand
+		for cand in with_dist
+		if cand.distance_km is not None and FAR_KM < cand.distance_km <= MAX_OPTION_KM
+	]
+	far_pool.sort(key=_option_sort_key)
+
+	nearby_pool = [
+		cand
+		for cand in with_dist
+		if (cand.distance_km is None or cand.distance_km <= FAR_KM)
+		and (
+			cand.kind in ("sight", "cafe")
+			or (cand.place is not None and cand.place.category in ("sight", "cafe"))
+		)
+	]
+	nearby_pool.sort(key=_option_sort_key)
+
+	options: list[ItineraryOption] = []
+	for cand in (*far_pool, *nearby_pool):
+		if len(options) >= max_options:
+			break
+		if _is_duplicate(cand):
+			continue
+		_mark_used(cand)
+		place = cand.place
+		options.append(
+			ItineraryOption(
+				name=cand.name,
+				place_id=place.place_id if place is not None else None,
+				lat=place.lat if place is not None else None,
+				lon=place.lon if place is not None else None,
+				rating=place.rating if place is not None else None,
+				reviews=place.reviews if place is not None else None,
+				thumbnail=place.thumbnail if place is not None else None,
+				category=place.category if place is not None else cand.kind,
+				distance_km=cand.distance_km,
+			)
+		)
+	return options
 
 
 def _place_sort_key(place: Place) -> tuple[int, float, int]:
@@ -132,6 +419,10 @@ def format_candidates(candidates: list[Candidate]) -> str:
 	lines: list[str] = []
 	for cand in candidates:
 		parts = [cand.ref, cand.name, cand.kind]
+		if cand.zone:
+			parts.append(f"khu {cand.zone}")
+		if cand.distance_km is not None:
+			parts.append(f"cách trung tâm {_format_km(cand.distance_km)} km")
 		if cand.rating is not None:
 			if cand.reviews is not None:
 				parts.append(f"⭐{cand.rating:.1f} ({cand.reviews})")
@@ -402,9 +693,17 @@ def draft_to_itinerary(draft: PlanDraft, candidates: list[Candidate]) -> Itinera
 					place_id=place.place_id if place is not None else None,
 					rating=place.rating if place is not None else None,
 					reviews=place.reviews if place is not None else None,
+					thumbnail=place.thumbnail if place is not None else None,
+					category=place.category if place is not None else None,
 				)
 			)
-		days.append(ItineraryDay(day_number=day.day, title=day.title, activities=activities))
+		days.append(
+			ItineraryDay(
+				day_number=day.day,
+				title=clean_day_title(day.title),
+				activities=activities,
+			)
+		)
 
 	itinerary = Itinerary(days=days)
 	itinerary.raw_text = render_raw_text(itinerary)

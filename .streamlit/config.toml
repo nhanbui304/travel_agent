@@ -10,3 +10,6 @@ borderColor = "#d6e3dc"
 # Be Vietnam Pro was drawn for Vietnamese diacritics.
 font = "Be Vietnam Pro:https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap"
 baseRadius = "10px"
+
+[client]
+toolbarMode = "minimal"

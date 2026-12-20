@@ -40,3 +40,22 @@ def test_plan_prompt_without_candidates_uses_place_name():
 	assert "place_name" in prompt
 	assert "3 ngày" in prompt
 	assert rules in prompt
+
+
+def test_plan_prompt_includes_zones_and_area_rules():
+	rules = schedule_rules(_prefs())
+	zones_text = "khu A: Bãi Trước, Bạch Dinh — cách trung tâm ~2 km"
+	prompt = build_plan_prompt(
+		"Vũng Tàu",
+		2,
+		rules,
+		"P1 | Bãi Trước | sight | khu A | cách trung tâm 1,2 km",
+		[],
+		zones_text=zones_text,
+	)
+	assert zones_text in prompt
+	assert "một khu hoặc hai khu liền kề" in prompt
+	assert "title" in prompt
+	assert "> 15 km" in prompt
+	assert "cùng khu hoặc khu gần nhất" in prompt
+	assert "KHÔNG ghi nhãn nội bộ như \"Khu A\", \"Khu B\"" in prompt

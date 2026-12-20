@@ -1,0 +1,39 @@
+name: Deploy to Hugging Face Spaces
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Push to Hugging Face Space
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_SPACE: ${{ vars.HF_SPACE }}
+          GIT_TERMINAL_PROMPT: "0"
+        run: |
+          if [ -z "${HF_TOKEN:-}" ] || [ -z "${HF_SPACE:-}" ]; then
+            echo "::notice::Skipping Hugging Face Spaces deploy because HF_TOKEN secret or HF_SPACE variable is missing."
+            exit 0
+          fi
+          case "$HF_SPACE" in
+            */*) ;;
+            *)
+              echo "::error::HF_SPACE must use the format user/space-name."
+              exit 1
+              ;;
+          esac
+          git -c credential.helper='!f() { echo "username=hf"; echo "password=${HF_TOKEN}"; }; f' \
+            push --force "https://huggingface.co/spaces/${HF_SPACE}" HEAD:refs/heads/main

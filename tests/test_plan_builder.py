@@ -498,3 +498,149 @@ def test_candidates_merge_catalog_meals():
 
 	assert candidates[0].meals == ["breakfast", "lunch"]
 	assert candidates[1].meals == ["lunch", "dinner"]
+
+
+def test_assign_zones_is_deterministic_and_formats_zone_and_distance():
+	from travel_agent.services.plan_builder import (
+		assign_zones,
+		format_candidates,
+		format_zones,
+	)
+
+	cands = [
+		Candidate(ref="P1", name="Bãi Trước", kind="sight", place=_place("p1", "Bãi Trước", "sight", lat=10.345, lon=107.078, reviews=1000)),
+		Candidate(ref="P2", name="Bạch Dinh", kind="sight", place=_place("p2", "Bạch Dinh", "sight", lat=10.348, lon=107.072, reviews=900)),
+		Candidate(ref="P3", name="Bãi Sau", kind="sight", place=_place("p3", "Bãi Sau", "sight", lat=10.338, lon=107.092, reviews=800)),
+		Candidate(ref="P4", name="Hồ Đá Xanh", kind="sight", place=_place("p4", "Hồ Đá Xanh", "sight", lat=10.525, lon=107.185, reviews=2000)),
+		Candidate(ref="P5", name="Đồi Cừu", kind="sight", place=_place("p5", "Đồi Cừu", "sight", lat=10.530, lon=107.190, reviews=1500)),
+	]
+	first = assign_zones(cands, num_days=2)
+	second = assign_zones(cands, num_days=2)
+	assert [(c.ref, c.zone, c.distance_km) for c in first] == [
+		(c.ref, c.zone, c.distance_km) for c in second
+	]
+	by_name = {c.name: c for c in first}
+	assert by_name["Bãi Trước"].zone == by_name["Bạch Dinh"].zone
+	assert by_name["Hồ Đá Xanh"].zone == by_name["Đồi Cừu"].zone
+	assert by_name["Hồ Đá Xanh"].zone != by_name["Bãi Trước"].zone
+
+	formatted = format_candidates(first)
+	assert "khu A" in formatted
+	assert "cách trung tâm " in formatted
+	zones_text = format_zones(first)
+	assert "Hồ Đá Xanh" in zones_text and "Đồi Cừu" in zones_text
+	assert "cách trung tâm ~" in zones_text
+
+
+def test_split_far_candidates_excludes_far_unless_named_and_build_options():
+	from travel_agent.models.itinerary import Itinerary, ItineraryActivity, ItineraryDay
+	from travel_agent.services.plan_builder import (
+		FAR_KM,
+		assign_zones,
+		build_options,
+		split_candidates_by_distance,
+	)
+
+	assert FAR_KM == 15
+	cands = [
+		Candidate(ref="P1", name="Bãi Trước", kind="sight", place=_place("p1", "Bãi Trước", "sight", lat=10.345, lon=107.078, rating=4.5, reviews=500)),
+		Candidate(ref="P2", name="Bạch Dinh", kind="sight", place=_place("p2", "Bạch Dinh", "sight", lat=10.348, lon=107.072, rating=4.6, reviews=900)),
+		Candidate(ref="P3", name="Cà phê Biển", kind="cafe", place=_place("p3", "Cà phê Biển", "cafe", lat=10.342, lon=107.081, rating=4.8, reviews=400)),
+		Candidate(ref="P4", name="Bánh Khọt", kind="food", place=_place("p4", "Bánh Khọt", "food", lat=10.344, lon=107.082, rating=4.9, reviews=3000)),
+		Candidate(ref="P5", name="Hồ Đá Xanh", kind="sight", place=_place("p5", "Hồ Đá Xanh", "sight", lat=10.585, lon=107.250, rating=4.2, reviews=2000)),
+	]
+	zoned = assign_zones(cands, num_days=2)
+
+	sched, far = split_candidates_by_distance(zoned, request_text="Vũng Tàu")
+	assert [c.name for c in far] == ["Hồ Đá Xanh"]
+	assert "Hồ Đá Xanh" not in [c.name for c in sched]
+
+	sched_named, far_named = split_candidates_by_distance(zoned, request_text="Vũng Tàu, Hồ Đá Xanh")
+	assert far_named == []
+	assert "Hồ Đá Xanh" in [c.name for c in sched_named]
+
+	it = Itinerary(
+		days=[
+			ItineraryDay(
+				1,
+				activities=[
+					ItineraryActivity(1, "Tham quan Bãi Trước", location="Bãi Trước", place_id="p1"),
+				],
+			)
+		]
+	)
+	options = build_options(it, zoned)
+	opt_names = [o.name for o in options]
+	# Far place comes first, scheduled p1 excluded, food p4 excluded, best unused sight/cafe included.
+	assert opt_names[0] == "Hồ Đá Xanh"
+	assert "Bãi Trước" not in opt_names
+	assert "Bánh Khọt" not in opt_names
+	assert "Cà phê Biển" in opt_names
+	assert "Bạch Dinh" in opt_names
+	assert options[0].distance_km is not None and options[0].distance_km > FAR_KM
+
+
+def test_draft_to_itinerary_copies_thumbnail_and_category():
+	place = _place("pid-bk", "Bánh Khọt Gốc Vú Sữa", "food", rating=4.2, reviews=1800, lat=10.34, lon=107.08)
+	place.thumbnail = "https://example.com/bk.jpg"
+	cands = [Candidate(ref="P1", name="Bánh Khọt Gốc Vú Sữa", kind="food", place=place, meals=["breakfast"])]
+	draft = PlanDraft(
+		days=[
+			PlannedDay(
+				day=1,
+				title="Bãi Trước",
+				activities=[
+					PlannedActivity(time="07:30", kind="breakfast", title="Ăn sáng bánh khọt", place_ref="P1"),
+				],
+			)
+		]
+	)
+	itinerary = draft_to_itinerary(draft, cands)
+	act = itinerary.days[0].activities[0]
+	assert act.thumbnail == "https://example.com/bk.jpg"
+	assert act.category == "food"
+
+
+def test_clean_day_title_and_draft_to_itinerary_strip_zone_prefix():
+	from travel_agent.services.plan_builder import clean_day_title
+
+	assert clean_day_title("Khu A - Bãi Trước và Bạch Dinh") == "Bãi Trước và Bạch Dinh"
+	assert clean_day_title("Khu B–Núi Nhỏ") == "Núi Nhỏ"
+	assert clean_day_title("khu C: Hồ Đá Xanh") == "Hồ Đá Xanh"
+	assert clean_day_title("Bãi Sau + Hải Đăng") == "Bãi Sau + Hải Đăng"
+
+	draft = PlanDraft(
+		days=[
+			PlannedDay(
+				day=1,
+				title="Khu A - Bãi Trước và Bạch Dinh",
+				activities=[PlannedActivity(time="08:00", kind="visit", title="Dạo biển")],
+			)
+		]
+	)
+	it = draft_to_itinerary(draft, [])
+	assert it.days[0].title == "Bãi Trước và Bạch Dinh"
+
+
+def test_max_option_km_drops_other_province_places_and_keeps_15_to_60():
+	from travel_agent.models.itinerary import Itinerary
+	from travel_agent.services.plan_builder import (
+		MAX_OPTION_KM,
+		build_options,
+		split_candidates_by_distance,
+	)
+
+	assert MAX_OPTION_KM == 60
+	cands = [
+		Candidate(ref="P1", name="Bãi Trước", kind="sight", place=_place("p1", "Bãi Trước", "sight", lat=10.345, lon=107.078), distance_km=1.2),
+		Candidate(ref="P2", name="Hồ Đá Xanh", kind="sight", place=_place("p2", "Hồ Đá Xanh", "sight", lat=10.520, lon=107.180), distance_km=28.0),
+		Candidate(ref="P3", name="Hồ Đá Đồi Tà Pạ", kind="sight", place=_place("p3", "Hồ Đá Đồi Tà Pạ", "sight", lat=10.41, lon=105.00), distance_km=229.0),
+	]
+	sched, far = split_candidates_by_distance(cands, request_text="Vũng Tàu")
+	assert [c.name for c in sched] == ["Bãi Trước"]
+	assert [c.name for c in far] == ["Hồ Đá Xanh"]
+
+	options = build_options(Itinerary(), cands)
+	# Far 15-60 km option comes first, unscheduled nearby sight stays, 229 km place is dropped.
+	assert [o.name for o in options] == ["Hồ Đá Xanh", "Bãi Trước"]
+	assert "Hồ Đá Đồi Tà Pạ" not in [o.name for o in options]

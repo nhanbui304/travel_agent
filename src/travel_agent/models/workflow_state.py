@@ -8,6 +8,7 @@ from travel_agent.services.plan_builder import Candidate
 
 class TravelWorkflowState(TypedDict, total=False):
 	preferences: TravelPreferences
+	notes: str
 	research: ResearchFindings
 	candidates: list[Candidate]
 	flight_results: list[dict]

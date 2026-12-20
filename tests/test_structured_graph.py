@@ -347,3 +347,100 @@ def test_plan_llm_failure_still_raises(monkeypatch):
 	prefs = TravelPreferences(destination="Hội An", num_days=1, start_date=date(2026, 9, 1))
 	with pytest.raises(RuntimeError, match="lập lịch"):
 		graph.invoke({"preferences": prefs, "flight_results": [], "hotel_results": []})
+
+
+def test_plan_itinerary_excludes_far_candidate_from_prompt_and_builds_options():
+	city_a = _make_place("p-a", "Bãi Trước", "sight", lat=10.345, lon=107.078)
+	city_a.thumbnail = "https://example.com/bt.jpg"
+	city_b = _make_place("p-b", "Bạch Dinh", "sight", lat=10.348, lon=107.072)
+	city_c = _make_place("p-c", "Bãi Sau", "sight", lat=10.338, lon=107.092)
+	far_place = _make_place("p-far", "Hồ Đá Xanh", "sight", lat=10.585, lon=107.250)
+	far_place.thumbnail = "https://example.com/hdx.jpg"
+
+	from travel_agent.services.plan_builder import Candidate
+
+	cands = [
+		Candidate(ref="P1", name="Bãi Trước", kind="sight", place=city_a),
+		Candidate(ref="P2", name="Bạch Dinh", kind="sight", place=city_b),
+		Candidate(ref="P3", name="Bãi Sau", kind="sight", place=city_c),
+		Candidate(ref="P4", name="Hồ Đá Xanh", kind="sight", place=far_place),
+	]
+	draft = PlanDraft(
+		days=[
+			PlannedDay(
+				day=1,
+				title="Bãi Trước",
+				activities=[
+					PlannedActivity(time="07:30", kind="breakfast", title="Ăn sáng"),
+					PlannedActivity(time="09:00", kind="visit", title="Thăm Bãi Trước", place_ref="P1"),
+					PlannedActivity(time="12:00", kind="lunch", title="Ăn trưa"),
+					PlannedActivity(time="18:30", kind="dinner", title="Ăn tối"),
+				],
+			)
+		]
+	)
+	llm = ScriptedLLM([draft])
+	graph = _make_graph(llm, serpapi_key="")
+	prefs = TravelPreferences(destination="Vũng Tàu", num_days=1, start_date=date(2026, 9, 1))
+
+	result = graph._plan_itinerary({"preferences": prefs, "research": ResearchFindings(), "candidates": cands})
+	prompt = llm.calls[0]["prompt"]
+	assert "Hồ Đá Xanh" not in prompt
+	assert "khu A" in prompt
+	it = result["itinerary"]
+	bt = next(a for a in it.days[0].activities if a.place_id == "p-a")
+	assert bt.thumbnail == "https://example.com/bt.jpg"
+	assert bt.category == "sight"
+	assert it.options[0].name == "Hồ Đá Xanh"
+	assert it.options[0].thumbnail == "https://example.com/hdx.jpg"
+
+
+def test_plan_itinerary_far_candidate_named_in_notes_stays_schedulable(monkeypatch):
+	city_a = _make_place("p-a", "Bãi Trước", "sight", lat=10.345, lon=107.078)
+	city_b = _make_place("p-b", "Bạch Dinh", "sight", lat=10.348, lon=107.072)
+	city_c = _make_place("p-c", "Bãi Sau", "sight", lat=10.338, lon=107.092)
+	far_place = _make_place("p-far", "Hồ Đá Xanh", "sight", lat=10.585, lon=107.250)
+
+	class FakeMaps:
+		def __init__(self, api_key):
+			pass
+
+		def search_places(self, query, city, category):
+			if category == "sight":
+				return [city_a, city_b, city_c, far_place]
+			return []
+
+		def lookup_place(self, name, city, category, near=None):
+			return None
+
+	monkeypatch.setattr(travel_graph, "MapsSearchService", FakeMaps)
+	monkeypatch.setattr(travel_graph, "search_sources", lambda dest, days, key: [])
+	draft = PlanDraft(
+		days=[
+			PlannedDay(
+				day=1,
+				title="Hồ Đá Xanh",
+				activities=[
+					PlannedActivity(time="07:30", kind="breakfast", title="Ăn sáng"),
+					PlannedActivity(time="09:00", kind="visit", title="Hồ Đá Xanh", place_ref="P4"),
+					PlannedActivity(time="12:00", kind="lunch", title="Ăn trưa"),
+					PlannedActivity(time="18:30", kind="dinner", title="Ăn tối"),
+				],
+			)
+		]
+	)
+	llm = ScriptedLLM([draft])
+	graph = _make_graph(llm, serpapi_key="serp-key")
+	prefs = TravelPreferences(destination="Vũng Tàu", num_days=1, start_date=date(2026, 9, 1))
+
+	itinerary = graph.invoke(
+		{
+			"preferences": prefs,
+			"notes": "Đi Vũng Tàu nhưng nhất định ghé Hồ Đá Xanh",
+			"flight_results": [],
+			"hotel_results": [],
+		}
+	)
+	plan_call = next(c for c in llm.calls if c["step"] == "lập lịch")
+	assert "Hồ Đá Xanh" in plan_call["prompt"]
+	assert any(a.place_id == "p-far" for a in itinerary.days[0].activities)

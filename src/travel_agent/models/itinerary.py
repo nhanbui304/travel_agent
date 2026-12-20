@@ -28,6 +28,21 @@ class ItineraryActivity:
 	place_id: str | None = None
 	rating: float | None = None
 	reviews: int | None = None
+	thumbnail: str | None = None
+	category: str | None = None
+
+
+@dataclass
+class ItineraryOption:
+	name: str
+	place_id: str | None = None
+	lat: float | None = None
+	lon: float | None = None
+	rating: float | None = None
+	reviews: int | None = None
+	thumbnail: str | None = None
+	category: str | None = None
+	distance_km: float | None = None
 
 
 @dataclass
@@ -39,6 +54,7 @@ class ItineraryDay:
 	suggestion: RouteSuggestion | None = None
 	duration_matrix: list[list[float | None]] | None = None
 	distance_matrix: list[list[float | None]] | None = None
+	warnings: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -49,3 +65,4 @@ class Itinerary:
 	flight_results: list[dict] = field(default_factory=list)
 	hotel_results: list[dict] = field(default_factory=list)
 	notices: list[str] = field(default_factory=list)
+	options: list[ItineraryOption] = field(default_factory=list)

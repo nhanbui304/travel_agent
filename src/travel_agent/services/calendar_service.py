@@ -3,11 +3,30 @@ from datetime import date, datetime, timedelta
 from icalendar import Calendar, Event
 
 from travel_agent.models.itinerary import Itinerary
+from travel_agent.models.place import normalize_name
+from travel_agent.services.maps_links import place_url
+
+
+def _format_location(place_name: str, destination: str) -> str:
+	loc = place_name.strip()
+	dest = destination.strip()
+	if loc and dest:
+		if normalize_name(dest) and normalize_name(dest) in normalize_name(loc):
+			return loc
+		return f"{loc}, {dest}"
+	return loc or dest
+
+
+def _activity_maps_link(place_name: str, destination: str, lat: float | None, lon: float | None) -> str:
+	if lat is not None and lon is not None:
+		return f"https://www.google.com/maps/search/?api=1&query={lat},{lon}"
+	return place_url(place_name, destination)
 
 
 def generate_ics_content(
 	itinerary: Itinerary,
 	start_date: date | None = None,
+	destination: str = "",
 ) -> bytes:
 	"""Create one VEVENT per timed activity and a fallback event per empty day."""
 	calendar = Calendar()
@@ -32,9 +51,21 @@ def generate_ics_content(
 		for index, activity in enumerate(timed_activities):
 			event = Event()
 			event.add("summary", activity.title)
-			event.add("description", activity.description)
-			if activity.location:
-				event.add("location", activity.location)
+			place_name = (activity.location or activity.title).strip()
+			location = _format_location(place_name, destination)
+			if location:
+				event.add("location", location)
+
+			maps_link = _activity_maps_link(place_name, destination, activity.lat, activity.lon)
+			description = (
+				f"{activity.description.strip()}\n{maps_link}"
+				if activity.description and activity.description.strip()
+				else maps_link
+			)
+			event.add("description", description)
+
+			if activity.lat is not None and activity.lon is not None:
+				event.add("geo", (float(activity.lat), float(activity.lon)))
 
 			event_start = datetime.combine(current_date, activity.start_time)
 			next_start = (

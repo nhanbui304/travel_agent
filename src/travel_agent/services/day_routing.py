@@ -1,7 +1,11 @@
 """Shared route calculation for a single itinerary day."""
 
 from travel_agent.models.itinerary import ItineraryDay
-from travel_agent.services.route_optimizer import compute_legs, suggest_order
+from travel_agent.services.route_optimizer import (
+	apply_timing_check,
+	compute_legs,
+	suggest_order,
+)
 from travel_agent.services.routing_service import RoutingService
 
 
@@ -33,6 +37,7 @@ def refresh_day_routes(
 		day.legs = []
 		day.duration_matrix = None
 		day.distance_matrix = None
+		day.warnings = []
 		return
 
 	coords_list = [
@@ -62,3 +67,4 @@ def refresh_day_routes(
 	day.distance_matrix = full_distances
 	day.legs = compute_legs(full_durations, full_distances)
 	day.suggestion = suggest_order(day.activities, full_durations)
+	apply_timing_check(day)

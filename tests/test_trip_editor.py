@@ -47,7 +47,9 @@ def _itinerary() -> Itinerary:
 
 
 def test_place_to_activity_defaults():
-	food = place_to_activity(_place("Phở A", "food"), 1, time(7, 30))
+	p = _place("Phở A", "food")
+	p.thumbnail = "https://example.com/pho.jpg"
+	food = place_to_activity(p, 1, time(7, 30))
 	assert food.title == "Ăn tại Phở A"
 	assert food.is_meal is True
 	assert food.location == "49 Bát Đàn, Hà Nội"
@@ -55,6 +57,8 @@ def test_place_to_activity_defaults():
 	assert food.place_id == "p1"
 	assert food.rating == 4.5
 	assert food.reviews == 1200
+	assert food.thumbnail == "https://example.com/pho.jpg"
+	assert food.category == "food"
 
 	cafe = place_to_activity(_place("Giảng", "cafe"), 1, time(15, 0))
 	assert cafe.title == "Cà phê Giảng"

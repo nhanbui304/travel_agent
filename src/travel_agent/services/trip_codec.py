@@ -6,6 +6,7 @@ from travel_agent.models.itinerary import (
 	Itinerary,
 	ItineraryActivity,
 	ItineraryDay,
+	ItineraryOption,
 	Leg,
 	RouteSuggestion,
 )
@@ -71,6 +72,8 @@ def _activity_to_dict(activity: ItineraryActivity) -> dict:
 		"place_id": activity.place_id,
 		"rating": activity.rating,
 		"reviews": activity.reviews,
+		"thumbnail": activity.thumbnail,
+		"category": activity.category,
 	}
 	for key, value in optional.items():
 		if value is None or value == "" or value is False:
@@ -93,6 +96,41 @@ def _activity_from_dict(d: dict, fallback_day: int) -> ItineraryActivity:
 		place_id=d.get("place_id"),
 		rating=float(d["rating"]) if d.get("rating") is not None else None,
 		reviews=int(d["reviews"]) if d.get("reviews") is not None else None,
+		thumbnail=str(d["thumbnail"]) if d.get("thumbnail") else None,
+		category=str(d["category"]) if d.get("category") else None,
+	)
+
+
+def _option_to_dict(option: ItineraryOption) -> dict:
+	data: dict = {"name": option.name}
+	optional = {
+		"place_id": option.place_id,
+		"lat": option.lat,
+		"lon": option.lon,
+		"rating": option.rating,
+		"reviews": option.reviews,
+		"thumbnail": option.thumbnail,
+		"category": option.category,
+		"distance_km": option.distance_km,
+	}
+	for key, value in optional.items():
+		if value is None or value == "":
+			continue
+		data[key] = value
+	return data
+
+
+def _option_from_dict(d: dict) -> ItineraryOption:
+	return ItineraryOption(
+		name=str(d.get("name", "")),
+		place_id=str(d["place_id"]) if d.get("place_id") else None,
+		lat=float(d["lat"]) if d.get("lat") is not None else None,
+		lon=float(d["lon"]) if d.get("lon") is not None else None,
+		rating=float(d["rating"]) if d.get("rating") is not None else None,
+		reviews=int(d["reviews"]) if d.get("reviews") is not None else None,
+		thumbnail=str(d["thumbnail"]) if d.get("thumbnail") else None,
+		category=str(d["category"]) if d.get("category") else None,
+		distance_km=float(d["distance_km"]) if d.get("distance_km") is not None else None,
 	)
 
 
@@ -161,6 +199,8 @@ def _day_to_dict(day: ItineraryDay) -> dict:
 		data["duration_matrix"] = _encode_duration_matrix(day.duration_matrix)
 	if day.distance_matrix is not None:
 		data["distance_matrix"] = _encode_distance_matrix(day.distance_matrix)
+	if day.warnings:
+		data["warnings"] = list(day.warnings)
 	return data
 
 
@@ -188,6 +228,7 @@ def _day_from_dict(d: dict) -> ItineraryDay:
 		suggestion=suggestion,
 		duration_matrix=_decode_duration_matrix(d.get("duration_matrix")),
 		distance_matrix=_decode_distance_matrix(d.get("distance_matrix")),
+		warnings=[str(w) for w in d.get("warnings") or []],
 	)
 
 
@@ -200,6 +241,8 @@ def itinerary_to_dict(it: Itinerary) -> dict:
 	}
 	if it.start_date is not None:
 		data["start_date"] = it.start_date.isoformat()
+	if it.options:
+		data["options"] = [_option_to_dict(opt) for opt in it.options]
 	return data
 
 
@@ -212,4 +255,9 @@ def itinerary_from_dict(d: dict) -> Itinerary:
 		flight_results=list(d.get("flight_results") or []),
 		hotel_results=list(d.get("hotel_results") or []),
 		notices=list(d.get("notices") or []),
+		options=[
+			_option_from_dict(opt)
+			for opt in d.get("options") or []
+			if isinstance(opt, dict) and opt.get("name")
+		],
 	)

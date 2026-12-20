@@ -24,6 +24,7 @@ class TravelWorkflow:
 		pace: Pace = "balanced",
 		meal_times: tuple[time, time, time] = (time(7, 30), time(12, 0), time(18, 30)),
 		transport: Transport = "motorbike",
+		notes: str = "",
 	) -> Itinerary:
 		preferences = TravelPreferences(
 			destination=destination,
@@ -43,6 +44,7 @@ class TravelWorkflow:
 		return self.graph.invoke(
 			{
 				"preferences": preferences,
+				"notes": notes,
 				"flight_results": [],
 				"hotel_results": [],
 			},

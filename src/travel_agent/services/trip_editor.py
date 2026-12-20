@@ -4,8 +4,13 @@ from datetime import date, time
 import re
 
 from travel_agent.models.chat_schemas import TourStop
-from travel_agent.models.itinerary import Itinerary, ItineraryActivity, ItineraryDay
-from travel_agent.models.place import Place
+from travel_agent.models.itinerary import (
+	Itinerary,
+	ItineraryActivity,
+	ItineraryDay,
+	ItineraryOption,
+)
+from travel_agent.models.place import Place, normalize_name
 
 _HHMM_RE = re.compile(r"^\s*(\d{1,2})(?:[:hH](\d{2})?)\s*$")
 _DEFAULT_TITLES = {
@@ -51,6 +56,22 @@ def place_to_activity(
 		place_id=place.place_id,
 		rating=place.rating,
 		reviews=place.reviews,
+		thumbnail=place.thumbnail,
+		category=place.category,
+	)
+
+
+def option_to_place(option: ItineraryOption, city: str) -> Place:
+	return Place(
+		place_id=option.place_id or normalize_name(option.name) or option.name,
+		name=option.name,
+		category=option.category or "sight",
+		city=city,
+		lat=option.lat,
+		lon=option.lon,
+		rating=option.rating,
+		reviews=option.reviews,
+		thumbnail=option.thumbnail,
 	)
 
 
