@@ -1,4 +1,3 @@
-from travel_agent.models.place import Place
 from travel_agent.models.travel_preferences import PACE_STOPS, TravelPreferences
 
 CANDIDATE_CATEGORIES = ("sight", "food", "cafe")
@@ -9,6 +8,20 @@ PACE_LABELS = {
 	"balanced": "vừa phải",
 	"packed": "đi nhiều nơi, lịch dày",
 }
+
+PLANNER_DESCRIPTION = (
+	"Bạn là chuyên gia lập lịch trình du lịch cho người Việt. "
+	"Hãy tạo lịch trình hợp lý, gần nhau theo từng ngày và trả về đúng cấu trúc yêu cầu."
+)
+
+PLANNER_INSTRUCTIONS = [
+	"Viết tiêu đề hoạt động tự nhiên bằng tiếng Việt, không dùng tiếng Anh, không dùng AM/PM/SA/CH (chỉ giờ 24h HH:MM).",
+	"Tạo đúng số ngày yêu cầu, đánh số từ 1 đến hết.",
+	"Mỗi ngày có đủ 3 bữa ăn (breakfast, lunch, dinner) đúng giờ người dùng chọn và số điểm tham quan (visit) nằm trong nhịp độ.",
+	"Ưu tiên chọn địa điểm bằng place_ref từ danh sách ứng viên; không lặp địa điểm trong toàn chuyến đi.",
+	"Nếu có ứng viên ghi bữa: sáng thì bữa sáng bắt buộc dùng ứng viên đó.",
+	"Gom các địa điểm gần nhau trong cùng một ngày.",
+]
 
 
 def schedule_rules(preferences: TravelPreferences) -> str:
@@ -23,150 +36,43 @@ def schedule_rules(preferences: TravelPreferences) -> str:
 	)
 
 
-PLANNER_REQUEST = """
-Bạn là chuyên gia lập lịch trình du lịch cho người Việt. Hãy viết ngắn gọn,
-tự nhiên và chỉ trả về lịch trình cuối cùng.
-
-Điểm đến: {destination}
-Số ngày người dùng yêu cầu: {num_days} ngày
-Kết quả nghiên cứu:
-{research_results}
-
-Quy tắc:
-1. Viết bằng tiếng Việt và tạo chính xác {num_days} ngày, từ
-   "### Ngày 1: ..." đến "### Ngày {num_days}: ...".
-2. Nhịp độ và giờ ăn theo yêu cầu người dùng:
-{schedule_rules}
-3. Mỗi hoạt động là một dòng theo định dạng `HH:MM <hoạt động> | <tên địa điểm tìm được trên bản đồ>`,
-   ví dụ "08:00 Tham quan Văn Miếu | Văn Miếu - Quốc Tử Giám" hoặc
-   "12:00 Ăn trưa bún chả | Bún chả Hương Liên". Dùng giờ 24h, không viết SA/CH/AM/PM,
-   không thêm nhãn viết hoa trước nội dung.
-4. Gom địa điểm gần nhau, không lặp địa điểm, không tự thêm ngày về.
-5. Chỉ dùng thông tin trong nghiên cứu nhưng phải diễn đạt lại bằng tiếng Việt tự nhiên;
-   không chép lỗi chính tả, không dùng tiếng Anh/Pháp, không bịa dữ kiện.
-6. Không tạo dòng riêng bắt đầu bằng "URL:", "Lưu ý:", "Ghi chú:" hoặc "Thời gian tự do".
-   Nếu có nguồn, đặt `[Nguồn](URL)` ở cuối dòng hoạt động.
-7. Chỉ trả về lịch trình, không giải thích, không tự phê bình, không viết "Sửa lại".
-""".strip()
-
-
-PLANNER_REPAIR_REQUEST = """
-Hãy viết lại toàn bộ lịch trình bằng tiếng Việt vì kết quả trước thiếu ngày.
-Điểm đến: {destination}
-Số ngày bắt buộc: {num_days}
-Các ngày còn thiếu: {missing_days}
-
-Tạo chính xác các heading từ "### Ngày 1:" đến "### Ngày {num_days}:".
-Nhịp độ và giờ ăn:
-{schedule_rules}
-Mỗi hoạt động viết theo định dạng `HH:MM <hoạt động> | <tên địa điểm tìm được trên bản đồ>`
-(ví dụ "08:00 Tham quan Văn Miếu | Văn Miếu - Quốc Tử Giám") bằng tiếng Việt
-tự nhiên. Không lặp địa điểm, không chép lỗi nguồn, không dùng tiếng Anh/Pháp, không tạo
-dòng riêng bắt đầu bằng "URL:", "Lưu ý:" hoặc "Ghi chú:". Chỉ trả về lịch trình.
-
-Nghiên cứu:
-{research_results}
-""".strip()
-
-
-PLANNER_CLEANUP_REQUEST = """
-Hãy biên tập lại lịch trình dưới đây, không thay đổi số ngày hoặc ý chính.
-
-Bắt buộc:
-- Chỉ dùng tiếng Việt tự nhiên, sửa lỗi chính tả và bỏ từ tiếng Anh/Pháp hoặc ký tự lạ.
-- Dùng tên địa điểm, món ăn phổ biến và đúng chính tả; không tự bịa tên mới.
-- Mỗi hoạt động nằm trên một dòng theo định dạng `HH:MM <hoạt động> | <tên địa điểm tìm được trên bản đồ>`
-  (dùng giờ dạng 24h như "08:00" hoặc "14:30").
-- Bỏ SA/CH/AM/PM, đổi sang giờ 24h tương ứng.
-- Bỏ các dòng URL, Lưu ý, Ghi chú và link localhost.
-- Giữ đúng các heading "### Ngày N: ..." và chỉ trả về lịch trình cuối cùng.
-- Giữ nhịp độ và giờ ăn:
-{schedule_rules}
-
-Lịch trình cần biên tập:
-{itinerary}
-""".strip()
-
-
-def format_candidate_places(
-	candidates: list[Place],
-	limit_per_category: int = MAX_CANDIDATES_PER_CATEGORY,
-) -> str:
-	"""Format catalog places as a compact list + selection instructions for the planner."""
-	if not candidates:
-		return ""
-
-	lines: list[str] = []
-	seen_categories: list[str] = list(CANDIDATE_CATEGORIES)
-	for place in candidates:
-		if place.category not in seen_categories:
-			seen_categories.append(place.category)
-
-	for category in seen_categories:
-		cat_places = [place for place in candidates if place.category == category]
-		if not cat_places:
-			continue
-		cat_places.sort(
-			key=lambda place: (
-				-place.mentions,
-				-(place.rating if place.rating is not None else -1.0),
-				-(place.reviews or 0),
-			)
-		)
-		for place in cat_places[:limit_per_category]:
-			rating_str = f"{place.rating:.1f}" if place.rating is not None else "—"
-			reviews_str = str(place.reviews) if place.reviews is not None else "0"
-			lines.append(
-				f"- {place.name} | {place.category} | ⭐{rating_str} ({reviews_str}) | "
-				f"nhắc {place.mentions} lần"
-			)
-
-	if not lines:
-		return ""
-
-	places_block = "\n".join(lines)
-	return (
-		"Danh sách địa điểm thực tế từ Google Maps:\n"
-		f"{places_block}\n\n"
-		"Quy tắc chọn địa điểm:\n"
-		'- Chọn địa điểm từ danh sách trên và viết CHÍNH XÁC tên địa điểm như trong danh sách '
-		'ở phần sau dấu " | ".\n'
-		"- Ưu tiên địa điểm có đánh giá (⭐) cao và được nhắc nhiều lần.\n"
-		"- Mỗi ngày chỉ được thêm tối đa 1 địa điểm ngoài danh sách này."
-	)
-
-
-def build_planner_prompt(
+def build_plan_prompt(
 	destination: str,
 	num_days: int,
-	research_results: str,
 	schedule_rules_text: str,
-	candidates: list[Place] | None = None,
+	candidates_text: str,
+	tips: list[str],
 ) -> str:
-	prompt = PLANNER_REQUEST.format(
-		destination=destination,
-		num_days=num_days,
-		research_results=research_results,
-		schedule_rules=schedule_rules_text,
-	)
-	candidate_block = format_candidate_places(candidates or [])
-	return f"{prompt}\n\n{candidate_block}" if candidate_block else prompt
+	parts = [
+		f"Điểm đến: {destination}",
+		f"Số ngày bắt buộc: {num_days} ngày (đánh số từ 1 đến {num_days}).",
+		f"Nhịp độ và giờ ăn:\n{schedule_rules_text}",
+	]
 
+	if candidates_text.strip():
+		parts.append(f"Danh sách địa điểm ứng viên:\n{candidates_text}")
+		place_rules = [
+			"Tham chiếu địa điểm bằng place_ref (ví dụ P1) từ danh sách trên.",
+			"Bữa sáng chỉ chọn địa điểm ghi bữa: sáng nếu có trong danh sách.",
+			"Mỗi ngày tối đa 1 địa điểm ngoài danh sách (để place_ref là null và điền tên thật vào place_name).",
+		]
+	else:
+		place_rules = [
+			"Chưa có danh sách ứng viên sẵn; hãy dùng tên địa điểm, quán ăn có thật và nổi tiếng tại điểm đến qua trường place_name (để place_ref là null).",
+		]
 
-def build_repair_prompt(
-	destination: str,
-	num_days: int,
-	missing_days: str,
-	research_results: str,
-	schedule_rules_text: str,
-	candidates: list[Place] | None = None,
-) -> str:
-	prompt = PLANNER_REPAIR_REQUEST.format(
-		destination=destination,
-		num_days=num_days,
-		missing_days=missing_days,
-		research_results=research_results,
-		schedule_rules=schedule_rules_text,
-	)
-	candidate_block = format_candidate_places(candidates or [])
-	return f"{prompt}\n\n{candidate_block}" if candidate_block else prompt
+	if tips:
+		tips_block = "\n".join(f"- {tip}" for tip in tips)
+		parts.append(f"Mẹo tham khảo:\n{tips_block}")
+
+	rules = [
+		f"Tạo chính xác {num_days} ngày, đánh số liên tục từ 1 đến {num_days}.",
+		"Mỗi ngày có đủ 3 bữa (breakfast, lunch, dinner) đúng giờ đã cho và số điểm tham quan (visit) đúng nhịp độ.",
+		*place_rules,
+		"Không lặp lại địa điểm nào trong suốt chuyến đi.",
+		"Viết tiêu đề hoạt động tự nhiên bằng tiếng Việt, không dùng tiếng Anh, không dùng AM/PM/SA/CH.",
+		"Gom các địa điểm gần nhau vào cùng một ngày.",
+	]
+	rules_block = "\n".join(f"{idx}. {rule}" for idx, rule in enumerate(rules, start=1))
+	parts.append(f"Quy tắc:\n{rules_block}")
+	return "\n\n".join(parts)

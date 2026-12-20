@@ -1,16 +1,11 @@
 from datetime import date, time
 
 from travel_agent.models.travel_preferences import TravelPreferences
-from travel_agent.prompts.planner_prompts import (
-	PLANNER_CLEANUP_REQUEST,
-	PLANNER_REPAIR_REQUEST,
-	PLANNER_REQUEST,
-	schedule_rules,
-)
+from travel_agent.prompts.planner_prompts import build_plan_prompt, schedule_rules
 
 
 def _prefs(**kwargs):
-	return TravelPreferences(destination="Hà Nội", num_days=2, start_date=date(2026, 9, 1), **kwargs)
+	return TravelPreferences(destination="Hà Nội", num_days=3, start_date=date(2026, 9, 1), **kwargs)
 
 
 def test_schedule_rules_follow_pace_and_meal_times():
@@ -21,13 +16,27 @@ def test_schedule_rules_follow_pace_and_meal_times():
 	assert "5-6 điểm" in schedule_rules(_prefs(pace="packed"))
 
 
-def test_all_planner_prompts_accept_schedule_rules():
+def test_plan_prompt_contains_rules():
 	rules = schedule_rules(_prefs())
-	for template, extra in (
-		(PLANNER_REQUEST, {"research_results": "r"}),
-		(PLANNER_REPAIR_REQUEST, {"research_results": "r", "missing_days": "2"}),
-		(PLANNER_CLEANUP_REQUEST, {"itinerary": "x"}),
-	):
-		text = template.format(destination="Hà Nội", num_days=2, schedule_rules=rules, **extra)
-		assert "3-4 điểm" in text
-		assert " | " in text
+	prompt = build_plan_prompt(
+		"Vũng Tàu",
+		3,
+		rules,
+		"P1 | Bánh Khọt Gốc Vú Sữa | food | bữa: sáng",
+		["Đi sớm tránh đông."],
+	)
+
+	assert "3 ngày" in prompt
+	assert "bữa: sáng" in prompt
+	assert "place_ref" in prompt
+	assert rules in prompt
+	assert "Đi sớm tránh đông." in prompt
+
+
+def test_plan_prompt_without_candidates_uses_place_name():
+	rules = schedule_rules(_prefs())
+	prompt = build_plan_prompt("Vũng Tàu", 3, rules, "", [])
+
+	assert "place_name" in prompt
+	assert "3 ngày" in prompt
+	assert rules in prompt

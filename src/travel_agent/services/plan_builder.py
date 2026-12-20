@@ -1,0 +1,411 @@
+from dataclasses import dataclass, field
+from datetime import time
+import re
+
+from travel_agent.models.itinerary import Itinerary, ItineraryActivity, ItineraryDay
+from travel_agent.models.llm_schemas import (
+	PlanDraft,
+	PlannedActivity,
+	PlannedDay,
+	ResearchFindings,
+)
+from travel_agent.models.place import Place
+from travel_agent.models.travel_preferences import PACE_STOPS, TravelPreferences
+from travel_agent.prompts.planner_prompts import (
+	CANDIDATE_CATEGORIES,
+	MAX_CANDIDATES_PER_CATEGORY,
+)
+
+_MEAL_LABELS = {
+	"breakfast": "sáng",
+	"lunch": "trưa",
+	"dinner": "tối",
+}
+_MEAL_KINDS = ("breakfast", "lunch", "dinner")
+_MEAL_TITLES = {
+	"breakfast": "Ăn sáng",
+	"lunch": "Ăn trưa",
+	"dinner": "Ăn tối",
+}
+_TIME_RE = re.compile(r"^\s*(\d{1,2})[:hH](\d{2})(?::(\d{2}))?\s*$")
+
+
+@dataclass
+class Candidate:
+	ref: str
+	name: str
+	kind: str
+	place: Place | None = None
+	meals: list[str] = field(default_factory=list)
+	dish: str = ""
+	why: str = ""
+	source_url: str = ""
+	mentions: int = 0
+
+	@property
+	def rating(self) -> float | None:
+		return self.place.rating if self.place is not None else None
+
+	@property
+	def reviews(self) -> int | None:
+		return self.place.reviews if self.place is not None else None
+
+
+def _place_sort_key(place: Place) -> tuple[int, float, int]:
+	return (
+		-place.mentions,
+		-(place.rating if place.rating is not None else -1.0),
+		-(place.reviews or 0),
+	)
+
+
+def _cand_rank(cand: Candidate) -> tuple[int, float, int]:
+	return (
+		-cand.mentions,
+		-(cand.rating if cand.rating is not None else -1.0),
+		-(cand.reviews or 0),
+	)
+
+
+def build_candidates(
+	catalog: list[Place],
+	findings: ResearchFindings,
+	resolved: dict[str, Place],
+) -> list[Candidate]:
+	candidates: list[Candidate] = []
+	used_place_ids: set[str] = set()
+
+	for rp in findings.places:
+		name = rp.name.strip()
+		if not name:
+			continue
+		place = resolved.get(rp.name) or resolved.get(name)
+		if place is not None:
+			if place.place_id in used_place_ids:
+				continue
+			used_place_ids.add(place.place_id)
+		candidates.append(
+			Candidate(
+				ref=f"P{len(candidates) + 1}",
+				name=name,
+				kind=rp.kind,
+				place=place,
+				meals=list(rp.meals),
+				dish=rp.dish.strip(),
+				why=rp.why.strip(),
+				source_url=rp.source_url.strip(),
+				mentions=place.mentions if place is not None else 0,
+			)
+		)
+
+	categories = list(CANDIDATE_CATEGORIES)
+	for place in catalog:
+		if place.category not in categories:
+			categories.append(place.category)
+
+	for category in categories:
+		cat_places = [
+			place
+			for place in catalog
+			if place.category == category and place.place_id not in used_place_ids
+		]
+		cat_places.sort(key=_place_sort_key)
+		for place in cat_places[:MAX_CANDIDATES_PER_CATEGORY]:
+			if place.place_id in used_place_ids:
+				continue
+			used_place_ids.add(place.place_id)
+			candidates.append(
+				Candidate(
+					ref=f"P{len(candidates) + 1}",
+					name=place.name,
+					kind=place.category,
+					place=place,
+					meals=[],
+					mentions=place.mentions,
+				)
+			)
+
+	return candidates
+
+
+def format_candidates(candidates: list[Candidate]) -> str:
+	lines: list[str] = []
+	for cand in candidates:
+		parts = [cand.ref, cand.name, cand.kind]
+		if cand.rating is not None:
+			if cand.reviews is not None:
+				parts.append(f"⭐{cand.rating:.1f} ({cand.reviews})")
+			else:
+				parts.append(f"⭐{cand.rating:.1f}")
+		if cand.mentions > 0:
+			parts.append(f"nhắc {cand.mentions}")
+		if cand.meals:
+			labels = [_MEAL_LABELS.get(meal, meal) for meal in cand.meals]
+			parts.append(f"bữa: {', '.join(labels)}")
+		if cand.dish:
+			parts.append(f"món: {cand.dish}")
+		if cand.why:
+			parts.append(cand.why)
+		lines.append(" | ".join(parts))
+	return "\n".join(lines)
+
+
+def _parse_draft_time(value: str | None) -> time | None:
+	if not value:
+		return None
+	match = _TIME_RE.match(value)
+	if not match:
+		return None
+	hour = int(match.group(1))
+	minute = int(match.group(2))
+	second = int(match.group(3) or 0)
+	if hour > 23 or minute > 59 or second > 59:
+		return None
+	return time(hour=hour, minute=minute)
+
+
+def draft_problems(draft: PlanDraft, num_days: int) -> str | None:
+	day_numbers = [day.day for day in draft.days]
+	expected = list(range(1, num_days + 1))
+	if sorted(day_numbers) != expected:
+		return f"Cần đúng {num_days} ngày đánh số từ 1 đến {num_days}, nhưng nhận được {day_numbers}."
+	for day in draft.days:
+		if not day.activities:
+			return f"Ngày {day.day} chưa có hoạt động nào."
+	return None
+
+
+def _collect_used_refs(days: list[PlannedDay]) -> set[str]:
+	return {
+		act.place_ref
+		for day in days
+		for act in day.activities
+		if act.place_ref is not None
+	}
+
+
+def _best_tagged(candidates: list[Candidate], meal: str, used_refs: set[str]) -> Candidate | None:
+	tagged = [cand for cand in candidates if cand.ref not in used_refs and meal in cand.meals]
+	if not tagged:
+		return None
+	tagged.sort(key=_cand_rank)
+	return tagged[0]
+
+
+def _best_meal_candidate(
+	candidates: list[Candidate], meal: str, used_refs: set[str]
+) -> Candidate | None:
+	tagged = _best_tagged(candidates, meal, used_refs)
+	if tagged is not None:
+		return tagged
+	untagged = [
+		cand
+		for cand in candidates
+		if cand.ref not in used_refs and cand.kind == "food" and not cand.meals
+	]
+	if not untagged:
+		return None
+	untagged.sort(key=_cand_rank)
+	return untagged[0]
+
+
+def _meal_title(meal: str, cand: Candidate) -> str:
+	prefix = _MEAL_TITLES[meal]
+	if cand.dish:
+		return f"{prefix} {cand.dish}"
+	return f"{prefix} tại {cand.name}"
+
+
+def fix_draft(
+	draft: PlanDraft,
+	candidates: list[Candidate],
+	preferences: TravelPreferences,
+) -> PlanDraft:
+	by_ref = {cand.ref: cand for cand in candidates}
+	meal_time_map = {
+		"breakfast": preferences.breakfast_time.strftime("%H:%M"),
+		"lunch": preferences.lunch_time.strftime("%H:%M"),
+		"dinner": preferences.dinner_time.strftime("%H:%M"),
+	}
+	max_visits = PACE_STOPS[preferences.pace][1]
+
+	# Deep copy and sort by day number so input draft is never mutated and dedupe respects day order.
+	days = [
+		PlannedDay(
+			day=day.day,
+			title=day.title,
+			activities=[act.model_copy() for act in day.activities],
+		)
+		for day in sorted(draft.days, key=lambda d: d.day)
+	]
+
+	# 1. Clear unknown refs while keeping place_name (or None) and title.
+	for day in days:
+		for act in day.activities:
+			if act.place_ref is not None and act.place_ref not in by_ref:
+				act.place_ref = None
+				act.place_name = act.place_name or None
+
+	# 2. Exactly one breakfast, lunch, dinner per day at user meal times.
+	used_refs = _collect_used_refs(days)
+	for day in days:
+		seen_meals: set[str] = set()
+		kept: list[PlannedActivity] = []
+		for act in day.activities:
+			if act.kind in _MEAL_KINDS:
+				if act.kind in seen_meals:
+					continue
+				seen_meals.add(act.kind)
+				act.time = meal_time_map[act.kind]
+			kept.append(act)
+		for meal in _MEAL_KINDS:
+			if meal in seen_meals:
+				continue
+			cand = _best_meal_candidate(candidates, meal, used_refs)
+			if cand is not None:
+				used_refs.add(cand.ref)
+				kept.append(
+					PlannedActivity(
+						time=meal_time_map[meal],
+						kind=meal,
+						title=_meal_title(meal, cand),
+						place_ref=cand.ref,
+						dish=cand.dish or None,
+					)
+				)
+			else:
+				kept.append(
+					PlannedActivity(
+						time=meal_time_map[meal],
+						kind=meal,
+						title=_MEAL_TITLES[meal],
+					)
+				)
+		day.activities = kept
+
+	# 3. Breakfast must use a candidate tagged breakfast whenever an unused one exists.
+	used_refs = _collect_used_refs(days)
+	for day in days:
+		for act in day.activities:
+			if act.kind != "breakfast":
+				continue
+			current = by_ref.get(act.place_ref) if act.place_ref else None
+			if current is not None and "breakfast" in current.meals:
+				continue
+			best = _best_tagged(candidates, "breakfast", used_refs)
+			if best is not None:
+				act.place_ref = best.ref
+				act.place_name = None
+				act.title = _meal_title("breakfast", best)
+				act.dish = best.dish or None
+				used_refs = _collect_used_refs(days)
+
+	# 4. Dedupe place_ref across the trip (keep first; drop later visits; swap later meals).
+	seen_refs: set[str] = set()
+	all_used_refs = _collect_used_refs(days)
+	for day in days:
+		kept = []
+		for act in day.activities:
+			ref = act.place_ref
+			if ref is None:
+				kept.append(act)
+				continue
+			if ref not in seen_refs:
+				seen_refs.add(ref)
+				kept.append(act)
+				continue
+			if act.kind == "visit":
+				continue
+			replacement = _best_meal_candidate(candidates, act.kind, all_used_refs | seen_refs)
+			if replacement is not None:
+				act.place_ref = replacement.ref
+				act.place_name = None
+				act.title = _meal_title(act.kind, replacement)
+				act.dish = replacement.dish or None
+				seen_refs.add(replacement.ref)
+				all_used_refs.add(replacement.ref)
+			else:
+				act.place_ref = None
+				act.place_name = None
+				act.dish = None
+				act.title = _MEAL_TITLES[act.kind]
+			kept.append(act)
+		day.activities = kept
+
+	# 5. Cap visits per day at PACE_STOPS[pace][1], dropping from the end.
+	for day in days:
+		visit_count = 0
+		kept = []
+		for act in day.activities:
+			if act.kind == "visit":
+				if visit_count >= max_visits:
+					continue
+				visit_count += 1
+			kept.append(act)
+		day.activities = kept
+
+	# 6. Normalize times and sort, keeping untimed activities after their predecessor.
+	for day in days:
+		keyed: list[tuple[int, int, PlannedActivity]] = []
+		last_minutes = -1
+		for idx, act in enumerate(day.activities):
+			parsed = _parse_draft_time(act.time)
+			if parsed is not None:
+				act.time = parsed.strftime("%H:%M")
+				last_minutes = parsed.hour * 60 + parsed.minute
+			else:
+				act.time = ""
+			keyed.append((last_minutes, idx, act))
+		keyed.sort(key=lambda item: (item[0], item[1]))
+		day.activities = [item[2] for item in keyed]
+
+	return PlanDraft(days=days)
+
+
+def render_raw_text(itinerary: Itinerary) -> str:
+	blocks: list[str] = []
+	for day in itinerary.days:
+		lines = [f"### Ngày {day.day_number}: {day.title}".rstrip()]
+		for act in day.activities:
+			prefix = act.start_time.strftime("%H:%M") if act.start_time else "-"
+			line = f"{prefix} {act.title}"
+			if act.location:
+				line = f"{line} | {act.location}"
+			lines.append(line)
+		blocks.append("\n".join(lines))
+	return "\n\n".join(blocks)
+
+
+def draft_to_itinerary(draft: PlanDraft, candidates: list[Candidate]) -> Itinerary:
+	by_ref = {cand.ref: cand for cand in candidates}
+	days: list[ItineraryDay] = []
+	for day in draft.days:
+		activities: list[ItineraryActivity] = []
+		for act in day.activities:
+			cand = by_ref.get(act.place_ref) if act.place_ref else None
+			start_time = _parse_draft_time(act.time)
+			location = cand.name if cand is not None else (act.place_name or None)
+			place = cand.place if cand is not None else None
+			time_prefix = f"{start_time.strftime('%H:%M')} " if start_time else ""
+			base_desc = f"{time_prefix}{act.title}".strip()
+			description = f"{base_desc} | {location}" if location else base_desc
+			activities.append(
+				ItineraryActivity(
+					day_number=day.day,
+					title=act.title,
+					description=description,
+					start_time=start_time,
+					location=location,
+					is_meal=act.kind != "visit",
+					lat=place.lat if place is not None else None,
+					lon=place.lon if place is not None else None,
+					place_id=place.place_id if place is not None else None,
+					rating=place.rating if place is not None else None,
+					reviews=place.reviews if place is not None else None,
+				)
+			)
+		days.append(ItineraryDay(day_number=day.day, title=day.title, activities=activities))
+
+	itinerary = Itinerary(days=days)
+	itinerary.raw_text = render_raw_text(itinerary)
+	return itinerary

@@ -40,3 +40,30 @@ def test_open_access_flag(monkeypatch):
 	assert Settings.load().open_access is True
 	monkeypatch.setenv("OPEN_ACCESS", "0")
 	assert Settings.load().open_access is False
+
+
+def test_settings_llm_defaults():
+	cfg = Settings()
+	assert cfg.llm_fallback_model == "gemma-4-31b-it"
+	assert cfg.llm_extract_timeout == 45
+	assert cfg.llm_plan_timeout == 60
+	assert cfg.llm_fallback_timeout == 180
+	assert cfg.llm_max_tokens == 8192
+
+
+def test_settings_load_reads_fallback_env(monkeypatch):
+	monkeypatch.setenv("LLM_FALLBACK_MODEL", "")
+	assert Settings.load().llm_fallback_model == ""
+	monkeypatch.setenv("LLM_FALLBACK_MODEL", "custom-fallback")
+	assert Settings.load().llm_fallback_model == "custom-fallback"
+	monkeypatch.delenv("LLM_FALLBACK_MODEL", raising=False)
+	assert Settings.load().llm_fallback_model == "gemma-4-31b-it"
+	monkeypatch.setenv("LLM_EXTRACT_TIMEOUT", "55")
+	monkeypatch.setenv("LLM_PLAN_TIMEOUT", "75")
+	monkeypatch.setenv("LLM_FALLBACK_TIMEOUT", "200")
+	monkeypatch.setenv("LLM_MAX_TOKENS", "6144")
+	loaded = Settings.load()
+	assert loaded.llm_extract_timeout == 55
+	assert loaded.llm_plan_timeout == 75
+	assert loaded.llm_fallback_timeout == 200
+	assert loaded.llm_max_tokens == 6144

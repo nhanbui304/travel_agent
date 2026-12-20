@@ -48,3 +48,4 @@ class Itinerary:
 	raw_text: str = ""
 	flight_results: list[dict] = field(default_factory=list)
 	hotel_results: list[dict] = field(default_factory=list)
+	notices: list[str] = field(default_factory=list)

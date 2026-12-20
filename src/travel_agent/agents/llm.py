@@ -1,10 +1,40 @@
+from collections.abc import Sequence
+import logging
+import re
+import time
+from typing import Literal, TypeVar
+
+from agno.agent import Agent
+from agno.exceptions import ModelAuthenticationError, ModelProviderError
 from agno.models.openai import OpenAIChat
+from agno.run.agent import RunErrorEvent, RunOutput
+from agno.run.base import RunStatus
+from pydantic import BaseModel, ValidationError
 
 from travel_agent.config.settings import Settings
+
+logger = logging.getLogger(__name__)
+
+T = TypeVar("T", bound=BaseModel)
+ErrorKind = Literal["quota", "schema", "client", "transient"]
 
 # Agno adds these internal keys to tool definitions. OpenAI ignores them, but strict
 # OpenAI-compatible endpoints (e.g. Gemini) reject the request with HTTP 400.
 _INTERNAL_TOOL_KEYS = ("requires_confirmation", "external_execution", "approval_type")
+
+_QUOTA_RE = re.compile(r"\b429\b|RESOURCE_EXHAUSTED|quota", re.IGNORECASE)
+_BAD_REQUEST_RE = re.compile(r"\b400\b")
+_SCHEMA_RE = re.compile(r"response_format|json_schema|schema", re.IGNORECASE)
+_CLIENT_RE = re.compile(
+	r"\b(400|401|403|404|413|422)\b|PERMISSION_DENIED|UNAUTHENTICATED|INVALID_ARGUMENT|api[ _-]?key",
+	re.IGNORECASE,
+)
+
+_PRIMARY_ATTEMPTS = 4
+_PRIMARY_BASE_DELAY = 5.0
+_FALLBACK_ATTEMPTS = 2
+_FALLBACK_DELAY = 5.0
+_GEMINI_HOST = "generativelanguage.googleapis.com"
 
 
 class CompatibleOpenAIChat(OpenAIChat):
@@ -17,20 +47,206 @@ class CompatibleOpenAIChat(OpenAIChat):
 					function.pop(key, None)
 		return params
 
+	def invoke(self, *args, **kwargs):
+		try:
+			return super().invoke(*args, **kwargs)
+		except (ModelProviderError, ModelAuthenticationError) as exc:
+			if exc.status_code is not None and not str(exc.message).startswith(f"HTTP {exc.status_code}:"):
+				exc.message = f"HTTP {exc.status_code}: {exc.message}"
+				exc.args = (exc.message,)
+			raise
 
-def create_chat_model(config: Settings) -> OpenAIChat:
+
+def create_chat_model(
+	config: Settings,
+	model_id: str | None = None,
+	read_timeout: float | None = None,
+) -> OpenAIChat:
+	effective_model = model_id or config.llm_model
+	reasoning_effort = "none" if effective_model.lower().startswith(("gemini", "gemma")) else None
 	return CompatibleOpenAIChat(
-		id=config.llm_model,
+		id=effective_model,
 		api_key=config.llm_api_key,
 		base_url=config.llm_base_url,
 		max_completion_tokens=config.llm_max_tokens,
-		reasoning_effort="none",
-		timeout=config.llm_timeout,
-		# Gemini often answers 503 "high demand" or times out for a moment. Agno retries
-		# provider errors with backoff (5s, 10s, 20s); the OpenAI client's own retry is off
-		# so the two layers do not multiply.
+		reasoning_effort=reasoning_effort,
+		# (connect, read, write, pool); the openai client takes a plain tuple.
+		timeout=(config.llm_timeout, read_timeout or config.llm_plan_timeout, config.llm_timeout, config.llm_timeout),
+		# Retries are handled by StructuredLLM with fresh Agent runs.
 		max_retries=0,
-		retries=3,
-		delay_between_retries=5,
-		exponential_backoff=True,
+		retries=0,
 	)
+
+
+def classify_error(text: str) -> ErrorKind:
+	if _QUOTA_RE.search(text):
+		return "quota"
+	if _BAD_REQUEST_RE.search(text) and _SCHEMA_RE.search(text):
+		return "schema"
+	if _CLIENT_RE.search(text):
+		return "client"
+	return "transient"
+
+
+_OVERLOADED_RE = re.compile(r"\b(500|502|503|504)\b|UNAVAILABLE|high demand|overloaded|timed? ?out", re.IGNORECASE)
+
+
+def friendly_llm_error(text: str) -> str:
+	"""Short Vietnamese message for an LLM failure; the raw provider JSON is not shown."""
+	kind = classify_error(text)
+	if kind == "quota":
+		return "Gemini đã hết lượt miễn phí hôm nay. Thử lại sau, hoặc nhập API key riêng ở thanh bên."
+	if kind == "client" and re.search(r"\b(401|403)\b|api[ _-]?key|PERMISSION_DENIED|UNAUTHENTICATED", text, re.IGNORECASE):
+		return "API key của LLM không hợp lệ hoặc không có quyền dùng model này."
+	if _OVERLOADED_RE.search(text):
+		return "Gemini đang quá tải hoặc phản hồi quá chậm. Bạn thử lại sau ít phút nhé."
+	return text[:300]
+
+
+class StructuredLLM:
+	def __init__(self, config: Settings, sleep=time.sleep):
+		self.config = config
+		self._sleep = sleep
+		self.used_fallback: bool = False
+		self.json_mode: bool = False
+
+	def reset(self) -> None:
+		self.used_fallback = False
+		self.json_mode = False
+
+	def _fallback_available(self) -> bool:
+		return bool(self.config.llm_fallback_model) and _GEMINI_HOST in self.config.llm_base_url
+
+	def _invoke_once(
+		self,
+		prompt: str,
+		schema: type[T],
+		*,
+		model_id: str,
+		read_timeout: float,
+		description: str,
+		instructions: Sequence[str],
+	) -> tuple[T | None, str, ErrorKind | None]:
+		agent = Agent(
+			model=create_chat_model(self.config, model_id=model_id, read_timeout=read_timeout),
+			description=description,
+			instructions=list(instructions),
+			output_schema=schema,
+			use_json_mode=self.json_mode,
+		)
+		try:
+			output = agent.run(prompt, stream=False)
+		except Exception as exc:
+			override: ErrorKind | None = "client" if isinstance(exc, ModelAuthenticationError) else None
+			return None, f"{type(exc).__name__}: {exc}"[:300], override
+
+		if not isinstance(output, RunOutput):
+			return None, "no output", "transient"
+
+		event_error = ""
+		is_auth = False
+		for event in output.events or ():
+			if isinstance(event, RunErrorEvent):
+				event_error = str(event.content or event.error_type or "")[:300]
+				if event.error_type == "model_authentication_error":
+					is_auth = True
+
+		if output.status != RunStatus.error:
+			if isinstance(output.content, schema):
+				return output.content, "", None
+			if isinstance(output.content, str):
+				try:
+					return schema.model_validate_json(output.content), "", None
+				except (ValidationError, ValueError) as exc:
+					return None, f"ValidationError: {exc}"[:300], "transient"
+			return None, f"Unexpected content type: {type(output.content).__name__}", "transient"
+
+		last_error = event_error
+		if not last_error and output.content:
+			last_error = str(output.content)[:300]
+		return None, last_error or "no output", "client" if is_auth else None
+
+	def run(
+		self,
+		prompt: str,
+		schema: type[T],
+		*,
+		step: str,
+		deadline: float,
+		description: str = "",
+		instructions: Sequence[str] = (),
+	) -> T:
+		fallback_available = self._fallback_available()
+		last_error = ""
+		try_fallback = self.used_fallback and fallback_available
+
+		if not try_fallback:
+			attempt = 0
+			schema_retried = False
+			while attempt < _PRIMARY_ATTEMPTS:
+				parsed, err, kind_override = self._invoke_once(
+					prompt,
+					schema,
+					model_id=self.config.llm_model,
+					read_timeout=deadline,
+					description=description,
+					instructions=instructions,
+				)
+				if parsed is not None:
+					return parsed
+				last_error = err
+				kind: ErrorKind = kind_override or classify_error(err)
+				logger.warning("LLM step %s attempt %s/%s failed (%s)", step, attempt + 1, _PRIMARY_ATTEMPTS, kind)
+				if kind == "schema" and not schema_retried and not self.json_mode:
+					schema_retried = True
+					self.json_mode = True
+					continue
+				if kind in ("client", "schema"):
+					raise RuntimeError(f"Bước {step} lỗi khi gọi LLM: {last_error}")
+				if kind == "quota":
+					if fallback_available:
+						self.used_fallback = True
+						try_fallback = True
+						break
+					raise RuntimeError(f"Bước {step} lỗi khi gọi LLM: {last_error}")
+				attempt += 1
+				if attempt < _PRIMARY_ATTEMPTS:
+					self._sleep(_PRIMARY_BASE_DELAY * (2 ** (attempt - 1)))
+				elif fallback_available:
+					try_fallback = True
+
+		if try_fallback and fallback_available:
+			max_fb_attempts = _FALLBACK_ATTEMPTS if self.used_fallback else 1
+			attempt = 0
+			schema_retried = False
+			while attempt < max_fb_attempts:
+				parsed, err, kind_override = self._invoke_once(
+					prompt,
+					schema,
+					model_id=self.config.llm_fallback_model,
+					read_timeout=self.config.llm_fallback_timeout,
+					description=description,
+					instructions=instructions,
+				)
+				if parsed is not None:
+					return parsed
+				last_error = err
+				kind = kind_override or classify_error(err)
+				logger.warning(
+					"LLM fallback step %s attempt %s/%s failed (%s)",
+					step,
+					attempt + 1,
+					max_fb_attempts,
+					kind,
+				)
+				if kind == "schema" and not schema_retried and not self.json_mode:
+					schema_retried = True
+					self.json_mode = True
+					continue
+				if kind in ("client", "schema"):
+					break
+				attempt += 1
+				if attempt < max_fb_attempts:
+					self._sleep(_FALLBACK_DELAY)
+
+		raise RuntimeError(f"Bước {step} lỗi khi gọi LLM: {last_error}")

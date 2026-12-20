@@ -12,7 +12,9 @@ from typing import Literal, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
+from travel_agent.models.llm_schemas import ResearchFindings
 from travel_agent.models.travel_preferences import TravelPreferences
+from travel_agent.services.plan_builder import Candidate
 from travel_agent.models.workflow_state import TravelWorkflowState
 from travel_agent.workflows.travel_graph import TravelGraph, _destination_airport
 
@@ -27,8 +29,8 @@ class StudioState(TypedDict, total=False):
 	adults: int
 	pace: str
 	transport: str
-	research_results: str
-	fetched_pages: list[dict]
+	research: ResearchFindings
+	candidates: list[Candidate]
 	flight_results: list[dict]
 	hotel_results: list[dict]
 	itinerary: dict
@@ -56,19 +58,20 @@ def _preferences(state: StudioState) -> TravelPreferences:
 def _core_state(state: StudioState) -> TravelWorkflowState:
 	return {
 		"preferences": _preferences(state),
-		"research_results": state.get("research_results", ""),
-		"fetched_pages": state.get("fetched_pages", []),
+		"research": state.get("research") or ResearchFindings(),
+		"candidates": state.get("candidates", []),
 		"flight_results": state.get("flight_results", []),
 		"hotel_results": state.get("hotel_results", []),
 	}
 
 
 def research(state: StudioState) -> dict:
+	_core.llm.reset()
 	return _core._research(_core_state(state))
 
 
-def fetch_sources(state: StudioState) -> dict:
-	return _core._fetch_sources(_core_state(state))
+def collect_places(state: StudioState) -> dict:
+	return _core._collect_places(_core_state(state))
 
 
 def search_flights(state: StudioState) -> dict:
@@ -88,36 +91,36 @@ def route_flights(state: StudioState) -> Literal["search_flights", "route_hotels
 	return "search_flights" if state.get("include_flights", False) else "route_hotels"
 
 
-def route_hotels(state: StudioState) -> Literal["search_hotels", "plan_itinerary"]:
-	return "search_hotels" if state.get("include_hotels", False) else "plan_itinerary"
+def route_hotels(state: StudioState) -> Literal["search_hotels", "collect_places"]:
+	return "search_hotels" if state.get("include_hotels", False) else "collect_places"
 
 
 def build_graph():
 	builder = StateGraph(StudioState)
 	builder.add_node("research", research)
-	builder.add_node("fetch_sources", fetch_sources)
 	builder.add_node("search_flights", search_flights)
 	builder.add_node("route_hotels", lambda _: {})
 	builder.add_node("search_hotels", search_hotels)
+	builder.add_node("collect_places", collect_places)
 	builder.add_node("plan_itinerary", plan_itinerary)
 	builder.add_edge(START, "research")
-	builder.add_edge("research", "fetch_sources")
 	builder.add_conditional_edges(
-		"fetch_sources",
+		"research",
 		route_flights,
 		{"search_flights": "search_flights", "route_hotels": "route_hotels"},
 	)
 	builder.add_conditional_edges(
 		"search_flights",
 		route_hotels,
-		{"search_hotels": "search_hotels", "plan_itinerary": "plan_itinerary"},
+		{"search_hotels": "search_hotels", "collect_places": "collect_places"},
 	)
 	builder.add_conditional_edges(
 		"route_hotels",
 		route_hotels,
-		{"search_hotels": "search_hotels", "plan_itinerary": "plan_itinerary"},
+		{"search_hotels": "search_hotels", "collect_places": "collect_places"},
 	)
-	builder.add_edge("search_hotels", "plan_itinerary")
+	builder.add_edge("search_hotels", "collect_places")
+	builder.add_edge("collect_places", "plan_itinerary")
 	builder.add_edge("plan_itinerary", END)
 	return builder.compile()
 

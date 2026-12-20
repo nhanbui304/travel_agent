@@ -19,12 +19,27 @@ def _get_setting(name: str, default: str) -> str:
 	return os.getenv(name) or default
 
 
+def _get_setting_allow_empty(name: str, default: str) -> str:
+	"""Like _get_setting, but treats an explicitly empty value as disabled instead of missing."""
+	try:
+		import streamlit as st
+
+		if name in st.secrets and st.secrets.get(name) is not None:
+			return str(st.secrets.get(name))
+	except Exception:
+		pass
+	if name in os.environ:
+		return os.environ[name]
+	return default
+
+
 def _get_bool(name: str, default: bool) -> bool:
 	return _get_setting(name, str(default)).strip().lower() in {"1", "true", "yes", "on"}
 
 
 GEMINI_OPENAI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
-DEFAULT_MODEL = "gemini-3.5-flash"
+DEFAULT_MODEL = "gemini-3.5-flash-lite"
+DEFAULT_FALLBACK_MODEL = "gemma-4-31b-it"
 
 
 @dataclass(frozen=True)
@@ -35,9 +50,13 @@ class Settings:
 	serpapi_api_key: str = ""
 	llm_api_key: str = ""
 	llm_model: str = DEFAULT_MODEL
+	llm_fallback_model: str = DEFAULT_FALLBACK_MODEL
 	llm_base_url: str = GEMINI_OPENAI_BASE_URL
-	llm_max_tokens: int = 4096
+	llm_max_tokens: int = 8192
 	llm_timeout: float = 90
+	llm_extract_timeout: float = 45
+	llm_plan_timeout: float = 60
+	llm_fallback_timeout: float = 180
 	ollama_model: str = "llama3.2:3b"
 	google_calendar_timezone: str = "Asia/Ho_Chi_Minh"
 	ors_api_key: str = ""
@@ -75,9 +94,13 @@ class Settings:
 			serpapi_api_key=serpapi_api_key,
 			llm_api_key=_get_setting("LLM_API_KEY", ""),
 			llm_model=_get_setting("LLM_MODEL", DEFAULT_MODEL),
+			llm_fallback_model=_get_setting_allow_empty("LLM_FALLBACK_MODEL", DEFAULT_FALLBACK_MODEL),
 			llm_base_url=_get_setting("LLM_BASE_URL", GEMINI_OPENAI_BASE_URL),
-			llm_max_tokens=int(_get_setting("LLM_MAX_TOKENS", "4096")),
+			llm_max_tokens=int(_get_setting("LLM_MAX_TOKENS", "8192")),
 			llm_timeout=float(_get_setting("LLM_TIMEOUT", "90")),
+			llm_extract_timeout=float(_get_setting("LLM_EXTRACT_TIMEOUT", "45")),
+			llm_plan_timeout=float(_get_setting("LLM_PLAN_TIMEOUT", "60")),
+			llm_fallback_timeout=float(_get_setting("LLM_FALLBACK_TIMEOUT", "180")),
 			ollama_model=_get_setting("OLLAMA_MODEL", "llama3.2:3b"),
 			google_calendar_timezone=_get_setting("GOOGLE_CALENDAR_TIMEZONE", "Asia/Ho_Chi_Minh"),
 			ors_api_key=_get_setting("ORS_API_KEY", ""),

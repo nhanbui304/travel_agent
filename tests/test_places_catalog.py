@@ -1,21 +1,11 @@
 from datetime import date, datetime, time, timedelta, timezone
 import json
 
-from agno.run.agent import RunOutput
-from agno.run.base import RunStatus
-import httpx
-
 from travel_agent.config.settings import Settings
 from travel_agent.models.itinerary import Itinerary, ItineraryActivity, ItineraryDay
+from travel_agent.models.llm_schemas import PlanDraft, PlannedActivity, PlannedDay, ResearchFindings, ResearchPlace
 from travel_agent.models.place import Place, normalize_name
 from travel_agent.models.travel_preferences import TravelPreferences
-from travel_agent.prompts.planner_prompts import (
-	PLANNER_REPAIR_REQUEST,
-	PLANNER_REQUEST,
-	build_planner_prompt,
-	build_repair_prompt,
-	schedule_rules,
-)
 from travel_agent.services import maps_search_service
 from travel_agent.services.itinerary_service import (
 	match_itinerary_places,
@@ -27,6 +17,7 @@ from travel_agent.services.places_store import InMemoryPlacesStore, SupabasePlac
 from travel_agent.ui.streamlit_app import STEP_LABELS, _format_rating
 from travel_agent.workflows import travel_graph
 from travel_agent.workflows.travel_graph import TravelGraph
+import httpx
 
 
 def _make_place(
@@ -188,68 +179,86 @@ def test_collect_places_uses_store_when_enough_fresh_and_calls_serpapi_only_when
 				return [_make_place(200, category="cafe", name="Cà phê Giảng")]
 			return []
 
+		def lookup_place(self, name, city, category, near=None):
+			return None
+
 	monkeypatch.setattr(travel_graph, "MapsSearchService", FakeMapsSearch)
 	graph = object.__new__(TravelGraph)
 	graph.config = Settings(serpapi_api_key="serp-key")
 	graph.places_store = store
 
 	prefs = TravelPreferences(destination="Hà Nội", num_days=2, start_date=date(2026, 9, 1))
-	research = (
-		"Nên thử Bún chả Hương Liên tại https://food.example.com/ha-noi\n"
-		"Uống cà phê trứng ở Cà phê Giảng buổi sáng."
+	research = ResearchFindings(
+		places=[
+			ResearchPlace(
+				name="Bún chả Hương Liên",
+				kind="food",
+				meals=["lunch"],
+				source_url="https://food.example.com/ha-noi",
+			),
+			ResearchPlace(name="Cà phê Giảng", kind="cafe"),
+		]
 	)
-	result = graph._collect_places({"preferences": prefs, "research_results": research})
+	result = graph._collect_places({"preferences": prefs, "research": research})
 
 	assert [c[2] for c in calls] == ["food", "cafe"]
-	candidates = result["candidate_places"]
-	by_name = {p.name: p for p in candidates}
+	candidates = result["candidates"]
+	by_name = {c.name: c for c in candidates}
 	assert "Bún chả Hương Liên" in by_name
 	assert "Cà phê Giảng" in by_name
-	# 1 google_maps mention + 1 web mention
+	# 1 google_maps mention + 1 web mention (only when source_url is present)
 	assert by_name["Bún chả Hương Liên"].mentions == 2
-	assert by_name["Cà phê Giảng"].mentions == 2
+	assert by_name["Cà phê Giảng"].mentions == 1
 
 	# Check stored web mention URLs and google_maps query source_url.
 	web_mentions = [m for m in store._mentions if m[1] == "web"]
 	url_by_pid = {pid: url for pid, _, url in web_mentions}
-	assert url_by_pid[by_name["Bún chả Hương Liên"].place_id] == "https://food.example.com/ha-noi"
-	assert url_by_pid[by_name["Cà phê Giảng"].place_id] == ""
+	assert url_by_pid[by_name["Bún chả Hương Liên"].place.place_id] == "https://food.example.com/ha-noi"
+	assert by_name["Cà phê Giảng"].place.place_id not in url_by_pid
 
 	gm_mentions = [m for m in store._mentions if m[1] == "google_maps"]
 	gm_url_by_pid = {pid: url for pid, _, url in gm_mentions}
-	assert gm_url_by_pid[by_name["Bún chả Hương Liên"].place_id] == "quán ăn ngon nổi tiếng Hà Nội"
+	assert gm_url_by_pid[by_name["Bún chả Hương Liên"].place.place_id] == "quán ăn ngon nổi tiếng Hà Nội"
 
 
 def test_collect_places_without_serpapi_key_returns_empty_and_planning_still_runs():
-	class FakePlanner:
+	class FakeLLM:
 		def __init__(self):
 			self.prompts: list[str] = []
+			self.used_fallback = False
 
-		def run(self, prompt, stream=False):
+		def run(self, prompt, schema, *, step, deadline, description="", instructions=()):
 			self.prompts.append(prompt)
-			return RunOutput(
-				content="### Ngày 1: Hà Nội\n08:00 Tham quan Văn Miếu | Văn Miếu - Quốc Tử Giám",
-				status=RunStatus.completed,
+			return PlanDraft(
+				days=[
+					PlannedDay(
+						day=1,
+						title="Hà Nội",
+						activities=[
+							PlannedActivity(time="08:00", kind="visit", title="Tham quan Văn Miếu", place_name="Văn Miếu - Quốc Tử Giám")
+						],
+					)
+				]
 			)
 
 	graph = object.__new__(TravelGraph)
 	graph.config = Settings(serpapi_api_key="")
 	graph.places_store = InMemoryPlacesStore()
-	graph.planner = FakePlanner()
+	graph.llm = FakeLLM()
 
 	prefs = TravelPreferences(destination="Hà Nội", num_days=1, start_date=date(2026, 9, 1))
-	collected = graph._collect_places({"preferences": prefs, "research_results": "r"})
-	assert collected == {"candidate_places": []}
+	collected = graph._collect_places({"preferences": prefs, "research": ResearchFindings()})
+	assert collected == {"candidates": []}
 
 	planned = graph._plan_itinerary(
 		{
 			"preferences": prefs,
-			"research_results": "r",
-			"candidate_places": collected["candidate_places"],
+			"research": ResearchFindings(),
+			"candidates": collected["candidates"],
 		}
 	)
 	assert len(planned["itinerary"].days) == 1
-	assert "Danh sách địa điểm thực tế" not in graph.planner.prompts[0]
+	assert "Danh sách địa điểm ứng viên" not in graph.llm.prompts[0]
 
 
 def test_collect_places_handles_store_error_without_breaking_run():
@@ -268,41 +277,7 @@ def test_collect_places_handles_store_error_without_breaking_run():
 	graph.places_store = BrokenStore()
 	prefs = TravelPreferences(destination="Hà Nội", num_days=1, start_date=date(2026, 9, 1))
 
-	assert graph._collect_places({"preferences": prefs}) == {"candidate_places": []}
-
-
-# ---------- AC6: planner prompts with/without candidates ----------
-
-def test_planner_prompt_includes_candidates_only_when_present():
-	prefs = TravelPreferences(destination="Hà Nội", num_days=2, start_date=date(2026, 9, 1))
-	rules = schedule_rules(prefs)
-
-	without = build_planner_prompt("Hà Nội", 2, "r", rules, candidates=[])
-	assert without == PLANNER_REQUEST.format(
-		destination="Hà Nội", num_days=2, research_results="r", schedule_rules=rules
-	)
-	repair_without = build_repair_prompt("Hà Nội", 2, "2", "r", rules, candidates=[])
-	assert repair_without == PLANNER_REPAIR_REQUEST.format(
-		destination="Hà Nội", num_days=2, missing_days="2", research_results="r", schedule_rules=rules
-	)
-
-	# 30 sights should be capped at 25, sorted by mentions desc then rating desc.
-	candidates = [
-		_make_place(i, category="sight", name=f"Sight {i}", rating=4.0 + (i % 5) * 0.1, mentions=i)
-		for i in range(30)
-	]
-	candidates.append(
-		_make_place(99, category="food", name="Phở Bát Đàn", rating=4.6, reviews=2500, mentions=3)
-	)
-
-	with_cands = build_planner_prompt("Hà Nội", 2, "r", rules, candidates=candidates)
-	assert "- Phở Bát Đàn | food | ⭐4.6 (2500) | nhắc 3 lần" in with_cands
-	assert "- Sight 29 | sight |" in with_cands
-	assert "- Sight 4 | sight |" not in with_cands  # trimmed by 25-per-category cap
-	assert "tối đa 1 địa điểm ngoài danh sách" in with_cands
-
-	repair_with = build_repair_prompt("Hà Nội", 2, "2", "r", rules, candidates=candidates)
-	assert "- Phở Bát Đàn | food | ⭐4.6 (2500) | nhắc 3 lần" in repair_with
+	assert graph._collect_places({"preferences": prefs}) == {"candidates": []}
 
 
 # ---------- AC7: matching + optimize_routes skips geocoding matched places ----------
@@ -501,32 +476,6 @@ def test_match_place_whole_word_length_token_and_bare_city_guards():
 	assert match_place("Hoankiem", candidates, destination="Hà Nội") is None
 
 
-def test_record_web_mentions_skips_short_or_single_token_names_and_uses_whole_word():
-	store = InMemoryPlacesStore()
-	candidates = [
-		_make_place(1, name="An", category="cafe"),
-		_make_place(2, name="Bar", category="cafe"),
-		_make_place(3, name="Phở A", category="food"),
-		_make_place(4, name="Starbucks", category="cafe"),
-		_make_place(5, name="Bún bò", category="food"),
-		_make_place(6, name="Cà phê Giảng", category="cafe"),
-	]
-	store.upsert(candidates)
-
-	graph = object.__new__(TravelGraph)
-	graph.places_store = store
-
-	research = (
-		"Ăn sáng ở gần An và Bar hoặc Phở A và Starbucks rất tiện.\n"
-		"Thử bún bòx ở khu phố cổ.\n"
-		"Ghé Cà phê Giảng tại https://cafe.example.com/giang"
-	)
-	graph._record_web_mentions(candidates, research)
-
-	mentioned_ids = {pid for pid, source, _ in store._mentions if source == "web"}
-	assert mentioned_ids == {"pid-cafe-6"}
-
-
 def test_collect_places_isolates_per_category_store_errors(monkeypatch):
 	good_sight = _make_place(1, category="sight", name="Hồ Hoàn Kiếm")
 	good_cafe = _make_place(2, category="cafe", name="Cà phê Giảng")
@@ -558,8 +507,8 @@ def test_collect_places_isolates_per_category_store_errors(monkeypatch):
 	graph.places_store = PartiallyBrokenStore()
 	prefs = TravelPreferences(destination="Hà Nội", num_days=1, start_date=date(2026, 9, 1))
 
-	result = graph._collect_places({"preferences": prefs, "research_results": ""})
-	names = {place.name for place in result["candidate_places"]}
+	result = graph._collect_places({"preferences": prefs, "research": ResearchFindings()})
+	names = {cand.name for cand in result["candidates"]}
 	# The broken food category still gets SerpAPI results instead of being dropped.
 	assert names == {"Hồ Hoàn Kiếm", "Cà phê Giảng", "Phở Thìn Lò Đúc"}
 
@@ -588,8 +537,8 @@ def test_collect_places_keeps_serpapi_results_when_saving_fails(monkeypatch):
 	graph.places_store = DownStore()
 	prefs = TravelPreferences(destination="Hà Nội", num_days=1, start_date=date(2026, 9, 1))
 
-	result = graph._collect_places({"preferences": prefs, "research_results": ""})
-	assert len(result["candidate_places"]) == 3
+	result = graph._collect_places({"preferences": prefs, "research": ResearchFindings()})
+	assert len(result["candidates"]) == 3
 
 
 def test_supabase_places_store_request_shape_with_mock_transport():

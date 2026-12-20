@@ -3,6 +3,7 @@ from datetime import timedelta
 
 import streamlit as st
 
+from travel_agent.agents.llm import friendly_llm_error
 from travel_agent.config.settings import Settings
 from travel_agent.models.itinerary import Itinerary
 from travel_agent.services.calendar_service import generate_ics_content
@@ -25,7 +26,6 @@ from travel_agent.workflows.travel_workflow import TravelWorkflow
 
 STEP_LABELS = {
 	"research": "🔎 Đã tìm hiểu điểm đến",
-	"fetch_sources": "📰 Đã đọc thêm các nguồn du lịch",
 	"search_flights": "🛫 Đã tìm chuyến bay",
 	"search_hotels": "🏨 Đã tìm khách sạn",
 	"collect_places": "📍 Đã lấy danh sách địa điểm từ Google Maps",
@@ -241,7 +241,7 @@ def _run(
 				quota.refund_global()
 			elif trial_email:
 				quota.refund(trial_email)
-			st.session_state.generation_error = str(error)
+			st.session_state.generation_error = friendly_llm_error(str(error))
 			status.update(label="Không tạo được lịch trình", state="error")
 			return
 		status.update(label="Xong! Lịch trình đã sẵn sàng", state="complete", expanded=False)
@@ -256,6 +256,8 @@ def _run(
 
 def _render_itinerary(itinerary: Itinerary, request: TripRequest) -> None:
 	st.subheader(f"🧳 {request.destination} · {request.num_days} ngày")
+	for notice in itinerary.notices:
+		st.warning(notice)
 
 	if itinerary.flight_results:
 		with st.expander("Chuyến bay tham khảo (thử nghiệm)"):

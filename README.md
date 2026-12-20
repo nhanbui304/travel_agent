@@ -44,7 +44,7 @@ Mở **Dùng API key riêng** ở thanh bên và nhập:
 - LLM API key: [Gemini (Google AI Studio)](https://aistudio.google.com/apikey) hoặc
   [OpenRouter](https://openrouter.ai/settings/keys)
 
-Mặc định model là `gemini-3.5-flash` với base URL
+Mặc định model là `gemini-3.5-flash-lite` với base URL
 `https://generativelanguage.googleapis.com/v1beta/openai/`. Dùng OpenRouter thì đổi
 base URL thành `https://openrouter.ai/api/v1` và chọn model tương ứng.
 
@@ -106,8 +106,16 @@ TAVILY_API_KEY=your_tavily_key
 LLM_API_KEY=your_llm_api_key
 LLM_MODEL=nvidia/nemotron-3.5-lightning:free
 LLM_BASE_URL=https://openrouter.ai/api/v1
-LLM_MAX_TOKENS=4096
+LLM_MAX_TOKENS=8192
 LLM_TIMEOUT=90
+# Model dự phòng khi hết lượt trên endpoint Gemini (để trống để tắt)
+LLM_FALLBACK_MODEL=gemma-4-31b-it
+# Read timeout (giây) cho bước trích xuất nghiên cứu
+LLM_EXTRACT_TIMEOUT=45
+# Read timeout (giây) cho bước lập lịch trình
+LLM_PLAN_TIMEOUT=60
+# Read timeout (giây) cho model dự phòng
+LLM_FALLBACK_TIMEOUT=180
 OLLAMA_MODEL=llama3.2:3b
 GOOGLE_CALENDAR_TIMEZONE=Asia/Ho_Chi_Minh
 # Tuỳ chọn: chỉ cần cho tìm chuyến bay/khách sạn thử nghiệm (ENABLE_EXPERIMENTAL=true)
