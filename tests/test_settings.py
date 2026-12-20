@@ -67,3 +67,11 @@ def test_settings_load_reads_fallback_env(monkeypatch):
 	assert loaded.llm_plan_timeout == 75
 	assert loaded.llm_fallback_timeout == 200
 	assert loaded.llm_max_tokens == 6144
+
+
+def test_trip_retention_days_default_and_override(monkeypatch):
+	monkeypatch.delenv("TRIP_RETENTION_DAYS", raising=False)
+	assert Settings().trip_retention_days == 90
+	assert Settings.load().trip_retention_days == 90
+	monkeypatch.setenv("TRIP_RETENTION_DAYS", "30")
+	assert Settings.load().trip_retention_days == 30

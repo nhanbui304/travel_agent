@@ -71,6 +71,7 @@ class Settings:
 	# Trial quota.
 	weekly_quota: int = 5
 	daily_global_cap: int = 10
+	trip_retention_days: int = 90
 	supabase_url: str = ""
 	supabase_key: str = ""
 
@@ -111,6 +112,7 @@ class Settings:
 			trial_serpapi_api_key=_get_setting("TRIAL_SERPAPI_API_KEY", serpapi_api_key),
 			weekly_quota=int(_get_setting("TRIAL_WEEKLY_QUOTA", "5")),
 			daily_global_cap=int(_get_setting("TRIAL_DAILY_GLOBAL_CAP", "10")),
+			trip_retention_days=int(_get_setting("TRIP_RETENTION_DAYS", "90")),
 			supabase_url=_get_setting("SUPABASE_URL", ""),
 			supabase_key=_get_setting("SUPABASE_SERVICE_KEY", ""),
 			open_access=_get_bool("OPEN_ACCESS", False),

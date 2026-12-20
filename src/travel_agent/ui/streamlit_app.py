@@ -20,6 +20,13 @@ from travel_agent.services.quota_service import (
 	SupabaseQuotaStore,
 )
 from travel_agent.services.route_optimizer import apply_order
+from travel_agent.services.trip_store import (
+	InMemoryTripStore,
+	SupabaseTripStore,
+	TripStore,
+	is_valid_trip_id,
+	maybe_purge,
+)
 from travel_agent.ui.forms import TripRequest, render_trip_form
 from travel_agent.ui.session_state import initialize_session_state
 from travel_agent.workflows.travel_workflow import TravelWorkflow
@@ -94,6 +101,21 @@ def _places_store() -> PlacesStore:
 @st.cache_resource
 def _build_places_store(url: str, key: str) -> PlacesStore:
 	return SupabasePlacesStore(url, key) if url and key else InMemoryPlacesStore()
+
+
+def _trip_store() -> TripStore:
+	cfg = _cfg()
+	return _build_trip_store(cfg.supabase_url, cfg.supabase_key)
+
+
+@st.cache_resource
+def _build_trip_store(url: str, key: str) -> TripStore:
+	return SupabaseTripStore(url, key) if url and key else InMemoryTripStore()
+
+
+def trip_link(base_url: str | None, trip_id: str) -> str:
+	base = (base_url or "").split("#", 1)[0].split("?", 1)[0]
+	return f"{base}?trip={trip_id}"
 
 
 def _render_sidebar() -> tuple[Settings | None, str | None, bool]:
@@ -221,6 +243,8 @@ def _run(
 
 	st.session_state.itinerary = None
 	st.session_state.generation_error = None
+	st.session_state.trip_id = None
+	st.session_state.trip_save_warning = False
 	with st.status(f"Đang lập kế hoạch cho {request.destination}...", expanded=True) as status:
 		try:
 			itinerary = TravelWorkflow(run_settings, places_store=_places_store()).generate(
@@ -247,6 +271,21 @@ def _run(
 		status.update(label="Xong! Lịch trình đã sẵn sàng", state="complete", expanded=False)
 	st.session_state.itinerary = itinerary
 	st.session_state.trip = request
+	cfg = _cfg()
+	store = _trip_store()
+	try:
+		trip_id = store.create(request, itinerary, "generated", trial_email)
+	except Exception:
+		st.session_state.trip_id = None
+		st.session_state.loaded_trip_id = None
+		st.session_state.trip_save_warning = True
+		if "trip" in st.query_params:
+			del st.query_params["trip"]
+	else:
+		st.session_state.trip_id = trip_id
+		st.session_state.loaded_trip_id = trip_id
+		st.query_params["trip"] = trip_id
+		maybe_purge(store, cfg.trip_retention_days)
 	if trial_email:
 		# Rerun so the sidebar badge shows the remaining runs after this one.
 		st.rerun()
@@ -256,6 +295,12 @@ def _run(
 
 def _render_itinerary(itinerary: Itinerary, request: TripRequest) -> None:
 	st.subheader(f"🧳 {request.destination} · {request.num_days} ngày")
+	trip_id = st.session_state.trip_id
+	if trip_id:
+		st.caption("🔗 Link trip (bấm biểu tượng copy để sao chép)")
+		st.code(trip_link(st.context.url, trip_id), language=None)
+	elif st.session_state.get("trip_save_warning"):
+		st.warning("Chưa lưu được trip, link chưa sẵn sàng")
 	for notice in itinerary.notices:
 		st.warning(notice)
 
@@ -341,6 +386,11 @@ def _render_itinerary(itinerary: Itinerary, request: TripRequest) -> None:
 				with col_apply:
 					if st.button("Áp dụng", key=f"apply_route_day_{day.day_number}", type="primary"):
 						apply_order(day, day.suggestion.order)
+						if trip_id:
+							try:
+								_trip_store().update_itinerary(trip_id, itinerary)
+							except Exception:
+								st.toast("Chưa lưu được thay đổi")
 						st.rerun()
 				with col_map:
 					for part_idx, url in enumerate(suggested_urls, start=1):
@@ -413,6 +463,34 @@ def run_app() -> None:
 	)
 	initialize_session_state()
 	run_settings, trial_email, global_only = _render_sidebar()
+
+	qid = st.query_params.get("trip")
+	if qid and qid != st.session_state.loaded_trip_id:
+		st.session_state.loaded_trip_id = qid
+		if not is_valid_trip_id(qid):
+			st.session_state.trip_id = None
+			st.warning(
+				f"Không tìm thấy trip (có thể đã quá {_cfg().trip_retention_days} ngày không ai mở)."
+			)
+		else:
+			try:
+				found = _trip_store().get(qid)
+			except Exception:
+				st.session_state.trip_id = None
+				st.error("Không tải được trip lúc này, thử lại sau.")
+			else:
+				if found is not None:
+					found_request, found_itinerary = found
+					st.session_state.trip = found_request
+					st.session_state.itinerary = found_itinerary
+					st.session_state.trip_id = qid
+					st.session_state.generation_error = None
+					st.session_state.trip_save_warning = False
+				else:
+					st.session_state.trip_id = None
+					st.warning(
+						f"Không tìm thấy trip (có thể đã quá {_cfg().trip_retention_days} ngày không ai mở)."
+					)
 
 	request = render_trip_form(_cfg().enable_experimental)
 	if request:

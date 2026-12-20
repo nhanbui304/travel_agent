@@ -146,6 +146,13 @@ Không commit `.env`, API key, `credentials.json` hoặc `token.json`.
 4. Chỉnh hạn mức bằng `TRIAL_WEEKLY_QUOTA` (mặc định 5) và `TRIAL_DAILY_GLOBAL_CAP` (mặc định 10).
 5. **Chế độ dev/test không cần đăng nhập:** đặt `OPEN_ACCESS=true` để mọi người dùng chung key của server mà không cần đăng nhập Google (vẫn áp dụng trần chung mỗi ngày `TRIAL_DAILY_GLOBAL_CAP`).
 
+## Lưu trip & link
+
+Mỗi lịch trình lập xong được tự động lưu và cấp link riêng dạng `?trip=<uuid>` để mở lại mà không gọi LLM.
+
+- Trên Supabase SQL Editor, chạy một lần nội dung [docs/supabase_trips.sql](docs/supabase_trips.sql) (dùng chung `SUPABASE_URL` và `SUPABASE_SERVICE_KEY`). Không có Supabase thì trip chỉ lưu tạm trong bộ nhớ và mất khi app restart.
+- `TRIP_RETENTION_DAYS` (mặc định `90`): số ngày không ai mở trước khi trip cũ tự động bị xóa (chạy dọn tối đa 1 lần mỗi ngày).
+
 ## Chạy local
 
 ```powershell
