@@ -1,0 +1,416 @@
+"""Orchestrates chat intent classification, Google Maps lookups, and trip suggestions."""
+
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import asdict, dataclass, replace
+from datetime import date, time
+import logging
+from pathlib import Path
+from statistics import median
+
+from travel_agent.agents.llm import StructuredLLM, friendly_llm_error
+from travel_agent.config.settings import Settings
+from travel_agent.models.chat_schemas import ChatIntent, PlaceAdvice, PlanFill
+from travel_agent.models.itinerary import Itinerary
+from travel_agent.models.place import Place, merge_meals, normalize_name
+from travel_agent.prompts.chat_prompts import (
+	ADVICE_INSTRUCTIONS,
+	INTENT_INSTRUCTIONS,
+	build_advice_prompt,
+	build_intent_prompt,
+	trip_summary,
+)
+from travel_agent.services.day_routing import refresh_day_routes
+from travel_agent.services.maps_search_service import MapsSearchService, haversine_km
+from travel_agent.services.places_store import PlacesStore
+from travel_agent.services.routing_service import RoutingService
+from travel_agent.services.trip_editor import build_itinerary_from_stops, parse_hhmm
+from travel_agent.models.trip_request import TripRequest
+
+logger = logging.getLogger(__name__)
+
+MAX_IMAGE_BYTES = 5 * 1024 * 1024
+_ALLOWED_IMAGE_FORMATS = {
+	".png": "png",
+	".jpg": "jpeg",
+	".jpeg": "jpeg",
+	".webp": "webp",
+}
+_INVALID_IMAGE_ERROR = "Chỉ nhận ảnh png, jpg, webp tối đa 5 MB."
+_MAPS_UNAVAILABLE_REPLY = "Chưa tra được Google Maps lúc này."
+_PLAN_REQUEST_REPLY = "Mình đã điền sẵn form bên phải, bạn kiểm tra rồi bấm Lập kế hoạch nhé."
+_PLAN_REQUEST_TRIP_OPEN_REPLY = (
+	"Mình đã điền sẵn form, bấm “🆕 Lập chuyến mới” để xem và lập lịch nhé."
+)
+_FALLBACK_NOTICE = "\n\n⚠️ Gemini Lite đã hết lượt, đang dùng Gemma (chậm hơn)"
+_FIT_LABELS = {
+	"good": "Hợp",
+	"ok": "Tạm được",
+	"poor": "Không hợp lắm",
+}
+
+
+@dataclass
+class ChatContext:
+	request: TripRequest | None
+	itinerary: Itinerary | None
+	history: list[tuple[str, str]]
+
+
+@dataclass
+class ChatResult:
+	reply: str
+	payload: dict | None = None
+	form_fill: PlanFill | None = None
+	new_trip: tuple[TripRequest, Itinerary] | None = None
+
+
+def _sniff_image_format(data: bytes) -> str | None:
+	if data.startswith(b"\x89PNG\r\n\x1a\n"):
+		return "png"
+	if data.startswith(b"\xff\xd8\xff"):
+		return "jpeg"
+	if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+		return "webp"
+	return None
+
+
+def validate_image(name: str, data: bytes) -> tuple[bytes, str] | str:
+	ext = Path(name or "").suffix.lower()
+	ext_fmt = _ALLOWED_IMAGE_FORMATS.get(ext)
+	if ext_fmt is None or not data or len(data) > MAX_IMAGE_BYTES:
+		return _INVALID_IMAGE_ERROR
+	sniffed_fmt = _sniff_image_format(data)
+	if sniffed_fmt is None or sniffed_fmt != ext_fmt:
+		return _INVALID_IMAGE_ERROR
+	return data, sniffed_fmt
+
+
+def _trip_center(itinerary: Itinerary | None) -> tuple[float, float] | None:
+	if itinerary is None:
+		return None
+	coords = [
+		(act.lat, act.lon)
+		for day in itinerary.days
+		for act in day.activities
+		if act.lat is not None and act.lon is not None
+	]
+	if not coords:
+		return None
+	return (median(c[0] for c in coords), median(c[1] for c in coords))
+
+
+def _same_city(city: str, ctx: "ChatContext") -> bool:
+	return bool(ctx.request) and normalize_name(city) == normalize_name(ctx.request.destination)
+
+
+def _search_anchor(city: str, ctx: "ChatContext") -> tuple[float, float] | None:
+	"""Anchor Maps lookups on the open trip only when it is in the same city."""
+	return _trip_center(ctx.itinerary) if _same_city(city, ctx) else None
+
+
+def _format_rating(place: Place) -> str:
+	if place.rating is None:
+		return ""
+	if place.reviews is not None:
+		return f"⭐ {place.rating} ({place.reviews})"
+	return f"⭐ {place.rating}"
+
+
+def _with_fallback_notice(reply: str, llm: StructuredLLM) -> str:
+	if getattr(llm, "used_fallback", False) and "đang dùng Gemma" not in reply:
+		return reply + _FALLBACK_NOTICE
+	return reply
+
+
+def _guess_stop_category(name: str, note: str = "") -> str:
+	text = f"{name} {note}".lower()
+	if any(k in text for k in ("cà phê", "ca phe", "cafe", "coffee", "trà sữa", "tra sua")):
+		return "cafe"
+	if any(k in text for k in ("ăn ", "quán", "nhà hàng", "phở", "bún", "cơm", "lẩu", "bánh", "hải sản", "buffet")):
+		return "food"
+	return "sight"
+
+
+class ChatService:
+	def __init__(
+		self,
+		llm: StructuredLLM,
+		maps: MapsSearchService | None,
+		places_store: PlacesStore | None,
+		routing_factory: Callable[[], RoutingService | None],
+		config: Settings,
+	) -> None:
+		self.llm = llm
+		self.maps = maps
+		self.places_store = places_store
+		self.routing_factory = routing_factory
+		self.config = config
+
+	def handle(
+		self,
+		text: str,
+		image: tuple[bytes, str] | None,
+		ctx: ChatContext,
+	) -> ChatResult:
+		try:
+			return self._handle_inner(text, image, ctx)
+		except Exception as exc:
+			logger.warning("chat handle failed: %s", type(exc).__name__)
+			message = friendly_llm_error(str(exc)) or "Đã có lỗi khi xử lý tin nhắn."
+			return ChatResult(reply=f"⚠️ {message}")
+
+	def _handle_inner(
+		self,
+		text: str,
+		image: tuple[bytes, str] | None,
+		ctx: ChatContext,
+	) -> ChatResult:
+		summary = trip_summary(ctx.request, ctx.itinerary)
+		prompt = build_intent_prompt(
+			message=text or "",
+			trip_summary_text=summary,
+			history=ctx.history,
+			has_image=image is not None,
+		)
+		deadline = (
+			self.config.llm_fallback_timeout
+			if image is not None
+			else self.config.llm_extract_timeout
+		)
+		images = [image] if image is not None else ()
+		intent = self.llm.run(
+			prompt,
+			ChatIntent,
+			step="chat",
+			deadline=deadline,
+			instructions=INTENT_INSTRUCTIONS,
+			images=images,
+		)
+
+		if intent.kind == "plan_request":
+			reply = (
+				_PLAN_REQUEST_TRIP_OPEN_REPLY
+				if ctx.itinerary is not None
+				else _PLAN_REQUEST_REPLY
+			)
+			return ChatResult(
+				reply=_with_fallback_notice(reply, self.llm),
+				form_fill=intent.plan,
+			)
+		if intent.kind == "place_question":
+			result = self._handle_place_question(intent, ctx, summary)
+		elif intent.kind == "tour_schedule":
+			result = self._handle_tour_schedule(intent, ctx)
+		elif intent.kind == "place_list":
+			result = self._handle_place_list(intent, ctx)
+		else:
+			reply = intent.reply.strip() or "Mình chưa hiểu rõ lắm, bạn nói cụ thể hơn giúp mình nhé."
+			result = ChatResult(reply=reply)
+
+		result.reply = _with_fallback_notice(result.reply, self.llm)
+		return result
+
+	def _maps_ready(self) -> bool:
+		return bool(self.config.serpapi_api_key) and self.maps is not None
+
+	def _safe_lookup(
+		self,
+		name: str,
+		city: str,
+		category: str,
+		near: tuple[float, float] | None,
+	) -> Place | None:
+		try:
+			return self.maps.lookup_place(name, city, category, near=near)
+		except Exception as exc:
+			logger.warning("chat lookup_place failed: %s", type(exc).__name__)
+			return None
+
+	def _safe_save_places(self, places: list[Place], source: str) -> None:
+		if not places or self.places_store is None:
+			return
+		try:
+			self.places_store.upsert(places)
+			self.places_store.add_mentions(
+				[place.place_id for place in places],
+				source,
+				source_url="",
+			)
+		except Exception as exc:
+			logger.warning("chat places_store failed: %s", type(exc).__name__)
+
+	def _handle_place_question(
+		self,
+		intent: ChatIntent,
+		ctx: ChatContext,
+		summary: str,
+	) -> ChatResult:
+		if not self._maps_ready():
+			return ChatResult(reply=_MAPS_UNAVAILABLE_REPLY)
+		name = intent.place.name.strip()
+		if not name:
+			return ChatResult(reply="Bạn đang hỏi về địa điểm hoặc quán nào nhỉ?")
+		city = (
+			intent.place.city.strip()
+			or intent.city.strip()
+			or (ctx.request.destination.strip() if ctx.request else "")
+		)
+		if not city:
+			return ChatResult(reply=f"Bạn muốn tìm “{name}” ở thành phố nào?")
+
+		near = _search_anchor(city, ctx)
+		place = self._safe_lookup(name, city, intent.place.category, near)
+		if place is None:
+			return ChatResult(reply=f"Không tìm thấy “{name}” trên Google Maps.")
+
+		self._safe_save_places([place], source="chat")
+		rating_part = _format_rating(place)
+		head = f"{place.name} {rating_part}".strip()
+
+		if ctx.itinerary is None or not ctx.itinerary.days or not _same_city(city, ctx):
+			detail = place.address or city
+			return ChatResult(reply=f"{head} · {detail}")
+
+		distance_lines: list[str] = []
+		nearest: tuple[float, str] | None = None
+		if place.lat is not None and place.lon is not None:
+			for day in ctx.itinerary.days:
+				for idx, act in enumerate(day.activities):
+					if act.lat is None or act.lon is None:
+						continue
+					km = haversine_km((place.lat, place.lon), (act.lat, act.lon))
+					label = act.location or act.title
+					start = act.start_time.strftime("%H:%M") if act.start_time else "--:--"
+					distance_lines.append(f"Ngày {day.day_number} [{idx}] {start} {label}: {km:.1f} km")
+					if nearest is None or km < nearest[0]:
+						nearest = (km, label)
+
+		place_line = f"{place.name} | {place.category}"
+		if rating_part:
+			place_line = f"{place_line} | {rating_part}"
+		if place.address:
+			place_line = f"{place_line} | {place.address}"
+
+		try:
+			advice = self.llm.run(
+				build_advice_prompt(place_line, summary, distance_lines),
+				PlaceAdvice,
+				step="tư vấn",
+				deadline=self.config.llm_extract_timeout,
+				instructions=ADVICE_INSTRUCTIONS,
+			)
+		except Exception as exc:
+			return ChatResult(reply=f"⚠️ {friendly_llm_error(str(exc))}")
+
+		valid_days = [day.day_number for day in ctx.itinerary.days]
+		day_num = advice.day if advice.day in valid_days else valid_days[0]
+		target_day = next(day for day in ctx.itinerary.days if day.day_number == day_num)
+		action = advice.action
+		replace_index = advice.replace_index
+		if action == "replace" and (
+			replace_index is None or not (0 <= replace_index < len(target_day.activities))
+		):
+			action = "insert"
+			replace_index = None
+		parsed_time = parse_hhmm(advice.time) or time(12, 0)
+		time_str = parsed_time.strftime("%H:%M")
+
+		fit_label = _FIT_LABELS.get(advice.fit, advice.fit)
+		dist_part = f" · cách {nearest[1]} {nearest[0]:.1f} km" if nearest is not None else ""
+		reply = f"{head}{dist_part}. {fit_label}: {advice.reason.strip()}"
+		payload = {
+			"type": "add_place",
+			"place": asdict(place),
+			"day": day_num,
+			"action": action,
+			"time": time_str,
+			"replace_index": replace_index,
+			"applied": False,
+		}
+		return ChatResult(reply=reply, payload=payload)
+
+	def _handle_tour_schedule(self, intent: ChatIntent, ctx: ChatContext) -> ChatResult:
+		if not self._maps_ready():
+			return ChatResult(reply=_MAPS_UNAVAILABLE_REPLY)
+		stops = [stop for stop in intent.stops if stop.name.strip()]
+		if not stops:
+			return ChatResult(reply="Không tìm thấy điểm dừng nào trong lịch tour.")
+		city = intent.city.strip() or (ctx.request.destination.strip() if ctx.request else "")
+		if not city:
+			return ChatResult(reply="Lịch tour này ở thành phố nào?")
+		near = _search_anchor(city, ctx)
+
+		unique_stops: dict[str, str] = {}
+		for stop in stops:
+			name = stop.name.strip()
+			if name not in unique_stops:
+				unique_stops[name] = _guess_stop_category(name, stop.note)
+
+		def lookup_one(item: tuple[str, str]) -> tuple[str, Place | None]:
+			name, cat = item
+			return name, self._safe_lookup(name, city, cat, near)
+
+		with ThreadPoolExecutor(max_workers=5) as pool:
+			results = list(pool.map(lookup_one, unique_stops.items()))
+
+		resolved = {name: place for name, place in results if place is not None}
+		if resolved:
+			self._safe_save_places(list(resolved.values()), source="tour_upload")
+
+		itinerary = build_itinerary_from_stops(stops, resolved, date.today())
+		has_routable_day = any(
+			sum(1 for act in day.activities if act.lat is not None and act.lon is not None) >= 2
+			for day in itinerary.days
+		)
+		if has_routable_day:
+			try:
+				routing = self.routing_factory()
+			except Exception as exc:
+				logger.warning("routing_factory failed: %s", type(exc).__name__)
+				routing = None
+			if routing is not None:
+				for day in itinerary.days:
+					if sum(1 for act in day.activities if act.lat is not None and act.lon is not None) < 2:
+						continue
+					try:
+						refresh_day_routes(day, city, "motorbike", routing, geocode_missing=False)
+					except Exception as exc:
+						logger.warning("tour refresh_day_routes failed day %s: %s", day.day_number, type(exc).__name__)
+
+		num_days = len(itinerary.days)
+		request = TripRequest(
+			destination=city,
+			num_days=num_days,
+			start_date=date.today(),
+		)
+		missing = sum(1 for stop in stops if stop.name.strip() not in resolved)
+		suffix = f" ({missing} điểm chưa tìm thấy trên Google Maps)" if missing > 0 else ""
+		reply = f"Đã tạo trip từ lịch tour: {num_days} ngày, {len(stops)} điểm{suffix}."
+		return ChatResult(reply=reply, new_trip=(request, itinerary))
+
+	def _handle_place_list(self, intent: ChatIntent, ctx: ChatContext) -> ChatResult:
+		if not self._maps_ready():
+			return ChatResult(reply=_MAPS_UNAVAILABLE_REPLY)
+		items = [item for item in intent.places if item.name.strip()]
+		if not items:
+			return ChatResult(reply="Không tìm thấy địa điểm nào trong danh sách.")
+		city = intent.city.strip() or (ctx.request.destination.strip() if ctx.request else "")
+		if not city:
+			return ChatResult(reply="Danh sách địa điểm này thuộc thành phố nào?")
+		near = _search_anchor(city, ctx)
+
+		def lookup_one(item):
+			place = self._safe_lookup(item.name.strip(), city, item.category, near)
+			if place is None:
+				return None
+			meals = merge_meals(item.meals) if item.category in ("food", "cafe") else []
+			return replace(place, meals=meals)
+
+		with ThreadPoolExecutor(max_workers=5) as pool:
+			found = [place for place in pool.map(lookup_one, items) if place is not None]
+
+		if found:
+			self._safe_save_places(found, source="chat")
+
+		return ChatResult(reply=f"Đã lưu {len(found)}/{len(items)} địa điểm vào kho cho {city}.")

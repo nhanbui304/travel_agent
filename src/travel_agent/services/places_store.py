@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 import threading
 from typing import Callable, Protocol
 
-from travel_agent.models.place import Place, normalize_name
+from travel_agent.models.place import Place, merge_meals, normalize_name
 
 
 class PlacesStore(Protocol):
@@ -81,6 +81,7 @@ class InMemoryPlacesStore:
 						thumbnail=(
 							place.thumbnail if place.thumbnail is not None else old.thumbnail
 						),
+						meals=merge_meals(old.meals, place.meals),
 					)
 					self._places[place.place_id] = _StoredPlace(
 						place=merged,
@@ -89,7 +90,7 @@ class InMemoryPlacesStore:
 					)
 				else:
 					self._places[place.place_id] = _StoredPlace(
-						place=replace(place),
+						place=replace(place, meals=merge_meals(place.meals)),
 						city_norm=normalize_name(place.city),
 						refreshed_at=now,
 					)
@@ -138,7 +139,7 @@ class SupabasePlacesStore:
 		response = self._client.get(
 			"/places",
 			params={
-				"select": "place_id,name,category,lat,lon,address,rating,reviews,price,hours,thumbnail,refreshed_at",
+				"select": "place_id,name,category,lat,lon,address,rating,reviews,price,hours,thumbnail,meals,refreshed_at",
 				"city_norm": f"eq.{city_norm}",
 				"category": f"eq.{category}",
 				"refreshed_at": f"gte.{cutoff}",
@@ -173,6 +174,7 @@ class SupabasePlacesStore:
 					hours=row.get("hours"),
 					thumbnail=row.get("thumbnail"),
 					mentions=counts.get(row["place_id"], 0),
+					meals=merge_meals(row.get("meals") or ()),
 				)
 			)
 		return places
@@ -196,7 +198,16 @@ class SupabasePlacesStore:
 			return
 		now_iso = datetime.now(timezone.utc).isoformat()
 		# Deduplicate by place_id so ON CONFLICT DO UPDATE does not see duplicate keys in one batch.
-		deduped = {place.place_id: place for place in places}
+		deduped: dict[str, Place] = {}
+		for place in places:
+			existing = deduped.get(place.place_id)
+			if existing is None:
+				deduped[place.place_id] = replace(place, meals=merge_meals(place.meals))
+			else:
+				deduped[place.place_id] = replace(
+					place,
+					meals=merge_meals(existing.meals, place.meals),
+				)
 		rows = [
 			{
 				"place_id": place.place_id,
@@ -212,6 +223,7 @@ class SupabasePlacesStore:
 				"price": place.price,
 				"hours": place.hours,
 				"thumbnail": place.thumbnail,
+				"meals": merge_meals(place.meals),
 				"refreshed_at": now_iso,
 			}
 			for place in deduped.values()

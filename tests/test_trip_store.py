@@ -2,6 +2,7 @@ from datetime import date, datetime, time, timedelta, timezone
 import json
 
 import httpx
+import pytest
 
 from travel_agent.models.itinerary import Itinerary, ItineraryActivity, ItineraryDay
 from travel_agent.services import trip_store
@@ -12,7 +13,7 @@ from travel_agent.services.trip_store import (
 	is_valid_trip_id,
 	maybe_purge,
 )
-from travel_agent.ui.forms import TripRequest
+from travel_agent.models.trip_request import TripRequest
 
 
 def _sample_request(destination: str = "Hà Nội") -> TripRequest:
@@ -225,3 +226,160 @@ def test_maybe_purge_once_per_day(monkeypatch):
 	fake.should_fail = True
 	maybe_purge(fake, 90, now=day2)
 	assert calls == [90, 90]
+
+
+def test_messages_round_trip_in_memory():
+	now = [datetime(2026, 12, 20, 10, 0, tzinfo=timezone.utc)]
+	store = InMemoryTripStore(clock=lambda: now[0])
+	trip_id = store.create(_sample_request(), _sample_itinerary())
+
+	m1 = store.add_message(trip_id, "user", "xin chào")
+	now[0] += timedelta(seconds=5)
+	payload = {"type": "add_place", "applied": False, "day": 1}
+	m2 = store.add_message(trip_id, "assistant", "Mình gợi ý quán này", payload=payload)
+
+	messages = store.list_messages(trip_id)
+	assert [m.id for m in messages] == [m1, m2]
+	assert [m.role for m in messages] == ["user", "assistant"]
+	assert [m.content for m in messages] == ["xin chào", "Mình gợi ý quán này"]
+	assert messages[0].payload is None
+	assert messages[1].payload == payload
+	assert messages[0].created_at < messages[1].created_at
+
+	updated_payload = {**payload, "applied": True}
+	store.update_message_payload(m2, updated_payload)
+	reloaded = store.list_messages(trip_id)
+	assert reloaded[1].payload == updated_payload
+
+	# Limit returns the newest messages in oldest-first order.
+	latest = store.list_messages(trip_id, limit=1)
+	assert [m.id for m in latest] == [m2]
+
+
+def test_list_messages_returns_newest_in_chronological_order():
+	now = [datetime(2026, 12, 20, 10, 0, tzinfo=timezone.utc)]
+	store = InMemoryTripStore(clock=lambda: now[0])
+	trip_id = store.create(_sample_request(), _sample_itinerary())
+	ids = []
+	for i in range(5):
+		now[0] += timedelta(seconds=10)
+		ids.append(store.add_message(trip_id, "user", f"msg-{i}"))
+
+	recent = store.list_messages(trip_id, limit=2)
+	assert [m.id for m in recent] == ids[-2:]
+	assert [m.content for m in recent] == ["msg-3", "msg-4"]
+	assert store.list_messages(trip_id, limit=0) == []
+
+	trip_uuid = "11111111-2222-3333-4444-555555555555"
+	recorded: list[httpx.Request] = []
+
+	def handler(request: httpx.Request) -> httpx.Response:
+		recorded.append(request)
+		return httpx.Response(
+			200,
+			json=[
+				{"id": 5, "role": "assistant", "content": "newest", "payload": None, "created_at": "2026-12-20T10:00:50+00:00"},
+				{"id": 4, "role": "user", "content": "older", "payload": None, "created_at": "2026-12-20T10:00:40+00:00"},
+			],
+		)
+
+	supa = SupabaseTripStore(
+		"https://proj.supabase.co",
+		"sb_secret_test",
+		transport=httpx.MockTransport(handler),
+	)
+	msgs = supa.list_messages(trip_uuid, limit=2)
+	assert [m.id for m in msgs] == ["4", "5"]
+	assert [m.content for m in msgs] == ["older", "newest"]
+	assert recorded[0].url.params.get("order") == "created_at.desc,id.desc"
+	assert recorded[0].url.params.get("limit") == "2"
+	assert supa.list_messages(trip_uuid, limit=0) == []
+	assert len(recorded) == 1
+
+
+def test_supabase_message_requests():
+	trip_uuid = "11111111-2222-3333-4444-555555555555"
+	recorded: list[httpx.Request] = []
+	payload = {"type": "add_place", "applied": False}
+
+	def handler(request: httpx.Request) -> httpx.Response:
+		recorded.append(request)
+		if request.method == "POST" and request.url.path == "/rest/v1/trip_messages":
+			return httpx.Response(201, json=[{"id": 42}])
+		if request.method == "GET" and request.url.path == "/rest/v1/trip_messages":
+			return httpx.Response(
+				200,
+				json=[
+					{
+						"id": 42,
+						"role": "assistant",
+						"content": "Chào bạn",
+						"payload": payload,
+						"created_at": "2026-12-20T10:00:00+00:00",
+					}
+				],
+			)
+		if request.method == "PATCH" and request.url.path == "/rest/v1/trip_messages":
+			return httpx.Response(204)
+		return httpx.Response(404)
+
+	store = SupabaseTripStore(
+		"https://proj.supabase.co",
+		"sb_secret_test",
+		transport=httpx.MockTransport(handler),
+	)
+
+	msg_id = store.add_message(trip_uuid, "assistant", "Chào bạn", payload=payload)
+	assert msg_id == "42"
+	post_req = recorded[-1]
+	assert post_req.method == "POST"
+	assert post_req.url.path == "/rest/v1/trip_messages"
+	assert post_req.headers.get("Prefer") == "return=representation"
+	assert json.loads(post_req.content) == {
+		"trip_id": trip_uuid,
+		"role": "assistant",
+		"content": "Chào bạn",
+		"payload": payload,
+	}
+
+	recorded.clear()
+	msgs = store.list_messages(trip_uuid, limit=25)
+	assert len(msgs) == 1
+	assert msgs[0].id == "42"
+	assert msgs[0].role == "assistant"
+	assert msgs[0].content == "Chào bạn"
+	assert msgs[0].payload == payload
+	assert isinstance(msgs[0].created_at, datetime)
+	get_req = recorded[-1]
+	assert get_req.method == "GET"
+	assert get_req.url.path == "/rest/v1/trip_messages"
+	assert get_req.url.params.get("trip_id") == f"eq.{trip_uuid}"
+	assert get_req.url.params.get("order") == "created_at.desc,id.desc"
+	assert get_req.url.params.get("limit") == "25"
+
+	recorded.clear()
+	new_payload = {"type": "add_place", "applied": True}
+	store.update_message_payload("42", new_payload)
+	patch_req = recorded[-1]
+	assert patch_req.method == "PATCH"
+	assert patch_req.url.path == "/rest/v1/trip_messages"
+	assert patch_req.url.params.get("id") == "eq.42"
+	assert json.loads(patch_req.content) == {"payload": new_payload}
+
+
+def test_messages_invalid_trip_id():
+	mem = InMemoryTripStore()
+	with pytest.raises(ValueError):
+		mem.add_message("bad-id", "user", "hi")
+	assert mem.list_messages("bad-id") == []
+
+	seen: list[httpx.Request] = []
+	supa = SupabaseTripStore(
+		"https://proj.supabase.co",
+		"sb_secret_test",
+		transport=httpx.MockTransport(lambda req: (seen.append(req), httpx.Response(500))[1]),
+	)
+	with pytest.raises(ValueError):
+		supa.add_message("bad-id", "user", "hi")
+	assert supa.list_messages("bad-id") == []
+	assert seen == []

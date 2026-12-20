@@ -153,6 +153,13 @@ Mỗi lịch trình lập xong được tự động lưu và cấp link riêng 
 - Trên Supabase SQL Editor, chạy một lần nội dung [docs/supabase_trips.sql](docs/supabase_trips.sql) (dùng chung `SUPABASE_URL` và `SUPABASE_SERVICE_KEY`). Không có Supabase thì trip chỉ lưu tạm trong bộ nhớ và mất khi app restart.
 - `TRIP_RETENTION_DAYS` (mặc định `90`): số ngày không ai mở trước khi trip cũ tự động bị xóa (chạy dọn tối đa 1 lần mỗi ngày).
 
+## Chat & bản đồ
+
+- Bố cục rộng 3 cột khi đã có trip: **chat tư vấn** bên trái · **lịch trình theo ngày** (chọn bằng nút ngày `st.segmented_control`) ở giữa · **bản đồ pydeck** đánh số ghim và đường nối bên phải. Khi chưa có trip, màn hình đầu gộp ô chat bên trái với gợi ý bấm nhanh và form bên phải.
+- Ô chat dùng chung hỗ trợ đính kèm 1 ảnh (`png`, `jpg`, `jpeg`, `webp`, tối đa 5 MB) và phân loại 5 ý định: lập lịch (điền sẵn form), hỏi 1 quán (tra Google Maps + tư vấn + nút **＋ Thêm vào ngày X, HH:MM**), tải lịch tour (tạo trip `source="uploaded"`), lưu danh sách quán kèm nhãn bữa ăn (`meals`), và hỏi đáp khác.
+- Tin nhắn chat và tải lịch tour không trừ lượt dùng thử.
+- Trên Supabase SQL Editor, chạy một lần nội dung [docs/supabase_chat.sql](docs/supabase_chat.sql) (idempotent) để thêm cột `places.meals`, cập nhật `upsert_places` hợp nhất nhãn bữa ăn, và thêm cột `trip_messages.payload`.
+
 ## Chạy local
 
 ```powershell

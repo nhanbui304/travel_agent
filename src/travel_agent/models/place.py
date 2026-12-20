@@ -1,12 +1,19 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import re
-from typing import Literal
+from typing import Iterable, Literal
 import unicodedata
 
 PlaceCategory = Literal["food", "cafe", "sight"]
 MentionSource = Literal["google_maps", "web", "tour_upload", "chat"]
+MEAL_ORDER = ("breakfast", "lunch", "dinner")
 
 _NON_ALNUM_PATTERN = re.compile(r"[^a-z0-9]+")
+
+
+def merge_meals(*groups: Iterable[str]) -> list[str]:
+	"""Union meal tags in canonical order (breakfast, lunch, dinner), deduped."""
+	present = {meal for group in groups for meal in group if meal in MEAL_ORDER}
+	return [meal for meal in MEAL_ORDER if meal in present]
 
 
 def normalize_name(text: str) -> str:
@@ -32,3 +39,4 @@ class Place:
 	hours: dict | None = None
 	thumbnail: str | None = None
 	mentions: int = 0
+	meals: list[str] = field(default_factory=list)

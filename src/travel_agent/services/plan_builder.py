@@ -9,7 +9,7 @@ from travel_agent.models.llm_schemas import (
 	PlannedDay,
 	ResearchFindings,
 )
-from travel_agent.models.place import Place
+from travel_agent.models.place import Place, merge_meals
 from travel_agent.models.travel_preferences import PACE_STOPS, TravelPreferences
 from travel_agent.prompts.planner_prompts import (
 	CANDIDATE_CATEGORIES,
@@ -90,7 +90,7 @@ def build_candidates(
 				name=name,
 				kind=rp.kind,
 				place=place,
-				meals=list(rp.meals),
+				meals=merge_meals(rp.meals, place.meals if place is not None else ()),
 				dish=rp.dish.strip(),
 				why=rp.why.strip(),
 				source_url=rp.source_url.strip(),
@@ -120,7 +120,7 @@ def build_candidates(
 					name=place.name,
 					kind=place.category,
 					place=place,
-					meals=[],
+					meals=merge_meals(place.meals),
 					mentions=place.mentions,
 				)
 			)

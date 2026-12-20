@@ -701,3 +701,85 @@ def test_resolve_unmatched_places_skips_without_serpapi_key(monkeypatch):
 	graph.places_store = InMemoryPlacesStore()
 	graph._resolve_unmatched_places(Itinerary(days=[ItineraryDay(day_number=1, activities=[activity])]), "Hà Nội", [])
 	assert activity.lat is None
+
+
+# ---------- Task 1: Place.meals ----------
+
+def test_upsert_unions_meals():
+	store = InMemoryPlacesStore()
+	p1 = _make_place(1, category="food", name="Phở Sáng")
+	p1.meals = ["breakfast"]
+	store.upsert([p1])
+
+	p2 = _make_place(1, category="food", name="Phở Sáng")
+	p2.meals = []
+	store.upsert([p2])
+	assert store.fresh_places("Hà Nội", "food")[0].meals == ["breakfast"]
+
+	p3 = _make_place(1, category="food", name="Phở Sáng")
+	p3.meals = ["lunch"]
+	store.upsert([p3])
+	assert store.fresh_places("Hà Nội", "food")[0].meals == ["breakfast", "lunch"]
+
+
+def test_supabase_upsert_sends_meals():
+	seen: list[httpx.Request] = []
+
+	def handler(request: httpx.Request) -> httpx.Response:
+		seen.append(request)
+		return httpx.Response(204)
+
+	store = SupabasePlacesStore(
+		"https://demo.supabase.co",
+		"sb_secret_test",
+		transport=httpx.MockTransport(handler),
+	)
+	place = _make_place(1, category="food", name="Bánh Mì")
+	place.meals = ["breakfast", "lunch"]
+	store.upsert([place])
+
+	assert len(seen) == 1
+	body = json.loads(seen[0].content)
+	assert body["p_rows"][0]["meals"] == ["breakfast", "lunch"]
+
+
+def test_fresh_places_reads_meals():
+	seen: list[httpx.Request] = []
+
+	def handler(request: httpx.Request) -> httpx.Response:
+		seen.append(request)
+		if request.url.path == "/rest/v1/places":
+			return httpx.Response(
+				200,
+				json=[
+					{
+						"place_id": "pid-1",
+						"name": "Phở Bát Đàn",
+						"category": "food",
+						"lat": 21.0332,
+						"lon": 105.8456,
+						"address": "49 Bát Đàn",
+						"rating": 4.4,
+						"reviews": 5000,
+						"price": None,
+						"hours": None,
+						"thumbnail": None,
+						"meals": ["breakfast", "lunch"],
+						"refreshed_at": "2026-05-01T00:00:00+00:00",
+					}
+				],
+			)
+		if request.url.path == "/rest/v1/rpc/place_mention_counts":
+			return httpx.Response(200, json=[{"place_id": "pid-1", "mentions": 1}])
+		return httpx.Response(404)
+
+	store = SupabasePlacesStore(
+		"https://demo.supabase.co",
+		"sb_secret_test",
+		transport=httpx.MockTransport(handler),
+	)
+	places = store.fresh_places("Hà Nội", "food", max_age_days=30)
+
+	assert "meals" in seen[0].url.params["select"].split(",")
+	assert len(places) == 1
+	assert places[0].meals == ["breakfast", "lunch"]

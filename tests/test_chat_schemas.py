@@ -1,0 +1,102 @@
+from datetime import date, time
+
+from pydantic import ValidationError
+import pytest
+
+from travel_agent.models.chat_schemas import (
+	ChatIntent,
+	ListedPlace,
+	PlaceAdvice,
+	PlaceAsk,
+	PlanFill,
+	TourStop,
+)
+from travel_agent.models.itinerary import Itinerary, ItineraryActivity, ItineraryDay
+from travel_agent.prompts.chat_prompts import (
+	ADVICE_INSTRUCTIONS,
+	INTENT_INSTRUCTIONS,
+	build_advice_prompt,
+	build_intent_prompt,
+	trip_summary,
+)
+from travel_agent.ui.forms import TripRequest
+
+
+def test_chat_intent_partial_json_validates():
+	intent = ChatIntent.model_validate_json('{"kind": "other"}')
+	assert intent.kind == "other"
+	assert intent.reply == ""
+	assert intent.city == ""
+	assert intent.plan == PlanFill()
+	assert intent.place == PlaceAsk()
+	assert intent.stops == []
+	assert intent.places == []
+
+	stop = TourStop()
+	assert stop.day == 1
+	listed = ListedPlace()
+	assert listed.category == "food"
+	assert listed.meals == []
+
+
+def test_plan_fill_invalid_pace_rejected():
+	with pytest.raises(ValidationError):
+		PlanFill(pace="extreme")
+
+
+def test_place_advice_validates():
+	advice = PlaceAdvice(
+		fit="good",
+		reason="Gần điểm tham quan buổi sáng",
+		day=1,
+		action="insert",
+		time="08:00",
+	)
+	assert advice.replace_index is None
+
+
+def test_trip_summary_limits_length():
+	req = TripRequest(
+		destination="Đà Lạt",
+		num_days=5,
+		start_date=date(2026, 12, 20),
+	)
+	days = [
+		ItineraryDay(
+			day_number=d,
+			title=f"Ngày {d}",
+			activities=[
+				ItineraryActivity(
+					day_number=d,
+					title=f"Địa điểm rất dài số {i} tại thành phố ngàn hoa Đà Lạt",
+					start_time=time(7 + (i % 12), 0),
+				)
+				for i in range(15)
+			],
+		)
+		for d in range(1, 6)
+	]
+	itinerary = Itinerary(days=days)
+	summary = trip_summary(req, itinerary)
+
+	assert "Đà Lạt" in summary
+	assert "0: " in summary or "[0]" in summary
+	assert len(summary) <= 1500
+
+
+def test_intent_prompt_includes_history_last_6():
+	history = [(f"role-{i % 2}", f"tin nhắn số {i}") for i in range(10)]
+	prompt = build_intent_prompt("câu mới", "Trip Đà Lạt", history, has_image=True)
+
+	assert "tin nhắn số 3" not in prompt
+	for i in range(4, 10):
+		assert f"tin nhắn số {i}" in prompt
+	assert "câu mới" in prompt
+	assert "Trip Đà Lạt" in prompt
+	assert "ảnh" in prompt.lower()
+
+	advice_prompt = build_advice_prompt("Phở X | 4.5", "Trip", ["0.4 km tới #0"])
+	assert "Phở X" in advice_prompt
+	assert "0.4 km" in advice_prompt
+	assert INTENT_INSTRUCTIONS
+	assert ADVICE_INSTRUCTIONS

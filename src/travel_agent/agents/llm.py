@@ -6,6 +6,7 @@ from typing import Literal, TypeVar
 
 from agno.agent import Agent
 from agno.exceptions import ModelAuthenticationError, ModelProviderError
+from agno.media import Image
 from agno.models.openai import OpenAIChat
 from agno.run.agent import RunErrorEvent, RunOutput
 from agno.run.base import RunStatus
@@ -126,6 +127,7 @@ class StructuredLLM:
 		read_timeout: float,
 		description: str,
 		instructions: Sequence[str],
+		images: Sequence[tuple[bytes, str]] = (),
 	) -> tuple[T | None, str, ErrorKind | None]:
 		agent = Agent(
 			model=create_chat_model(self.config, model_id=model_id, read_timeout=read_timeout),
@@ -135,7 +137,11 @@ class StructuredLLM:
 			use_json_mode=self.json_mode,
 		)
 		try:
-			output = agent.run(prompt, stream=False)
+			if images:
+				agno_images = [Image(content=content, format=fmt) for content, fmt in images]
+				output = agent.run(prompt, stream=False, images=agno_images)
+			else:
+				output = agent.run(prompt, stream=False)
 		except Exception as exc:
 			override: ErrorKind | None = "client" if isinstance(exc, ModelAuthenticationError) else None
 			return None, f"{type(exc).__name__}: {exc}"[:300], override
@@ -175,6 +181,7 @@ class StructuredLLM:
 		deadline: float,
 		description: str = "",
 		instructions: Sequence[str] = (),
+		images: Sequence[tuple[bytes, str]] = (),
 	) -> T:
 		fallback_available = self._fallback_available()
 		last_error = ""
@@ -191,6 +198,7 @@ class StructuredLLM:
 					read_timeout=deadline,
 					description=description,
 					instructions=instructions,
+					images=images,
 				)
 				if parsed is not None:
 					return parsed
@@ -227,6 +235,7 @@ class StructuredLLM:
 					read_timeout=self.config.llm_fallback_timeout,
 					description=description,
 					instructions=instructions,
+					images=images,
 				)
 				if parsed is not None:
 					return parsed

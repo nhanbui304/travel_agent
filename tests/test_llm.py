@@ -22,11 +22,12 @@ def _install_fake_agent(monkeypatch, outcomes):
 			self.output_schema = output_schema
 			self.use_json_mode = use_json_mode
 
-		def run(self, prompt, stream=False):
+		def run(self, prompt, stream=False, images=None):
 			calls.append(
 				{
 					"prompt": prompt,
 					"stream": stream,
+					"images": images,
 					"model_id": self.model.id,
 					"timeout": self.model.timeout,
 					"use_json_mode": self.use_json_mode,
@@ -314,3 +315,44 @@ def test_friendly_llm_error_messages():
 	assert friendly_llm_error("LLM không trả về lịch trình hợp lệ: thiếu ngày 2") == (
 		"LLM không trả về lịch trình hợp lệ: thiếu ngày 2"
 	)
+
+
+def test_run_passes_images_to_agent(monkeypatch):
+	calls = _install_fake_agent(
+		monkeypatch,
+		[
+			RunOutput(content="HTTP 429: RESOURCE_EXHAUSTED", status=RunStatus.error),
+			RunOutput(content=PlanDraft(days=[]), status=RunStatus.completed),
+		],
+	)
+	client = StructuredLLM(Settings(llm_api_key="test-key"), sleep=lambda _: None)
+
+	result = client.run(
+		"đọc ảnh",
+		PlanDraft,
+		step="chat",
+		deadline=60,
+		images=[(b"\x89PNGfake", "png")],
+	)
+
+	assert isinstance(result, PlanDraft)
+	assert len(calls) == 2
+	for call in calls:
+		imgs = call["images"]
+		assert imgs is not None and len(imgs) == 1
+		assert imgs[0].content == b"\x89PNGfake"
+		assert imgs[0].format == "png"
+
+
+def test_run_without_images_unchanged(monkeypatch):
+	calls = _install_fake_agent(
+		monkeypatch,
+		[RunOutput(content=PlanDraft(days=[]), status=RunStatus.completed)],
+	)
+	client = StructuredLLM(Settings(llm_api_key="test-key"), sleep=lambda _: None)
+
+	result = client.run("p", PlanDraft, step="chat", deadline=60)
+
+	assert isinstance(result, PlanDraft)
+	assert len(calls) == 1
+	assert not calls[0]["images"]

@@ -9,7 +9,7 @@ from travel_agent.models.itinerary import (
 	Leg,
 	RouteSuggestion,
 )
-from travel_agent.ui.forms import TripRequest
+from travel_agent.models.trip_request import TripRequest
 
 _DEFAULT_MEAL_TIMES = (time(7, 30), time(12, 0), time(18, 30))
 

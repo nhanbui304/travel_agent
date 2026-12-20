@@ -477,3 +477,24 @@ def test_breakfast_swap_clears_stale_dish_when_replacement_has_no_dish(prefs):
 	assert breakfast.place_ref == "P1"
 	assert breakfast.dish is None
 	assert breakfast.title == "Ăn sáng tại Phở Bình"
+
+
+def test_candidates_merge_catalog_meals():
+	resolved_place = _place("pid-1", "Phở Ngon", "food", mentions=2)
+	resolved_place.meals = ["breakfast"]
+	catalog_only = _place("pid-2", "Bún Đậu", "food", mentions=1)
+	catalog_only.meals = ["lunch", "dinner"]
+	findings = ResearchFindings(
+		places=[
+			ResearchPlace(name="Phở Ngon", kind="food", meals=["lunch"]),
+		]
+	)
+
+	candidates = build_candidates(
+		[resolved_place, catalog_only],
+		findings,
+		{"Phở Ngon": resolved_place},
+	)
+
+	assert candidates[0].meals == ["breakfast", "lunch"]
+	assert candidates[1].meals == ["lunch", "dinner"]
