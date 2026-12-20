@@ -14,7 +14,14 @@ class MapsSearchService:
 	def __init__(self, api_key: str):
 		self.api_key = api_key
 
-	def search_places(self, query: str, city: str, category: str) -> list[Place]:
+	def search_places(
+		self,
+		query: str,
+		city: str,
+		category: str,
+		*,
+		raise_on_error: bool = False,
+	) -> list[Place]:
 		if not self.api_key:
 			return []
 		params = {
@@ -29,6 +36,13 @@ class MapsSearchService:
 			results = GoogleSearch(params).get_dict()
 		except Exception as exc:
 			logger.warning("MapsSearchService.search_places failed: %s", type(exc).__name__)
+			if raise_on_error:
+				raise
+			return []
+		if isinstance(results, dict) and results.get("error"):
+			logger.warning("MapsSearchService.search_places returned error response")
+			if raise_on_error:
+				raise RuntimeError("Google Maps search error")
 			return []
 		items = results.get("local_results") or []
 		# A query naming one specific place returns a single "place_results" object instead.

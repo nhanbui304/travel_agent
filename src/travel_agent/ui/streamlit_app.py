@@ -7,13 +7,20 @@ import streamlit as st
 
 from travel_agent.agents.llm import StructuredLLM, friendly_llm_error
 from travel_agent.config.settings import Settings
-from travel_agent.models.itinerary import Itinerary, ItineraryDay
+from travel_agent.models.itinerary import Itinerary, ItineraryActivity, ItineraryDay
+from travel_agent.models.place import Place, normalize_name
 from travel_agent.models.trip_request import TripRequest
 from travel_agent.services.calendar_service import generate_ics_content
 from travel_agent.services.chat_service import ChatContext, ChatResult, ChatService, validate_image
 from travel_agent.services.day_routing import refresh_day_routes
 from travel_agent.services.maps_links import day_directions_urls
 from travel_agent.services.maps_search_service import MapsSearchService
+from travel_agent.services.place_search import (
+	PlaceSearchResult,
+	load_catalog_places,
+	search_destination_places,
+	trip_destination_center,
+)
 from travel_agent.services.places_store import (
 	InMemoryPlacesStore,
 	PlacesStore,
@@ -27,7 +34,12 @@ from travel_agent.services.quota_service import (
 )
 from travel_agent.services.route_optimizer import apply_order
 from travel_agent.services.routing_service import RoutingService
-from travel_agent.services.trip_editor import add_place_to_day, option_to_place
+from travel_agent.services.trip_editor import (
+	add_place_to_day,
+	is_real_meal_slot,
+	option_to_place,
+	pick_insertion_slot,
+)
 from travel_agent.services.trip_store import (
 	InMemoryTripStore,
 	SupabaseTripStore,
@@ -118,7 +130,14 @@ footer {display: none !important;}
 }
 .st-key-chat_messages::-webkit-scrollbar-track {background: transparent;}
 
-.st-key-option_add_row [data-testid="stHorizontalBlock"] {align-items: flex-end;}
+.st-key-undo_toast {
+	background: #eef4f1;
+	border: 1px solid #1f6f5c55;
+	border-radius: 10px;
+	padding: 0.45rem 0.75rem;
+	margin-bottom: 0.55rem;
+}
+.st-key-undo_toast p {margin: 0; font-size: 0.88rem; color: #16302a; font-weight: 500;}
 
 /* Quota badge in sidebar */
 .quota {
@@ -331,7 +350,7 @@ footer {display: none !important;}
 }
 .st-key-trip_header button:focus-visible,
 .st-key-trip_header a:focus-visible,
-.st-key-option_add_row button:focus-visible,
+.st-key-undo_toast button:focus-visible,
 .st-key-day_actions button:focus-visible,
 .st-key-day_actions a:focus-visible,
 .st-key-chat_panel button:focus-visible {
@@ -343,9 +362,7 @@ footer {display: none !important;}
 @media (max-width: 900px) {
 	.block-container {padding: 1.75rem 0.9rem 6.5rem;}
 	.st-key-trip_header > div > [data-testid="stHorizontalBlock"],
-	.st-key-trip_header > [data-testid="stHorizontalBlock"],
-	.st-key-option_add_row > div > [data-testid="stHorizontalBlock"],
-	.st-key-option_add_row > [data-testid="stHorizontalBlock"] {
+	.st-key-trip_header > [data-testid="stHorizontalBlock"] {
 		flex-wrap: wrap;
 		gap: 0.5rem;
 	}
@@ -474,6 +491,12 @@ def apply_pending_selected_day() -> None:
 		st.session_state.selected_day = pending
 
 
+def _clear_board_transient_state() -> None:
+	st.session_state.board_search_result = None
+	st.session_state.undo_snapshot = None
+	st.session_state.pending_chat_place = None
+
+
 def reset_current_trip() -> None:
 	st.session_state.itinerary = None
 	st.session_state.trip = None
@@ -486,6 +509,7 @@ def reset_current_trip() -> None:
 	st.session_state.pending_selected_day = 1
 	st.session_state.chat_open = True
 	st.session_state.chat_unread = False
+	_clear_board_transient_state()
 	if "trip" in st.query_params:
 		del st.query_params["trip"]
 
@@ -686,6 +710,7 @@ def _run(
 	st.session_state.pending_selected_day = itinerary.days[0].day_number if itinerary.days else 1
 	st.session_state.chat_open = False
 	st.session_state.chat_unread = False
+	_clear_board_transient_state()
 	cfg = _cfg()
 	store = _trip_store()
 	try:
@@ -710,6 +735,7 @@ def _handle_chat_submission(
 	uploaded_file,
 	run_settings: Settings | None,
 	trial_email: str | None,
+	resolved_place: Place | None = None,
 ) -> None:
 	user_text = (text or "").strip()
 	image_tuple: tuple[bytes, str] | None = None
@@ -772,7 +798,10 @@ def _handle_chat_submission(
 				routing_factory=routing_factory,
 				config=run_settings,
 			)
-			result = chat_service.handle(user_text, image_tuple, ctx)
+			if resolved_place is not None:
+				result = chat_service.advise_on_place(resolved_place, ctx)
+			else:
+				result = chat_service.handle(user_text, image_tuple, ctx)
 		except Exception as exc:
 			logger.warning("chat submission failed: %s", type(exc).__name__)
 			message = friendly_llm_error(str(exc)) or "Đã có lỗi khi xử lý tin nhắn."
@@ -796,6 +825,7 @@ def _handle_chat_submission(
 		# Keep chat open when a trip is created/replaced from chat (user is mid-conversation).
 		st.session_state.chat_open = True
 		st.session_state.chat_unread = False
+		_clear_board_transient_state()
 		store = _trip_store()
 		try:
 			trip_id = store.create(new_req, new_it, "uploaded", trial_email)
@@ -940,6 +970,7 @@ def _render_single_day_actions(itinerary: Itinerary, request: TripRequest, day: 
 			with col_apply:
 				if st.button("Áp dụng", key=f"apply_route_day_{day.day_number}", type="primary"):
 					apply_order(day, day.suggestion.order)
+					st.session_state.undo_snapshot = None
 					if trip_id:
 						try:
 							_trip_store().update_itinerary(trip_id, itinerary)
@@ -956,72 +987,398 @@ def _render_single_day_actions(itinerary: Itinerary, request: TripRequest, day: 
 					st.link_button(label, url)
 
 
-def _option_ids(options: list) -> list[str]:
-	seen: dict[str, int] = {}
-	ids: list[str] = []
-	for opt in options:
-		base = (opt.place_id or opt.name or "").strip() or "opt"
-		count = seen.get(base, 0)
-		seen[base] = count + 1
-		ids.append(base if count == 0 else f"{base}#{count}")
-	return ids
+def add_search_place_to_day(
+	itinerary: Itinerary,
+	destination: str,
+	transport: str,
+	place: Place,
+	day_number: int,
+	routing_factory,
+	trip_id: str | None = None,
+	trip_store: TripStore | None = None,
+) -> ItineraryActivity:
+	target_day = next((d for d in itinerary.days if d.day_number == day_number), None)
+	if target_day is None:
+		raise ValueError(f"Không tìm thấy ngày {day_number}")
 
+	prev_activities = deepcopy(target_day.activities)
+	prev_legs = deepcopy(target_day.legs)
+	prev_suggestion = deepcopy(target_day.suggestion)
+	prev_durations = deepcopy(target_day.duration_matrix)
+	prev_distances = deepcopy(target_day.distance_matrix)
+	prev_warnings = list(target_day.warnings)
 
-def _render_option_add_row(itinerary: Itinerary, request: TripRequest, routing_factory) -> None:
-	if not itinerary.options:
-		return
-	day_numbers = [d.day_number for d in itinerary.days]
-	option_keys = _option_ids(itinerary.options)
-	label_by_key = {
-		option_keys[idx]: (
-			f"{chr(ord('A') + idx) if idx < 26 else f'G{idx - 25}'}. {opt.name}"
-			+ (f" (~{round(opt.distance_km)} km)" if opt.distance_km is not None else "")
+	try:
+		existing_times = [
+			(act, act.start_time)
+			for act in target_day.activities
+			if act.start_time is not None
+		]
+		existing_ids = {id(act) for act in target_day.activities}
+		start = pick_insertion_slot(target_day, place.lat, place.lon)
+		meal = is_real_meal_slot(start, place.category)
+		title = f"Ăn tại {place.name}" if meal else f"Ghé {place.name}"
+		add_place_to_day(
+			itinerary,
+			place,
+			day_number,
+			"insert",
+			start,
+			None,
+			title=title,
+			location=place.name,
+			is_meal=meal,
 		)
-		for idx, opt in enumerate(itinerary.options)
-	}
-	if st.session_state.get("option_pick_key") not in option_keys:
-		st.session_state.pop("option_pick_key", None)
-	if st.session_state.get("option_pick_day") not in day_numbers:
-		st.session_state.pop("option_pick_day", None)
+		added = next(
+			(a for a in target_day.activities if id(a) not in existing_ids),
+			target_day.activities[-1],
+		)
 
-	with st.container(key="option_add_row"):
-		col_opt, col_day, col_btn = st.columns([3, 1.2, 1.3], vertical_alignment="bottom")
-		with col_opt:
-			chosen_key = st.selectbox(
-				"Gợi ý thêm",
-				options=option_keys,
-				format_func=label_by_key.get,
-				key="option_pick_key",
+		routing = routing_factory() if routing_factory is not None else None
+		if routing is not None:
+			refresh_day_routes(
+				target_day,
+				destination,
+				transport,
+				routing,
+				geocode_missing=False,
 			)
-		with col_day:
-			chosen_day = st.selectbox(
-				"Ngày",
-				options=day_numbers,
-				format_func=lambda n: f"Ngày {n}",
-				key="option_pick_day",
+		else:
+			target_day.legs = []
+			target_day.suggestion = None
+			target_day.duration_matrix = None
+			target_day.distance_matrix = None
+			target_day.warnings = []
+
+		for act, orig_time in existing_times:
+			if act.start_time is not None and act.start_time < orig_time:
+				act.start_time = orig_time
+
+		final_meal = is_real_meal_slot(added.start_time, place.category)
+		if final_meal != added.is_meal:
+			added.is_meal = final_meal
+			added.title = f"Ăn tại {place.name}" if final_meal else f"Ghé {place.name}"
+			time_prefix = f"{added.start_time.strftime('%H:%M')} " if added.start_time is not None else ""
+			added.description = f"{time_prefix}{added.title} | {added.location or place.name}".strip()
+
+		if trip_id and trip_store is not None:
+			trip_store.update_itinerary(trip_id, itinerary)
+	except Exception:
+		target_day.activities = prev_activities
+		target_day.legs = prev_legs
+		target_day.suggestion = prev_suggestion
+		target_day.duration_matrix = prev_durations
+		target_day.distance_matrix = prev_distances
+		target_day.warnings = prev_warnings
+		raise
+
+	return added
+
+
+def remove_activity_from_day(
+	itinerary: Itinerary,
+	destination: str,
+	transport: str,
+	day_number: int,
+	activity_index: int,
+	routing_factory,
+	trip_id: str | None = None,
+	trip_store: TripStore | None = None,
+) -> str | None:
+	target_day = next((d for d in itinerary.days if d.day_number == day_number), None)
+	if target_day is None or not (0 <= activity_index < len(target_day.activities)):
+		return None
+
+	prev_activities = deepcopy(target_day.activities)
+	prev_legs = deepcopy(target_day.legs)
+	prev_suggestion = deepcopy(target_day.suggestion)
+	prev_durations = deepcopy(target_day.duration_matrix)
+	prev_distances = deepcopy(target_day.distance_matrix)
+	prev_warnings = list(target_day.warnings)
+
+	try:
+		removed = target_day.activities.pop(activity_index)
+		routing = routing_factory() if routing_factory is not None else None
+		if routing is not None:
+			refresh_day_routes(
+				target_day,
+				destination,
+				transport,
+				routing,
+				geocode_missing=False,
 			)
-		with col_btn:
-			if st.button("＋ Thêm vào lịch", key="add_option_btn", use_container_width=True):
-				chosen_idx = option_keys.index(chosen_key)
-				try:
-					added = add_option_to_day(
-						itinerary,
-						request.destination,
-						request.transport,
-						chosen_idx,
-						int(chosen_day),
-						routing_factory,
-						trip_id=st.session_state.trip_id,
-						trip_store=_trip_store(),
-					)
-				except Exception as exc:
-					logger.warning("add_option_to_day failed: %s", type(exc).__name__)
-					st.toast("Chưa lưu được thay đổi.")
-					return
-				if added:
-					st.session_state.pop("option_pick_key", None)
-					st.session_state.pending_selected_day = int(chosen_day)
-					st.rerun()
+		else:
+			target_day.legs = []
+			target_day.suggestion = None
+			target_day.duration_matrix = None
+			target_day.distance_matrix = None
+			target_day.warnings = []
+
+		if trip_id and trip_store is not None:
+			trip_store.update_itinerary(trip_id, itinerary)
+	except Exception:
+		target_day.activities = prev_activities
+		target_day.legs = prev_legs
+		target_day.suggestion = prev_suggestion
+		target_day.duration_matrix = prev_durations
+		target_day.distance_matrix = prev_distances
+		target_day.warnings = prev_warnings
+		raise
+	return removed.title
+
+
+def _get_destination_catalog(destination: str, places_store: PlacesStore) -> list[Place]:
+	dest_norm = normalize_name(destination or "")
+	if not dest_norm:
+		return []
+	cache: dict[str, list[Place]] = st.session_state.setdefault("board_catalog_cache", {})
+	if dest_norm not in cache:
+		cache[dest_norm] = load_catalog_places(places_store, destination)
+	return cache[dest_norm]
+
+
+def _merge_into_catalog_cache(destination: str, new_places: list[Place]) -> None:
+	if not new_places:
+		return
+	dest_norm = normalize_name(destination or "")
+	if not dest_norm:
+		return
+	cache: dict[str, list[Place]] = st.session_state.setdefault("board_catalog_cache", {})
+	existing = cache.get(dest_norm, [])
+	by_id = {p.place_id: p for p in existing}
+	for place in new_places:
+		by_id[place.place_id] = place
+	cache[dest_norm] = list(by_id.values())
+
+
+def handle_board_event(
+	event: dict | None,
+	itinerary: Itinerary,
+	request: TripRequest,
+	*,
+	catalog: list[Place],
+	search_result: PlaceSearchResult | None,
+	run_settings: Settings | None,
+	routing_factory,
+	trip_id: str | None,
+	trip_store: TripStore,
+	places_store: PlacesStore,
+) -> bool:
+	"""Handle one board v2 component event idempotently by event['id']. Return True to rerun."""
+	if not isinstance(event, dict):
+		return False
+	event_id = str(event.get("id") or "").strip()
+	if not event_id:
+		return False
+	handled: list[str] = st.session_state.setdefault("board_handled_event_ids", [])
+	if event_id in handled:
+		return False
+	handled.append(event_id)
+	if len(handled) > 200:
+		del handled[:-200]
+
+	ev_type = str(event.get("type") or "")
+
+	if ev_type == "close_search":
+		st.session_state.board_search_result = None
+		return True
+
+	if ev_type == "pick_catalog":
+		place_id = str(event.get("place_id") or "")
+		query = str(event.get("query") or "").strip()
+		matched = next((p for p in catalog if p.place_id == place_id), None)
+		if matched is not None:
+			st.session_state.board_search_result = PlaceSearchResult(
+				query=query or matched.name,
+				places=[matched],
+			)
+			return True
+		ev_type = "search"
+
+	if ev_type == "search":
+		query = str(event.get("query") or "").strip()
+		maps = (
+			MapsSearchService(run_settings.serpapi_api_key)
+			if run_settings is not None and run_settings.serpapi_api_key
+			else None
+		)
+		search_cache: dict = st.session_state.setdefault("board_search_cache", {})
+		center = trip_destination_center(itinerary, catalog)
+		res = search_destination_places(
+			query,
+			request.destination,
+			maps,
+			places_store,
+			center=center,
+			cache=search_cache,
+		)
+		st.session_state.board_search_result = res
+		if res.places:
+			_merge_into_catalog_cache(request.destination, res.places)
+		return True
+
+	if ev_type == "add_search_place":
+		place_id = str(event.get("place_id") or "")
+		try:
+			day_num = int(event.get("day") or 1)
+		except (TypeError, ValueError):
+			return False
+		pool = list(search_result.places) if search_result is not None else []
+		place = next((p for p in pool if p.place_id == place_id), None)
+		if place is None:
+			place = next((p for p in catalog if p.place_id == place_id), None)
+		if place is None:
+			return False
+		prev_itinerary = deepcopy(itinerary)
+		prev_day = st.session_state.get("selected_day")
+		try:
+			add_search_place_to_day(
+				itinerary,
+				request.destination,
+				request.transport,
+				place,
+				day_num,
+				routing_factory,
+				trip_id=trip_id,
+				trip_store=trip_store,
+			)
+		except Exception as exc:
+			logger.warning("add_search_place_to_day failed: %s", type(exc).__name__)
+			st.toast("Chưa thêm được địa điểm lúc này.")
+			return False
+		st.session_state.undo_snapshot = {
+			"trip_id": trip_id,
+			"message": f"Đã thêm {place.name} vào ngày {day_num}",
+			"itinerary": prev_itinerary,
+			"selected_day": prev_day,
+		}
+		st.session_state.board_search_result = None
+		st.session_state.pending_selected_day = day_num
+		return True
+
+	if ev_type == "ask_assistant":
+		name = str(event.get("name") or "").strip()
+		place_id = str(event.get("place_id") or "").strip()
+		pool = list(search_result.places) if search_result is not None else []
+		matched_place = next((p for p in pool if p.place_id == place_id), None) if place_id else None
+		if matched_place is None and place_id:
+			matched_place = next((p for p in catalog if p.place_id == place_id), None)
+		if not name and matched_place is not None:
+			name = matched_place.name
+		if not name:
+			return False
+		st.session_state.chat_open = True
+		st.session_state.chat_unread = False
+		st.session_state.pending_chat_text = (
+			f"Có nên thêm {name} vào lịch không? Nên đi ngày nào, giờ nào?"
+		)
+		st.session_state.pending_chat_place = matched_place
+		return True
+
+	if ev_type == "add_option":
+		try:
+			opt_idx = int(event.get("option_index"))
+			day_num = int(event.get("day") or 1)
+		except (TypeError, ValueError):
+			return False
+		if not (0 <= opt_idx < len(itinerary.options)):
+			return False
+		opt_name = itinerary.options[opt_idx].name
+		prev_itinerary = deepcopy(itinerary)
+		prev_day = st.session_state.get("selected_day")
+		try:
+			added = add_option_to_day(
+				itinerary,
+				request.destination,
+				request.transport,
+				opt_idx,
+				day_num,
+				routing_factory,
+				trip_id=trip_id,
+				trip_store=trip_store,
+			)
+		except Exception as exc:
+			logger.warning("add_option_to_day failed: %s", type(exc).__name__)
+			st.toast("Chưa lưu được thay đổi.")
+			return False
+		if added:
+			st.session_state.undo_snapshot = {
+				"trip_id": trip_id,
+				"message": f"Đã thêm {opt_name} vào ngày {day_num}",
+				"itinerary": prev_itinerary,
+				"selected_day": prev_day,
+			}
+			st.session_state.pending_selected_day = day_num
+			return True
+		return False
+
+	if ev_type == "remove_activity":
+		try:
+			day_num = int(event.get("day"))
+			act_idx = int(event.get("activity_index"))
+		except (TypeError, ValueError):
+			return False
+		prev_itinerary = deepcopy(itinerary)
+		prev_day = st.session_state.get("selected_day")
+		try:
+			removed_title = remove_activity_from_day(
+				itinerary,
+				request.destination,
+				request.transport,
+				day_num,
+				act_idx,
+				routing_factory,
+				trip_id=trip_id,
+				trip_store=trip_store,
+			)
+		except Exception as exc:
+			logger.warning("remove_activity_from_day failed: %s", type(exc).__name__)
+			st.toast("Chưa lưu được thay đổi.")
+			return False
+		if removed_title is not None:
+			st.session_state.undo_snapshot = {
+				"trip_id": trip_id,
+				"message": f"Đã bỏ {removed_title} khỏi ngày {day_num}",
+				"itinerary": prev_itinerary,
+				"selected_day": prev_day,
+			}
+			return True
+		return False
+
+	return False
+
+
+def _render_undo_banner(trip_id: str | None, trip_store: TripStore) -> None:
+	snapshot = st.session_state.get("undo_snapshot")
+	if not isinstance(snapshot, dict) or snapshot.get("itinerary") is None:
+		return
+	if snapshot.get("trip_id") != trip_id:
+		st.session_state.undo_snapshot = None
+		return
+	with st.container(key="undo_toast"):
+		msg_col, undo_col, close_col = st.columns([5.2, 1.3, 0.5], vertical_alignment="center")
+		with msg_col:
+			st.markdown(f"✓ {snapshot.get('message', '')}")
+		with undo_col:
+			if st.button("Hoàn tác", key="undo_trip_btn", use_container_width=True):
+				restored: Itinerary = snapshot["itinerary"]
+				if trip_id:
+					try:
+						trip_store.update_itinerary(trip_id, restored)
+					except Exception as exc:
+						logger.warning("undo update_itinerary failed: %s", type(exc).__name__)
+						st.toast("Chưa lưu được thay đổi hoàn tác.")
+						return
+				st.session_state.itinerary = restored
+				if snapshot.get("selected_day") is not None:
+					st.session_state.pending_selected_day = snapshot["selected_day"]
+				st.session_state.undo_snapshot = None
+				st.toast("Đã hoàn tác.")
+				st.rerun()
+		with close_col:
+			if st.button("✕", key="dismiss_undo_btn", help="Đóng thông báo"):
+				st.session_state.undo_snapshot = None
+				st.rerun()
 
 
 def _render_itinerary_header(itinerary: Itinerary, request: TripRequest) -> None:
@@ -1126,6 +1483,7 @@ def _load_trip_from_query() -> None:
 	st.session_state.trip_save_warning = False
 	st.session_state.chat_open = False
 	st.session_state.chat_unread = False
+	_clear_board_transient_state()
 	try:
 		loaded_msgs = store.list_messages(qid)
 		st.session_state.messages = [
@@ -1252,13 +1610,32 @@ def run_app() -> None:
 			)
 			if selected_day_val not in day_options:
 				selected_day_val = day_numbers[0]
-			render_trip_board(
+			_render_undo_banner(st.session_state.trip_id, _trip_store())
+			catalog = _get_destination_catalog(trip.destination, _places_store())
+			search_result = st.session_state.get("board_search_result")
+			board_event = render_trip_board(
 				itinerary,
 				trip.destination,
 				selected_day_val,
 				start_date=trip.start_date,
+				catalog=catalog,
+				search_result=search_result,
 			)
-			_render_option_add_row(itinerary, trip, routing_factory)
+			if board_event is not None:
+				should_rerun = handle_board_event(
+					board_event,
+					itinerary,
+					trip,
+					catalog=catalog,
+					search_result=search_result,
+					run_settings=run_settings,
+					routing_factory=routing_factory,
+					trip_id=st.session_state.trip_id,
+					trip_store=_trip_store(),
+					places_store=_places_store(),
+				)
+				if should_rerun:
+					st.rerun()
 			if selected_day_val != "all":
 				selected_day = next(
 					day for day in itinerary.days if day.day_number == selected_day_val
@@ -1289,8 +1666,15 @@ def run_app() -> None:
 		)
 
 	pending_text = st.session_state.pop("pending_chat_text", None)
+	pending_place = st.session_state.pop("pending_chat_place", None)
 	if pending_text:
-		_handle_chat_submission(pending_text, None, run_settings, trial_email)
+		_handle_chat_submission(
+			pending_text,
+			None,
+			run_settings,
+			trial_email,
+			resolved_place=pending_place,
+		)
 
 	# Inside a container the chat box sits at the panel bottom, not pinned to the page.
 	chat_value = chat_slot.chat_input(

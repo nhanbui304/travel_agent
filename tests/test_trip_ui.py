@@ -280,22 +280,40 @@ def test_add_option_to_day_removes_option_updates_routes_and_saves(monkeypatch):
 	assert saved.days[0].warnings == it.days[0].warnings
 
 
-def test_option_selectbox_handles_removing_selected_last_option(monkeypatch):
+def test_option_add_row_removed_and_board_events_are_idempotent_with_undo(monkeypatch):
 	from datetime import date, time
 	from pathlib import Path
 	from streamlit.testing.v1 import AppTest
 	from travel_agent.config.settings import Settings
 	from travel_agent.models.itinerary import Itinerary, ItineraryActivity, ItineraryDay, ItineraryOption
+	from travel_agent.models.place import Place
 	from travel_agent.models.trip_request import TripRequest
+	from travel_agent.services.place_search import PlaceSearchResult
+	from travel_agent.services.places_store import InMemoryPlacesStore
 	from travel_agent.services.trip_store import InMemoryTripStore
 	from travel_agent.ui import streamlit_app
 
 	app_path = str(Path(__file__).resolve().parent.parent / "app.py")
 	store = InMemoryTripStore()
-	req = TripRequest(destination="Vũng Tàu", num_days=1, start_date=date(2026, 12, 20))
+	places_store = InMemoryPlacesStore()
+	req = TripRequest(destination="Vũng Tàu", num_days=2, start_date=date(2026, 12, 20))
 	it = Itinerary(
 		start_date=date(2026, 12, 20),
-		days=[ItineraryDay(1, title="D1", activities=[ItineraryActivity(1, "Bãi Sau", start_time=time(8, 0), lat=10.34, lon=107.09)])],
+		days=[
+			ItineraryDay(
+				1,
+				title="D1",
+				activities=[
+					ItineraryActivity(1, "Bãi Sau", start_time=time(8, 0), lat=10.34, lon=107.09),
+					ItineraryActivity(1, "Ăn trưa", start_time=time(12, 0), is_meal=True, lat=10.35, lon=107.08),
+				],
+			),
+			ItineraryDay(
+				2,
+				title="D2",
+				activities=[ItineraryActivity(2, "Bạch Dinh", start_time=time(9, 0), lat=10.348, lon=107.071)],
+			),
+		],
 		options=[
 			ItineraryOption(name="Hồ Đá Xanh", place_id="pid-1", lat=10.50, lon=107.17, distance_km=28.0),
 			ItineraryOption(name="Đồi Cừu", place_id="pid-2", lat=10.54, lon=107.20, distance_km=35.0),
@@ -303,23 +321,179 @@ def test_option_selectbox_handles_removing_selected_last_option(monkeypatch):
 	)
 	trip_id = store.create(req, it)
 	monkeypatch.setattr(streamlit_app, "_trip_store", lambda: store)
+	monkeypatch.setattr(streamlit_app, "_places_store", lambda: places_store)
+	monkeypatch.setattr(streamlit_app, "_render_sidebar", lambda: (Settings(), None, False))
+
+	# Old Streamlit option_add_row widgets are gone (AC7).
+	at = AppTest.from_file(app_path, default_timeout=30)
+	at.query_params["trip"] = trip_id
+	at.run()
+	assert not at.exception
+	assert not any(s.key == "option_pick_key" for s in at.selectbox)
+	assert not any(b.key == "add_option_btn" for b in at.button)
+
+	# Simulate board events via handle_board_event with a fresh session_state dict.
+	from streamlit.util import AttributeDictionary
+	fake_state = AttributeDictionary({"selected_day": 1})
+	monkeypatch.setattr(streamlit_app.st, "session_state", fake_state)
+	search_place = Place(
+		place_id="pid-gh",
+		name="Hải Sản Gành Hào",
+		category="food",
+		city="Vũng Tàu",
+		lat=10.349,
+		lon=107.072,
+		rating=4.6,
+		reviews=2500,
+	)
+	sr = PlaceSearchResult(query="hải sản", places=[search_place])
+
+	# AC5 + AC8: Add search place to day 2; duplicate event id is ignored.
+	add_ev = {"id": "ev-1", "type": "add_search_place", "place_id": "pid-gh", "day": 2}
+	assert streamlit_app.handle_board_event(
+		add_ev,
+		it,
+		req,
+		catalog=[],
+		search_result=sr,
+		run_settings=Settings(),
+		routing_factory=lambda: None,
+		trip_id=trip_id,
+		trip_store=store,
+		places_store=places_store,
+	) is True
+	assert len(it.days[1].activities) == 2
+	assert fake_state["undo_snapshot"]["message"] == "Đã thêm Hải Sản Gành Hào vào ngày 2"
+	assert fake_state["board_search_result"] is None
+
+	# Same event id again -> idempotent no-op!
+	assert streamlit_app.handle_board_event(
+		add_ev,
+		it,
+		req,
+		catalog=[],
+		search_result=sr,
+		run_settings=Settings(),
+		routing_factory=lambda: None,
+		trip_id=trip_id,
+		trip_store=store,
+		places_store=places_store,
+	) is False
+	assert len(it.days[1].activities) == 2
+
+	# AC6: ask_assistant opens chat with exact prefilled prompt and resolved Place.
+	ask_ev = {"id": "ev-2", "type": "ask_assistant", "place_id": "pid-gh", "name": "Hải Sản Gành Hào"}
+	assert streamlit_app.handle_board_event(
+		ask_ev,
+		it,
+		req,
+		catalog=[],
+		search_result=sr,
+		run_settings=Settings(),
+		routing_factory=lambda: None,
+		trip_id=trip_id,
+		trip_store=store,
+		places_store=places_store,
+	) is True
+	assert fake_state["chat_open"] is True
+	assert (
+		fake_state["pending_chat_text"]
+		== "Có nên thêm Hải Sản Gành Hào vào lịch không? Nên đi ngày nào, giờ nào?"
+	)
+	assert fake_state["pending_chat_place"] is search_place
+
+	# AC7: add_option removes option and adds to day.
+	opt_ev = {"id": "ev-3", "type": "add_option", "option_index": 1, "day": 1}
+	assert streamlit_app.handle_board_event(
+		opt_ev,
+		it,
+		req,
+		catalog=[],
+		search_result=None,
+		run_settings=Settings(),
+		routing_factory=lambda: None,
+		trip_id=trip_id,
+		trip_store=store,
+		places_store=places_store,
+	) is True
+	assert [o.place_id for o in it.options] == ["pid-1"]
+	assert fake_state["undo_snapshot"]["message"] == "Đã thêm Đồi Cừu vào ngày 1"
+
+	# AC7: remove_activity removes stop and sets undo snapshot.
+	rm_ev = {"id": "ev-4", "type": "remove_activity", "day": 1, "activity_index": 0}
+	before_len = len(it.days[0].activities)
+	assert streamlit_app.handle_board_event(
+		rm_ev,
+		it,
+		req,
+		catalog=[],
+		search_result=None,
+		run_settings=Settings(),
+		routing_factory=lambda: None,
+		trip_id=trip_id,
+		trip_store=store,
+		places_store=places_store,
+	) is True
+	assert len(it.days[0].activities) == before_len - 1
+	assert "Đã bỏ" in fake_state["undo_snapshot"]["message"]
+
+
+def test_undo_banner_button_restores_itinerary_and_saves(monkeypatch):
+	from copy import deepcopy
+	from datetime import date, time
+	from pathlib import Path
+	from streamlit.testing.v1 import AppTest
+	from travel_agent.config.settings import Settings
+	from travel_agent.models.itinerary import Itinerary, ItineraryActivity, ItineraryDay
+	from travel_agent.models.trip_request import TripRequest
+	from travel_agent.services.trip_store import InMemoryTripStore
+	from travel_agent.ui import streamlit_app
+
+	app_path = str(Path(__file__).resolve().parent.parent / "app.py")
+	store = InMemoryTripStore()
+	req = TripRequest(destination="Vũng Tàu", num_days=1, start_date=date(2026, 12, 20))
+	original = Itinerary(
+		start_date=date(2026, 12, 20),
+		days=[ItineraryDay(1, title="D1", activities=[ItineraryActivity(1, "Bãi Sau", start_time=time(8, 0), lat=10.34, lon=107.09)])],
+	)
+	modified = deepcopy(original)
+	modified.days[0].activities.append(ItineraryActivity(1, "Gành Hào", start_time=time(10, 0), lat=10.35, lon=107.07))
+	trip_id = store.create(req, modified)
+
+	monkeypatch.setattr(streamlit_app, "_trip_store", lambda: store)
 	monkeypatch.setattr(streamlit_app, "_render_sidebar", lambda: (Settings(), None, False))
 
 	at = AppTest.from_file(app_path, default_timeout=30)
 	at.query_params["trip"] = trip_id
 	at.run()
 	assert not at.exception
-
-	opt_box = next(s for s in at.selectbox if s.key == "option_pick_key")
-	opt_box.set_value("pid-2").run()
+	at.session_state["undo_snapshot"] = {
+		"trip_id": trip_id,
+		"message": "Đã thêm Gành Hào vào ngày 1",
+		"itinerary": original,
+		"selected_day": 1,
+	}
+	at.run()
 	assert not at.exception
-
-	add_btn = next(b for b in at.button if b.key == "add_option_btn")
-	add_btn.click().run()
+	undo_btn = next(b for b in at.button if b.key == "undo_trip_btn")
+	undo_btn.click().run()
 	assert not at.exception
-	assert [o.place_id for o in at.session_state["itinerary"].options] == ["pid-1"]
-	opt_box_after = next(s for s in at.selectbox if s.key == "option_pick_key")
-	assert opt_box_after.value == "pid-1"
+	assert len(at.session_state["itinerary"].days[0].activities) == 1
+	assert at.session_state["undo_snapshot"] is None
+	_, persisted = store.get(trip_id)
+	assert len(persisted.days[0].activities) == 1
+
+	# Mismatched trip_id snapshot is ignored and cleared (never overwrites another trip).
+	at.session_state["undo_snapshot"] = {
+		"trip_id": "other-trip-id",
+		"message": "Stale undo",
+		"itinerary": modified,
+		"selected_day": 1,
+	}
+	at.run()
+	assert not at.exception
+	assert not any(b.key == "undo_trip_btn" for b in at.button)
+	assert at.session_state["undo_snapshot"] is None
 
 
 def test_add_option_to_day_rolls_back_on_routing_or_save_error():
@@ -438,15 +612,19 @@ def test_chat_created_trip_keeps_chat_open_while_form_closes_it(monkeypatch):
 	monkeypatch.setattr(streamlit_app, "ChatService", FakeChatService)
 	monkeypatch.setattr(streamlit_app, "TravelWorkflow", FakeWorkflow)
 
-	# Chat-created trip keeps panel open.
+	# Chat-created trip keeps panel open and clears stale board/undo state.
 	at_chat = AppTest.from_file(app_path, default_timeout=30)
 	at_chat.run()
 	assert at_chat.session_state["chat_open"] is True
+	at_chat.session_state["undo_snapshot"] = {"trip_id": "old", "message": "old", "itinerary": new_it}
+	at_chat.session_state["board_search_result"] = "stale"
 	at_chat.chat_input[0].set_value("Ngày 1: 08:00 Hồ Xuân Hương").run()
 	assert not at_chat.exception
 	assert at_chat.session_state["itinerary"] is not None
 	assert at_chat.session_state["chat_open"] is True
 	assert at_chat.session_state["chat_unread"] is False
+	assert at_chat.session_state["undo_snapshot"] is None
+	assert at_chat.session_state["board_search_result"] is None
 
 	# Form "Lập kế hoạch" closes panel so the generated trip takes focus.
 	at_form = AppTest.from_file(app_path, default_timeout=30)
@@ -458,3 +636,236 @@ def test_chat_created_trip_keeps_chat_open_while_form_closes_it(monkeypatch):
 	assert not at_form.exception
 	assert at_form.session_state["itinerary"] is not None
 	assert at_form.session_state["chat_open"] is False
+
+
+def test_quick_add_search_place_preserves_metadata_meal_window_and_never_moves_earlier():
+	from datetime import date, time
+	from travel_agent.models.itinerary import Itinerary, ItineraryActivity, ItineraryDay
+	from travel_agent.models.place import Place
+	from travel_agent.ui.streamlit_app import add_search_place_to_day
+	from travel_agent.ui.trip_board import build_trip_board_payload
+
+	it = Itinerary(
+		start_date=date(2026, 12, 20),
+		days=[
+			ItineraryDay(
+				2,
+				title="Núi Lớn + Bãi Dứa",
+				activities=[
+					ItineraryActivity(2, "Ăn trưa", start_time=time(13, 40), is_meal=True, lat=10.340, lon=107.070),
+					ItineraryActivity(2, "Bãi Dứa", start_time=time(16, 0), lat=10.320, lon=107.070),
+				],
+			)
+		],
+	)
+	place = Place(
+		place_id="pid-bb",
+		name="Hải Sản Bờ Biển",
+		category="food",
+		city="Vũng Tàu",
+		lat=10.330,
+		lon=107.070,
+		address="123 Trần Phú, Phường 5, Vũng Tàu",
+		rating=4.6,
+		reviews=1200,
+		thumbnail="https://example.com/bb.jpg",
+	)
+
+	class FakeRouting:
+		def geocode(self, *a, **k):
+			return None
+
+		def matrix(self, coords, transport):
+			n = len(coords)
+			return (
+				[[0.0 if i == j else 600.0 for j in range(n)] for i in range(n)],
+				[[0.0 if i == j else 2000.0 for j in range(n)] for i in range(n)],
+			)
+
+	added = add_search_place_to_day(it, "Vũng Tàu", "motorbike", place, 2, lambda: FakeRouting())
+	assert added.start_time == time(14, 50)
+	assert added.title == "Ghé Hải Sản Bờ Biển"
+	assert added.location == "Hải Sản Bờ Biển"
+	assert added.is_meal is False
+	assert added.rating == 4.6
+	assert added.reviews == 1200
+	assert added.thumbnail == "https://example.com/bb.jpg"
+	assert added.category == "food"
+	assert added.place_id == "pid-bb"
+	assert (added.lat, added.lon) == (10.330, 107.070)
+
+	# Existing stop Bãi Dứa is never moved earlier (remains >= 16:00).
+	bai_dua = next(a for a in it.days[0].activities if a.title == "Bãi Dứa")
+	assert bai_dua.start_time >= time(16, 0)
+
+	# Rendered board card shows name, rating, category chip, and NO "Ăn trưa" meal chip or street address.
+	html = build_trip_board_payload(it, "Vũng Tàu", 2)["list_html"]
+	assert "Ghé Hải Sản Bờ Biển" in html
+	assert '<div class="tb-place">Hải Sản Bờ Biển</div>' in html
+	assert "123 Trần Phú" not in html
+	assert "★ 4.6 (1.2k)" in html
+	assert "Quán ăn" in html
+	# Only 1 meal chip (from the original 13:40 Ăn trưa), not from 14:50 Hải Sản Bờ Biển.
+	assert html.count("tb-chip-meal") == 1
+
+	# Inside a real meal window (12:00 lunch), food gets is_meal=True and "Ăn tại ..."
+	it_lunch = Itinerary(
+		start_date=date(2026, 12, 20),
+		days=[
+			ItineraryDay(
+				1,
+				activities=[
+					ItineraryActivity(1, "Sáng", start_time=time(10, 0), lat=10.340, lon=107.070),
+					ItineraryActivity(1, "Chiều", start_time=time(14, 0), lat=10.320, lon=107.070),
+				],
+			)
+		],
+	)
+	lunch_added = add_search_place_to_day(it_lunch, "Vũng Tàu", "motorbike", place, 1, lambda: None)
+	assert lunch_added.start_time == time(12, 0)
+	assert lunch_added.is_meal is True
+	assert lunch_added.title == "Ăn tại Hải Sản Bờ Biển"
+	assert lunch_added.location == "Hải Sản Bờ Biển"
+
+
+def test_advise_on_place_skips_maps_lookup_and_returns_add_place_payload():
+	from datetime import date, time
+	from travel_agent.config.settings import Settings
+	from travel_agent.models.chat_schemas import PlaceAdvice
+	from travel_agent.models.itinerary import Itinerary, ItineraryActivity, ItineraryDay
+	from travel_agent.models.place import Place
+	from travel_agent.models.trip_request import TripRequest
+	from travel_agent.services.chat_service import ChatContext, ChatService
+	from travel_agent.services.places_store import InMemoryPlacesStore
+
+	class FakeLLM:
+		used_fallback = False
+
+		def run(self, prompt, schema, **kwargs):
+			assert schema is PlaceAdvice
+			return PlaceAdvice(
+				fit="good",
+				reason="Gần Bãi Dứa, hợp ăn tối ngày 2.",
+				day=2,
+				action="insert",
+				time="18:30",
+				replace_index=None,
+			)
+
+	class ExplodingMaps:
+		api_key = "k"
+
+		def lookup_place(self, *a, **k):
+			raise AssertionError("Should not call Google Maps when place is already resolved")
+
+	req = TripRequest(destination="Vũng Tàu", num_days=2, start_date=date(2026, 12, 20))
+	it = Itinerary(
+		start_date=date(2026, 12, 20),
+		days=[
+			ItineraryDay(1, activities=[ItineraryActivity(1, "Bãi Trước", start_time=time(8, 0), lat=10.345, lon=107.072)]),
+			ItineraryDay(2, activities=[ItineraryActivity(2, "Bãi Dứa", start_time=time(16, 0), lat=10.330, lon=107.070)]),
+		],
+	)
+	place = Place(
+		place_id="pid-bb",
+		name="Hải Sản Bờ Biển",
+		category="food",
+		city="Vũng Tàu",
+		lat=10.331,
+		lon=107.071,
+		rating=4.6,
+		reviews=1200,
+	)
+	svc = ChatService(
+		llm=FakeLLM(),
+		maps=ExplodingMaps(),
+		places_store=InMemoryPlacesStore(),
+		routing_factory=lambda: None,
+		config=Settings(),
+	)
+	res = svc.advise_on_place(place, ChatContext(request=req, itinerary=it, history=[]))
+	assert res.payload is not None
+	assert res.payload["type"] == "add_place"
+	assert res.payload["day"] == 2
+	assert res.payload["time"] == "18:30"
+	assert res.payload["place"]["place_id"] == "pid-bb"
+	assert "Hải Sản Bờ Biển" in res.reply
+	assert "Hợp" in res.reply
+
+
+def test_quick_add_between_1400_and_1600_keeps_1600_and_rechecks_meal_after_timing_push():
+	from datetime import date, time
+	from travel_agent.models.itinerary import Itinerary, ItineraryActivity, ItineraryDay
+	from travel_agent.models.place import Place
+	from travel_agent.ui.streamlit_app import add_search_place_to_day
+
+	class ShortLegRouting:
+		def geocode(self, *a, **k):
+			return None
+
+		def matrix(self, coords, transport):
+			n = len(coords)
+			return (
+				[[0.0 if i == j else 300.0 for j in range(n)] for i in range(n)],
+				[[0.0 if i == j else 1500.0 for j in range(n)] for i in range(n)],
+			)
+
+	# Regression: stops at 14:00 (Mũi Nghinh Phong) and 16:00 (Bãi Dứa); insert between -> 16:00 stays 16:00.
+	it = Itinerary(
+		start_date=date(2026, 12, 20),
+		days=[
+			ItineraryDay(
+				2,
+				activities=[
+					ItineraryActivity(2, "Mũi Nghinh Phong", start_time=time(14, 0), lat=10.321, lon=107.084),
+					ItineraryActivity(2, "Bãi Dứa", start_time=time(16, 0), lat=10.331, lon=107.074),
+				],
+			)
+		],
+	)
+	place = Place(
+		place_id="pid-bb",
+		name="Hải Sản Bờ Biển",
+		category="food",
+		city="Vũng Tàu",
+		lat=10.326,
+		lon=107.079,
+		rating=4.5,
+		reviews=800,
+	)
+	added = add_search_place_to_day(it, "Vũng Tàu", "motorbike", place, 2, lambda: ShortLegRouting())
+	assert added.start_time == time(15, 0)
+	assert added.is_meal is False
+	assert added.title == "Ghé Hải Sản Bờ Biển"
+	bai_dua = next(a for a in it.days[0].activities if a.title == "Bãi Dứa")
+	assert bai_dua.start_time == time(16, 0)
+
+	# Minor from review-1: food stop initially in meal window (13:30) pushed to 14:00 by timing check -> is_meal flips to False.
+	it_push = Itinerary(
+		start_date=date(2026, 12, 20),
+		days=[
+			ItineraryDay(
+				1,
+				activities=[
+					ItineraryActivity(1, "Tham quan", start_time=time(13, 0), lat=10.340, lon=107.070),
+					ItineraryActivity(1, "Chiều", start_time=time(14, 0), lat=10.320, lon=107.070),
+				],
+			)
+		],
+	)
+	# Midpoint of 13:00 and 14:00 is 13:30 (lunch window); 13:00 + 45m stay + 15m leg = 14:00 (pushed out of lunch window!)
+	class FifteenMinLegRouting:
+		def geocode(self, *a, **k):
+			return None
+
+		def matrix(self, coords, transport):
+			n = len(coords)
+			return (
+				[[0.0 if i == j else 900.0 for j in range(n)] for i in range(n)],
+				[[0.0 if i == j else 5000.0 for j in range(n)] for i in range(n)],
+			)
+
+	pushed = add_search_place_to_day(it_push, "Vũng Tàu", "motorbike", place, 1, lambda: FifteenMinLegRouting())
+	assert pushed.start_time == time(14, 0)
+	assert pushed.is_meal is False
+	assert pushed.title == "Ghé Hải Sản Bờ Biển"

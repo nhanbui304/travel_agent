@@ -258,3 +258,70 @@ def test_add_place_to_day_copies_and_sanitizes_prices():
 	it2 = _itinerary()
 	day2 = add_place_to_day(it2, p, 1, "replace", time(7, 30), 0)
 	assert (day2.activities[0].price_min, day2.activities[0].price_max) == (None, None)
+
+
+def test_pick_nearest_day_chooses_day_with_closest_stop():
+	from travel_agent.services.trip_editor import pick_nearest_day
+
+	it = Itinerary(
+		days=[
+			ItineraryDay(1, activities=[ItineraryActivity(1, "Bãi Trước", lat=10.345, lon=107.072)]),
+			ItineraryDay(2, activities=[ItineraryActivity(2, "Bãi Sau", lat=10.335, lon=107.095)]),
+		]
+	)
+	day_num, km = pick_nearest_day(it, 10.336, 107.094)
+	assert day_num == 2
+	assert km is not None and km < 0.3
+
+	# Missing coords falls back to first day
+	day_fb, km_fb = pick_nearest_day(it, None, None)
+	assert day_fb == 1
+	assert km_fb is None
+
+
+def test_pick_insertion_slot_minimizes_detour_and_rounds_to_5_min():
+	from travel_agent.services.trip_editor import pick_insertion_slot
+
+	day = ItineraryDay(
+		1,
+		activities=[
+			ItineraryActivity(1, "A", start_time=time(8, 0), lat=10.30, lon=107.00),
+			ItineraryActivity(1, "B", start_time=time(11, 10), lat=10.34, lon=107.00),
+			ItineraryActivity(1, "C", start_time=time(15, 0), lat=10.38, lon=107.00),
+		],
+	)
+	# Midpoint between A and B -> inserts between 08:00 and 11:10 -> 09:35
+	slot_ab = pick_insertion_slot(day, 10.32, 107.00)
+	assert slot_ab == time(9, 35)
+	assert slot_ab.minute % 5 == 0
+
+	# Midpoint between B and C -> inserts between 11:10 and 15:00 -> 13:05
+	slot_bc = pick_insertion_slot(day, 10.36, 107.00)
+	assert slot_bc == time(13, 5)
+
+	# Far north of C -> inserts after C -> 16:30
+	slot_after = pick_insertion_slot(day, 10.42, 107.00)
+	assert slot_after == time(16, 30)
+
+	# Far south of A -> inserts before A -> 07:00
+	slot_before = pick_insertion_slot(day, 10.26, 107.00)
+	assert slot_before == time(7, 0)
+
+	# Empty day -> 09:00
+	assert pick_insertion_slot(ItineraryDay(1, activities=[]), 10.34, 107.08) == time(9, 0)
+
+
+def test_is_real_meal_slot_windows():
+	from travel_agent.services.trip_editor import is_real_meal_slot
+
+	# Food inside meal windows
+	for t in (time(6, 30), time(8, 0), time(9, 30), time(11, 0), time(12, 30), time(13, 30), time(17, 30), time(19, 0), time(20, 30)):
+		assert is_real_meal_slot(t, "food") is True
+
+	# Food outside meal windows (e.g. 14:50 afternoon)
+	for t in (time(6, 25), time(9, 35), time(10, 55), time(13, 35), time(14, 50), time(17, 25), time(20, 35), None):
+		assert is_real_meal_slot(t, "food") is False
+
+	# Non-food categories never get is_meal even inside meal windows
+	assert is_real_meal_slot(time(12, 0), "cafe") is False
+	assert is_real_meal_slot(time(12, 0), "sight") is False

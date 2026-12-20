@@ -240,6 +240,18 @@ class ChatService:
 		except Exception as exc:
 			logger.warning("chat places_store failed: %s", type(exc).__name__)
 
+	def advise_on_place(self, place: Place, ctx: ChatContext) -> ChatResult:
+		"""Run place_question advice directly for an already-resolved Place (no Maps lookup)."""
+		try:
+			summary = trip_summary(ctx.request, ctx.itinerary)
+			result = self._advise_on_place(place, ctx, summary)
+			result.reply = _with_fallback_notice(result.reply, self.llm)
+			return result
+		except Exception as exc:
+			logger.warning("chat advise_on_place failed: %s", type(exc).__name__)
+			message = friendly_llm_error(str(exc)) or "Đã có lỗi khi xử lý tin nhắn."
+			return ChatResult(reply=f"⚠️ {message}")
+
 	def _handle_place_question(
 		self,
 		intent: ChatIntent,
@@ -264,12 +276,27 @@ class ChatService:
 		if place is None:
 			return ChatResult(reply=f"Không tìm thấy “{name}” trên Google Maps.")
 
+		return self._advise_on_place(place, ctx, summary, city=city)
+
+	def _advise_on_place(
+		self,
+		place: Place,
+		ctx: ChatContext,
+		summary: str,
+		*,
+		city: str | None = None,
+	) -> ChatResult:
+		city_name = (
+			(city or "").strip()
+			or (place.city or "").strip()
+			or (ctx.request.destination.strip() if ctx.request else "")
+		)
 		self._safe_save_places([place], source="chat")
 		rating_part = _format_rating(place)
 		head = f"{place.name} {rating_part}".strip()
 
-		if ctx.itinerary is None or not ctx.itinerary.days or not _same_city(city, ctx):
-			detail = place.address or city
+		if ctx.itinerary is None or not ctx.itinerary.days or not _same_city(city_name, ctx):
+			detail = place.address or city_name
 			return ChatResult(reply=f"{head} · {detail}")
 
 		distance_lines: list[str] = []

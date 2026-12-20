@@ -7,6 +7,8 @@ from travel_agent.models.itinerary import (
 	ItineraryOption,
 	Leg,
 )
+from travel_agent.models.place import Place
+from travel_agent.services.place_search import PlaceSearchResult
 from travel_agent.ui.trip_board import (
 	DAY_COLORS,
 	MAP_STYLE_URL,
@@ -14,9 +16,13 @@ from travel_agent.ui.trip_board import (
 	MAPLIBRE_CSS_URL,
 	MAPLIBRE_JS_SRI,
 	MAPLIBRE_JS_URL,
+	SEARCH_PIN_COLOR,
 	SINGLE_DAY_COLOR,
+	TRIP_BOARD_CSS,
+	TRIP_BOARD_HTML,
+	TRIP_BOARD_JS,
 	WEBGL_FALLBACK_TEXT,
-	build_trip_board_html,
+	build_trip_board_payload,
 )
 
 
@@ -36,6 +42,7 @@ def _sample_itinerary() -> Itinerary:
 						is_meal=True,
 						lat=10.345,
 						lon=107.079,
+						place_id="pid-bk",
 						rating=4.3,
 						reviews=1800,
 						thumbnail="https://lh5.googleusercontent.com/p/bk.jpg",
@@ -62,6 +69,7 @@ def _sample_itinerary() -> Itinerary:
 						start_time=time(8, 30),
 						lat=10.348,
 						lon=107.071,
+						place_id="pid-bd",
 						rating=4.5,
 						reviews=950,
 						category="sight",
@@ -86,62 +94,138 @@ def _sample_itinerary() -> Itinerary:
 	)
 
 
-def test_trip_board_uses_maplibre_sri_openfreemap_and_no_lines():
-	doc = build_trip_board_html(_sample_itinerary(), "Vũng Tàu", "all")
+def test_trip_board_uses_v2_maplibre_sri_openfreemap_and_search_box():
+	payload = build_trip_board_payload(_sample_itinerary(), "Vũng Tàu", "all")
 
-	assert MAPLIBRE_CSS_URL in doc
-	assert MAPLIBRE_CSS_SRI in doc
-	assert MAPLIBRE_JS_URL in doc
-	assert MAPLIBRE_JS_SRI in doc
-	assert MAP_STYLE_URL in doc
-	assert "basemaps.cartocdn.com" not in doc
-	assert "leaflet" not in doc.lower()
-	assert "AttributionControl" in doc
-	assert "addLayer" not in doc
-	assert WEBGL_FALLBACK_TEXT in doc
-	assert "max-width: 860px" in doc
-	assert "height: 640px" in doc
-	assert "height: 360px" in doc
+	assert MAPLIBRE_CSS_URL in TRIP_BOARD_HTML
+	assert MAPLIBRE_CSS_SRI in TRIP_BOARD_HTML
+	assert payload["maplibre_js_url"] == MAPLIBRE_JS_URL
+	assert payload["maplibre_js_sri"] == MAPLIBRE_JS_SRI
+	assert payload["style_url"] == MAP_STYLE_URL
+	assert payload["webgl_fallback_text"] == WEBGL_FALLBACK_TEXT
+	assert "basemaps.cartocdn.com" not in TRIP_BOARD_JS
+	assert "leaflet" not in TRIP_BOARD_JS.lower()
+	assert "AttributionControl" in TRIP_BOARD_JS
+	assert "addLayer" not in TRIP_BOARD_JS
+	assert "Tìm quán, điểm tham quan…" in TRIP_BOARD_HTML
+	assert "max-width: 860px" in TRIP_BOARD_CSS
+	assert "height: 640px" in TRIP_BOARD_CSS
+	assert "flex-direction: column-reverse;" in TRIP_BOARD_CSS
+	assert "height: 45vh;" in TRIP_BOARD_CSS
+	assert "overflow-y: visible;" in TRIP_BOARD_CSS
+	assert "max-height: none;" in TRIP_BOARD_CSS
 
 
-def test_trip_board_cards_and_bidirectional_hooks():
-	doc = build_trip_board_html(_sample_itinerary(), "Vũng Tàu", 1)
+def test_trip_board_cards_bidirectional_hooks_and_actions():
+	payload = build_trip_board_payload(_sample_itinerary(), "Vũng Tàu", 1)
+	list_html = payload["list_html"]
 
-	assert 'loading="lazy"' in doc
-	assert 'referrerpolicy="no-referrer"' in doc
-	assert "https://lh5.googleusercontent.com/p/bk.jpg" in doc
-	assert "tb-placeholder" in doc
-	assert "07:30" in doc
-	assert "Ăn sáng" in doc
-	assert "Quán ăn" in doc
-	assert "Cà phê" in doc
-	assert "★ 4.3 (1.8k)" in doc
-	assert "↓ 10 phút · 4,4 km" in doc
-	assert "chưa có vị trí" in doc
-	assert 'target="_blank" rel="noopener noreferrer"' in doc
-	assert f"background:{SINGLE_DAY_COLOR}" in doc
-	# Hover/focus/click linking hooks
-	for hook in ("mouseenter", "focusin", "click", "scrollIntoView", "panTo", "fitBoundsOptions", "isComfortablyInView", "hasWebGL"):
-		assert hook in doc
+	assert 'loading="lazy"' in list_html
+	assert 'referrerpolicy="no-referrer"' in list_html
+	assert "https://lh5.googleusercontent.com/p/bk.jpg" in list_html
+	assert "tb-placeholder" in list_html
+	assert "07:30" in list_html
+	assert "Ăn sáng" in list_html
+	assert "Quán ăn" in list_html
+	assert "Cà phê" in list_html
+	assert "★ 4.3 (1.8k)" in list_html
+	assert "↓ 10 phút · 4,4 km" in list_html
+	assert "chưa có vị trí" in list_html
+	assert 'target="_blank" rel="noopener noreferrer"' in list_html
+	assert f"background:{SINGLE_DAY_COLOR}" in list_html
+	# Activity remove button + option in-card add control (AC7)
+	assert 'data-action="remove-activity"' in list_html
+	assert "✕ Bỏ" in list_html
+	assert 'data-action="add-option"' in list_html
+	assert "＋ Thêm vào ngày" in list_html
+	# Hover/focus/click linking hooks + search hooks in JS
+	for hook in (
+		"mouseover",
+		"focusin",
+		"click",
+		"scrollIntoView",
+		"panTo",
+		"fitBounds",
+		"isComfortablyInView",
+		"hasWebGL",
+		"setTriggerValue",
+		"normVi",
+	):
+		assert hook in TRIP_BOARD_JS
 	# Single day view shows only day 1 plus options + legend
-	assert "Bạch Dinh" not in doc
-	assert "Gợi ý thêm" in doc
-	assert "Hồ Đá Xanh" in doc
-	assert "cách trung tâm ~35 km" in doc
-	assert "tb-badge-opt" in doc
-	assert "tb-legend" in doc
+	assert "Bạch Dinh" not in list_html
+	assert "Gợi ý thêm" in list_html
+	assert "Hồ Đá Xanh" in list_html
+	assert "cách trung tâm ~35 km" in list_html
+	assert "tb-badge-opt" in list_html
+	assert "tb-legend" in TRIP_BOARD_HTML
 
 
 def test_trip_board_all_days_headers_colors_and_warnings():
-	doc = build_trip_board_html(_sample_itinerary(), "Vũng Tàu", "all")
+	payload = build_trip_board_payload(_sample_itinerary(), "Vũng Tàu", "all")
+	list_html = payload["list_html"]
 
-	assert "Ngày 1 · Bãi Trước" in doc
-	assert "Ngày 2 · Núi Lớn + Bãi Dứa" in doc
-	assert "Buổi sáng chạy xe khoảng 1 giờ 30 phút" in doc
-	assert DAY_COLORS[0] in doc
-	assert DAY_COLORS[1] in doc
-	assert "Hồ Đá Xanh" in doc
-	assert "Gợi ý thêm" in doc
+	assert "Ngày 1 · Bãi Trước" in list_html
+	assert "Ngày 2 · Núi Lớn + Bãi Dứa" in list_html
+	assert "Buổi sáng chạy xe khoảng 1 giờ 30 phút" in list_html
+	assert DAY_COLORS[0] in list_html
+	assert DAY_COLORS[1] in list_html
+	assert "Hồ Đá Xanh" in list_html
+	assert "Gợi ý thêm" in list_html
+
+
+def test_trip_board_search_results_panel_and_catalog_payload():
+	it = _sample_itinerary()
+	catalog = [
+		Place(
+			place_id="pid-bk",
+			name="Bánh Khọt Gốc Vú Sữa",
+			category="food",
+			city="Vũng Tàu",
+			lat=10.345,
+			lon=107.079,
+			rating=4.3,
+			reviews=1800,
+		),
+		Place(
+			place_id="pid-gh",
+			name="Hải Sản Gành Hào",
+			category="food",
+			city="Vũng Tàu",
+			lat=10.355,
+			lon=107.064,
+			rating=4.6,
+			reviews=3200,
+			thumbnail="https://example.com/gh.jpg",
+		),
+	]
+	search_res = PlaceSearchResult(query="hải sản", places=catalog)
+	payload = build_trip_board_payload(
+		it,
+		"Vũng Tàu",
+		1,
+		catalog=catalog,
+		search_result=search_res,
+	)
+
+	assert len(payload["catalog"]) == 2
+	assert payload["catalog"][0]["norm_name"] == "banh khot goc vu sua"
+	assert payload["search"] is not None
+	sr_html = payload["search"]["results_html"]
+	assert "← Lịch trình" in sr_html
+	assert "Kết quả tìm" in sr_html
+	assert "✓ Đã có trong lịch" in sr_html  # pid-bk is already scheduled
+	assert "cách điểm gần nhất ~" in sr_html
+	assert "(Ngày 2)" in sr_html or "(Ngày 1)" in sr_html
+	assert "＋ Thêm" in sr_html
+	assert "Hỏi trợ lý" in sr_html
+	assert 'data-action="add-search"' in sr_html
+	assert 'data-action="ask-assistant"' in sr_html
+	# Search pins are blue numbered dots
+	sr_markers = payload["search"]["markers"]
+	assert [m["kind"] for m in sr_markers] == ["search", "search"]
+	assert [m["label"] for m in sr_markers] == ["1", "2"]
+	assert all(m["color"] == SEARCH_PIN_COLOR for m in sr_markers)
 
 
 def test_trip_board_escapes_html_script_and_blocks_unsafe_urls():
@@ -174,16 +258,34 @@ def test_trip_board_escapes_html_script_and_blocks_unsafe_urls():
 			)
 		],
 	)
-	doc = build_trip_board_html(it, "Vũng Tàu", "all")
+	search_res = PlaceSearchResult(
+		query="<script>q</script>",
+		places=[
+			Place(
+				place_id="p-xss",
+				name='<img src=x onerror="alert(2)">',
+				category="food",
+				city="Vũng Tàu",
+				lat=10.34,
+				lon=107.08,
+				thumbnail="javascript:alert(2)",
+			)
+		],
+	)
+	payload = build_trip_board_payload(it, "Vũng Tàu", "all", search_result=search_res)
+	list_html = payload["list_html"]
+	sr_html = payload["search"]["results_html"]
 
-	assert "</script><script>alert(1)</script>" not in doc
-	assert "&lt;/script&gt;&lt;script&gt;alert(1)&lt;/script&gt;" in doc
-	assert "<\\/script><script>alert(1)<\\/script>" in doc
-	assert "javascript:alert(1)" not in doc
-	assert "data:image/svg+xml" not in doc
-	assert "<img src=x onerror=alert(1)>" not in doc
-	assert "<script>bad</script>" not in doc
-	assert "&lt;script&gt;bad&lt;/script&gt;" in doc
+	assert "</script><script>alert(1)</script>" not in list_html
+	assert "&lt;/script&gt;&lt;script&gt;alert(1)&lt;/script&gt;" in list_html
+	assert "javascript:alert(1)" not in list_html
+	assert "data:image/svg+xml" not in list_html
+	assert "<img src=x onerror=alert(1)>" not in list_html
+	assert "<script>bad</script>" not in list_html
+	assert "&lt;script&gt;bad&lt;/script&gt;" in list_html
+	assert '<img src=x onerror="alert(2)">' not in sr_html
+	assert "javascript:alert(2)" not in sr_html
+	assert "<script>q</script>" not in sr_html
 
 
 def test_safe_http_url_filters_unsafe_and_relative_urls():
@@ -207,9 +309,6 @@ def test_safe_http_url_filters_unsafe_and_relative_urls():
 
 
 def test_card_strips_echoed_time_title_place_and_marker_uses_location():
-	import json
-	import re
-
 	it = Itinerary(
 		days=[
 			ItineraryDay(
@@ -247,20 +346,14 @@ def test_card_strips_echoed_time_title_place_and_marker_uses_location():
 			)
 		]
 	)
-	doc = build_trip_board_html(it, "Vũng Tàu", 1)
+	payload = build_trip_board_payload(it, "Vũng Tàu", 1)
+	list_html = payload["list_html"]
 
-	# Old echoed description stripped cleanly; place shown as subtitle once.
-	assert "07:30 Ăn sáng bánh khọt | Bánh Khọt Gốc Vú Sữa" not in doc
-	assert '<div class="tb-place">Bánh Khọt Gốc Vú Sữa</div>' in doc
-	# Extra note after "|" is preserved without echoing time/title/place.
-	assert '<p class="tb-desc">Gọi tôm hùm nướng</p>' in doc
-	# When location equals title, subtitle is not repeated.
-	assert '<div class="tb-place">Bạch Dinh</div>' not in doc
-	# Map hover tooltips use short place name (activity.location), not the long activity title.
-	match = re.search(r"var markersData = (\[.*?\]);", doc, re.DOTALL)
-	assert match is not None
-	markers = json.loads(match.group(1))
-	assert [m["name"] for m in markers] == ["Bánh Khọt Gốc Vú Sữa", "Gành Hào"]
+	assert "07:30 Ăn sáng bánh khọt | Bánh Khọt Gốc Vú Sữa" not in list_html
+	assert '<div class="tb-place">Bánh Khọt Gốc Vú Sữa</div>' in list_html
+	assert '<p class="tb-desc">Gọi tôm hùm nướng</p>' in list_html
+	assert '<div class="tb-place">Bạch Dinh</div>' not in list_html
+	assert [m["name"] for m in payload["markers"]] == ["Bánh Khọt Gốc Vú Sữa", "Gành Hào"]
 
 
 def test_trip_board_strips_zone_prefix_for_old_trips_and_fits_day_markers():
@@ -278,13 +371,14 @@ def test_trip_board_strips_zone_prefix_for_old_trips_and_fits_day_markers():
 			ItineraryOption(name="Hồ Đá Xanh", lat=10.52, lon=107.18, distance_km=28.0),
 		],
 	)
-	doc = build_trip_board_html(it, "Vũng Tàu", "all")
+	payload = build_trip_board_payload(it, "Vũng Tàu", "all")
 
-	assert "Ngày 1 · Bãi Trước và Bạch Dinh" in doc
-	assert "Khu A - " not in doc
-	# Map initial fit prefers day markers over option markers.
-	assert 'var dayMarkers = markersData.filter(function(m) { return m.kind !== "option"; });' in doc
-	assert "var fitMarkers = dayMarkers.length > 0 ? dayMarkers : markersData;" in doc
+	assert "Ngày 1 · Bãi Trước và Bạch Dinh" in payload["list_html"]
+	assert "Khu A - " not in payload["list_html"]
+	assert 'var dayMarkers = baseMarkers.filter(function(m) { return m.kind !== "option"; });' in TRIP_BOARD_JS
+	assert "dayMarkers.length > 0 ? dayMarkers : baseMarkers" in TRIP_BOARD_JS
+	assert "resizeAndFit();" in TRIP_BOARD_JS
+	assert "scheduleResizeAndFit();" in TRIP_BOARD_JS
 
 
 def test_format_price_and_day_total_helpers():
@@ -309,7 +403,6 @@ def test_format_price_and_day_total_helpers():
 	assert format_price(10_000_001, 20_000_000, "sight") == ""
 	assert format_price(60_000, 40_000, "food") == "~40–60k/người"
 
-	# Midpoints: 50k + 200k + 100k + 100k = 450k
 	assert (
 		format_day_total(
 			[
@@ -323,7 +416,6 @@ def test_format_price_and_day_total_helpers():
 		)
 		== "~450k/người (ước tính, chưa gồm đi lại, chỗ ở)"
 	)
-	# Rounds to nearest 10k: 45k + 100k = 145k -> 150k
 	assert (
 		format_day_total(
 			[
@@ -333,9 +425,7 @@ def test_format_price_and_day_total_helpers():
 		)
 		== "~150k/người (ước tính, chưa gồm đi lại, chỗ ở)"
 	)
-	# Hidden when no price known
 	assert format_day_total([ItineraryActivity(1, "A")]) == ""
-	# All free -> Miễn phí
 	assert (
 		format_day_total([ItineraryActivity(1, "Bãi biển", price_min=0, price_max=0)])
 		== "Miễn phí (ước tính, chưa gồm đi lại, chỗ ở)"
@@ -395,29 +485,23 @@ def test_trip_board_renders_price_lines_day_totals_and_hides_unknown_and_options
 			ItineraryOption(name="Hồ Đá Xanh", lat=10.52, lon=107.18, category="sight", distance_km=28.0),
 		],
 	)
-	doc_all = build_trip_board_html(it, "Vũng Tàu", "all")
-	assert '<div class="tb-price">~40–60k/người · ước tính</div>' in doc_all
-	assert '<div class="tb-price">Vé ~300k · ước tính</div>' in doc_all
-	assert '<div class="tb-price">Miễn phí</div>' in doc_all
-	assert '<div class="tb-price">~80–120k/người · ước tính</div>' in doc_all
-	# Day 1 midpoint sum: 50k + 300k + 0 + 100k = 450k
-	assert doc_all.count("~450k/người (ước tính, chưa gồm đi lại, chỗ ở)") == 1
-	# Day 2 has no prices: no day total, no price line.
-	assert doc_all.count("tb-day-total") == 2  # CSS rule + day 1 element only
-	assert doc_all.count('class="tb-day-total"') == 1
-	# Options section has no price element.
-	opt_section = doc_all.split("tb-section-opt", 1)[1].split("</section>", 1)[0]
+	list_all = build_trip_board_payload(it, "Vũng Tàu", "all")["list_html"]
+	assert '<div class="tb-price">~40–60k/người · ước tính</div>' in list_all
+	assert '<div class="tb-price">Vé ~300k · ước tính</div>' in list_all
+	assert '<div class="tb-price">Miễn phí</div>' in list_all
+	assert '<div class="tb-price">~80–120k/người · ước tính</div>' in list_all
+	assert list_all.count("~450k/người (ước tính, chưa gồm đi lại, chỗ ở)") == 1
+	assert list_all.count('class="tb-day-total"') == 1
+	opt_section = list_all.split("tb-section-opt", 1)[1].split("</section>", 1)[0]
 	assert "tb-price" not in opt_section
 
-	# Single day view shows day total too (AC5).
-	doc_d1 = build_trip_board_html(it, "Vũng Tàu", 1)
-	assert "~450k/người (ước tính, chưa gồm đi lại, chỗ ở)" in doc_d1
-	assert '<div class="tb-price">~40–60k/người · ước tính</div>' in doc_d1
+	list_d1 = build_trip_board_payload(it, "Vũng Tàu", 1)["list_html"]
+	assert "~450k/người (ước tính, chưa gồm đi lại, chỗ ở)" in list_d1
+	assert '<div class="tb-price">~40–60k/người · ước tính</div>' in list_d1
 
-	# Single day view with no prices hides day total and all price lines.
-	doc_d2 = build_trip_board_html(it, "Vũng Tàu", 2)
-	assert 'class="tb-day-total"' not in doc_d2
-	assert 'class="tb-price"' not in doc_d2
+	list_d2 = build_trip_board_payload(it, "Vũng Tàu", 2)["list_html"]
+	assert 'class="tb-day-total"' not in list_d2
+	assert 'class="tb-price"' not in list_d2
 
 
 def test_format_day_total_over_10m_not_capped():
@@ -452,9 +536,9 @@ def test_meal_at_sight_venue_shows_per_person_suffix():
 			)
 		]
 	)
-	doc = build_trip_board_html(it, "Vũng Tàu", 1)
-	assert '<div class="tb-price">~80–120k/người · ước tính</div>' in doc
-	assert "Vé ~80–120k" not in doc
+	list_html = build_trip_board_payload(it, "Vũng Tàu", 1)["list_html"]
+	assert '<div class="tb-price">~80–120k/người · ước tính</div>' in list_html
+	assert "Vé ~80–120k" not in list_html
 
 
 def test_format_price_collapses_equal_rounded_bounds_and_promotes_999600():

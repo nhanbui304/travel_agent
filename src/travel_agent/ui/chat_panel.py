@@ -136,6 +136,7 @@ def _handle_add_click(
 	if not applied:
 		return
 
+	st.session_state.undo_snapshot = None
 	day_num = int(payload["day"])
 	target_day = next((d for d in itinerary.days if d.day_number == day_num), None)
 	if target_day is not None:
