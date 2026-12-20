@@ -8,7 +8,14 @@ from urllib.parse import urlparse
 
 import streamlit.components.v1 as components
 
-from travel_agent.models.itinerary import Itinerary, ItineraryActivity, ItineraryOption
+from travel_agent.models.itinerary import (
+	Itinerary,
+	ItineraryActivity,
+	ItineraryOption,
+	activity_price_kind,
+	format_day_total,
+	format_price,
+)
 from travel_agent.models.place import normalize_name
 from travel_agent.services.maps_links import place_url
 from travel_agent.services.plan_builder import clean_day_title
@@ -187,6 +194,19 @@ def _clean_extra_description(activity: ItineraryActivity) -> str:
 	return " · ".join(kept)
 
 
+def _price_line_text(activity: ItineraryActivity) -> str:
+	formatted = format_price(
+		activity.price_min,
+		activity.price_max,
+		activity_price_kind(activity),
+	)
+	if not formatted:
+		return ""
+	if formatted == "Miễn phí":
+		return formatted
+	return f"{formatted} · ước tính"
+
+
 def _render_activity_card(
 	card_id: str,
 	number: int,
@@ -232,6 +252,9 @@ def _render_activity_card(
 		info_parts.append('<span class="tb-no-loc">chưa có vị trí</span>')
 	info_html = f'<div class="tb-info">{"".join(info_parts)}</div>' if info_parts else ""
 
+	price_text = _price_line_text(activity)
+	price_html = f'<div class="tb-price">{_esc(price_text)}</div>' if price_text else ""
+
 	extra_desc = _clean_extra_description(activity)
 	desc_html = f'<p class="tb-desc">{_esc(extra_desc)}</p>' if extra_desc else ""
 
@@ -240,7 +263,7 @@ def _render_activity_card(
 		f'<article class="tb-card" data-id="{_esc(card_id)}" tabindex="0"{no_pin_attr}>'
 		f"{photo_html}"
 		'<div class="tb-body">'
-		f"{meta_html}{title_html}{place_html}{info_html}{desc_html}"
+		f"{meta_html}{title_html}{place_html}{info_html}{price_html}{desc_html}"
 		"</div></article>"
 	)
 
@@ -312,19 +335,27 @@ def build_trip_board_html(
 
 	for day_idx, day in enumerate(days_to_show):
 		color = _day_color(day_idx, is_all)
+		day_total_text = format_day_total(day.activities)
+		day_total_html = (
+			f'<div class="tb-day-total">{_esc(day_total_text)}</div>'
+			if day_total_text
+			else ""
+		)
 		header_html = ""
-		if is_all:
+		if is_all or day_total_html:
 			cleaned_title = clean_day_title(day.title)
 			title_suffix = f" · {cleaned_title}" if cleaned_title else ""
 			heading = f"Ngày {day.day_number}{title_suffix}"
-			warn_html = "".join(
-				f'<div class="tb-warn">⚠️ {_esc(w)}</div>'
-				for w in day.warnings
+			warn_html = (
+				"".join(f'<div class="tb-warn">⚠️ {_esc(w)}</div>' for w in day.warnings)
+				if is_all
+				else ""
 			)
 			header_html = (
 				'<div class="tb-sec-head">'
 				f'<div class="tb-sec-title"><span class="tb-dot" style="background:{_esc(color)}"></span>'
 				f"{_esc(heading)}</div>"
+				f"{day_total_html}"
 				f"{warn_html}"
 				"</div>"
 			)
@@ -521,6 +552,14 @@ html, body {{
 	color: #16302a;
 	line-height: 1.35;
 }}
+.tb-day-total {{
+	margin-top: 2px;
+	font-size: 12px;
+	font-weight: 500;
+	line-height: 1.35;
+	color: #4f6660;
+	font-variant-numeric: tabular-nums;
+}}
 .tb-dot {{
 	width: 10px;
 	height: 10px;
@@ -685,6 +724,13 @@ a.tb-title:focus-visible {{
 	font-variant-numeric: tabular-nums;
 }}
 .tb-rating {{ font-weight: 500; color: #35524b; }}
+.tb-price {{
+	font-size: 12px;
+	font-weight: 500;
+	line-height: 1.35;
+	color: #1f6f5c;
+	font-variant-numeric: tabular-nums;
+}}
 .tb-no-loc {{
 	font-style: italic;
 	color: #6b7f79;

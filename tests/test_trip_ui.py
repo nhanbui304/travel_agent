@@ -271,6 +271,7 @@ def test_add_option_to_day_removes_option_updates_routes_and_saves(monkeypatch):
 	added = next(a for a in it.days[0].activities if "Hồ Đá Xanh" in a.title)
 	assert added.thumbnail == "https://example.com/hdx.jpg"
 	assert added.category == "sight"
+	assert (added.price_min, added.price_max) == (None, None)
 	assert it.days[0].warnings  # timing check ran
 
 	_, saved = store.get(trip_id)

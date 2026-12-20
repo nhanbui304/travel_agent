@@ -60,3 +60,11 @@ class PlaceAdvice(BaseModel):
 		default=None,
 		description="Chỉ số hoạt động trong ngày cần thay nếu action là replace.",
 	)
+	price_min: int | None = Field(
+		default=None,
+		description="Giá ước tính thấp nhất mỗi người (VND): quán ăn/cà phê = 1 bữa thông thường, điểm tham quan = vé vào cổng người lớn; 0 nếu miễn phí, null nếu không rõ.",
+	)
+	price_max: int | None = Field(
+		default=None,
+		description="Giá ước tính cao nhất mỗi người (VND): quán ăn/cà phê = 1 bữa thông thường, điểm tham quan = vé vào cổng người lớn; 0 nếu miễn phí, null nếu không rõ.",
+	)

@@ -589,6 +589,8 @@ def fix_draft(
 				act.place_name = None
 				act.title = _meal_title("breakfast", best)
 				act.dish = best.dish or None
+				act.price_min = None
+				act.price_max = None
 				used_refs = _collect_used_refs(days)
 
 	# 4. Dedupe place_ref across the trip (keep first; drop later visits; swap later meals).
@@ -613,12 +615,16 @@ def fix_draft(
 				act.place_name = None
 				act.title = _meal_title(act.kind, replacement)
 				act.dish = replacement.dish or None
+				act.price_min = None
+				act.price_max = None
 				seen_refs.add(replacement.ref)
 				all_used_refs.add(replacement.ref)
 			else:
 				act.place_ref = None
 				act.place_name = None
 				act.dish = None
+				act.price_min = None
+				act.price_max = None
 				act.title = _MEAL_TITLES[act.kind]
 			kept.append(act)
 		day.activities = kept
@@ -695,6 +701,8 @@ def draft_to_itinerary(draft: PlanDraft, candidates: list[Candidate]) -> Itinera
 					reviews=place.reviews if place is not None else None,
 					thumbnail=place.thumbnail if place is not None else None,
 					category=place.category if place is not None else None,
+					price_min=act.price_min,
+					price_max=act.price_max,
 				)
 			)
 		days.append(

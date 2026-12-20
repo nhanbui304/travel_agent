@@ -11,7 +11,7 @@ from statistics import median
 from travel_agent.agents.llm import StructuredLLM, friendly_llm_error
 from travel_agent.config.settings import Settings
 from travel_agent.models.chat_schemas import ChatIntent, PlaceAdvice, PlanFill
-from travel_agent.models.itinerary import Itinerary
+from travel_agent.models.itinerary import Itinerary, sanitize_price
 from travel_agent.models.place import Place, merge_meals, normalize_name
 from travel_agent.prompts.chat_prompts import (
 	ADVICE_INSTRUCTIONS,
@@ -316,6 +316,7 @@ class ChatService:
 		parsed_time = parse_hhmm(advice.time) or time(12, 0)
 		time_str = parsed_time.strftime("%H:%M")
 
+		price_min, price_max = sanitize_price(advice.price_min, advice.price_max)
 		fit_label = _FIT_LABELS.get(advice.fit, advice.fit)
 		dist_part = f" · cách {nearest[1]} {nearest[0]:.1f} km" if nearest is not None else ""
 		reply = f"{head}{dist_part}. {fit_label}: {advice.reason.strip()}"
@@ -330,6 +331,8 @@ class ChatService:
 			"replace_title": (
 				target_day.activities[replace_index].title if replace_index is not None else None
 			),
+			"price_min": price_min,
+			"price_max": price_max,
 			"applied": False,
 		}
 		return ChatResult(reply=reply, payload=payload)

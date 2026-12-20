@@ -190,3 +190,68 @@ def itinerary_time(h: int, m: int):
 	from datetime import time
 
 	return time(h, m)
+
+
+def test_ics_includes_estimated_price_line_only_when_known():
+	from travel_agent.models.itinerary import Itinerary, ItineraryActivity, ItineraryDay
+
+	it = Itinerary(
+		start_date=date(2026, 12, 20),
+		days=[
+			ItineraryDay(
+				day_number=1,
+				title="Vũng Tàu",
+				activities=[
+					ItineraryActivity(
+						day_number=1,
+						title="Ăn sáng bánh khọt",
+						description="07:30 Ăn sáng bánh khọt",
+						start_time=itinerary_time(7, 30),
+						location="Bánh Khọt Gốc Vú Sữa",
+						is_meal=True,
+						category="food",
+						price_min=40_000,
+						price_max=60_000,
+					),
+					ItineraryActivity(
+						day_number=1,
+						title="Bạch Dinh",
+						description="09:00 Bạch Dinh",
+						start_time=itinerary_time(9, 0),
+						location="Bạch Dinh",
+						category="sight",
+						price_min=15_000,
+						price_max=15_000,
+					),
+					ItineraryActivity(
+						day_number=1,
+						title="Bãi Sau",
+						description="15:00 Bãi Sau",
+						start_time=itinerary_time(15, 0),
+						location="Bãi Sau",
+						category="sight",
+						price_min=0,
+						price_max=0,
+					),
+					ItineraryActivity(
+						day_number=1,
+						title="Quán chưa rõ giá",
+						description="18:30 Quán chưa rõ giá",
+						start_time=itinerary_time(18, 30),
+						location="Quán X",
+						is_meal=True,
+						category="food",
+					),
+				],
+			)
+		],
+	)
+	content = generate_ics_content(it, date(2026, 12, 20), destination="Vũng Tàu")
+	cal = Calendar.from_ical(content)
+	events = [c for c in cal.walk() if c.name == "VEVENT"]
+	descs = [str(ev.get("description")) for ev in events]
+
+	assert "Giá ước tính: ~40–60k/người" in descs[0].splitlines()
+	assert "Giá ước tính: Vé ~15k" in descs[1].splitlines()
+	assert "Giá ước tính: Miễn phí" in descs[2].splitlines()
+	assert "Giá ước tính:" not in descs[3]

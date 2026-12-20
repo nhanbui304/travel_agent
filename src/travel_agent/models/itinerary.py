@@ -1,5 +1,126 @@
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import date, time
+import math
+
+MAX_PRICE_VND = 10_000_000
+_FOOD_KINDS = frozenset({"food", "cafe", "breakfast", "lunch", "dinner"})
+_SIGHT_KINDS = frozenset({"sight", "visit"})
+
+
+def _sanitize_single_price(value: object) -> int | None:
+	if value is None or isinstance(value, bool):
+		return None
+	if isinstance(value, int):
+		num = value
+	elif isinstance(value, float):
+		if not math.isfinite(value):
+			return None
+		num = int(round(value))
+	else:
+		return None
+	if num < 0 or num > MAX_PRICE_VND:
+		return None
+	return num
+
+
+def sanitize_price(
+	price_min: int | float | None,
+	price_max: int | float | None,
+) -> tuple[int | None, int | None]:
+	"""Clamp out-of-range/negative prices to None and swap if min > max."""
+	lo = _sanitize_single_price(price_min)
+	hi = _sanitize_single_price(price_max)
+	if lo is not None and hi is not None and lo > hi:
+		return hi, lo
+	return lo, hi
+
+
+def _format_vnd_millions(value: int) -> str:
+	tenths = (value + 50_000) // 100_000
+	whole, frac = divmod(tenths, 10)
+	return f"{whole},{frac}" if frac else str(whole)
+
+
+def _format_vnd_thousands(value: int) -> str:
+	return str((value + 500) // 1_000)
+
+
+def _format_vnd_unit(value: int) -> tuple[str, str]:
+	if value == 0:
+		return "0", ""
+	# Promote values that round to >= 1000k straight to millions so "~1000k" never appears.
+	if value >= 999_500:
+		return _format_vnd_millions(value), "tr"
+	if value >= 1_000:
+		return _format_vnd_thousands(value), "k"
+	return str(value), "đ"
+
+
+def _format_range_core(lo: int, hi: int) -> str:
+	lo_num, lo_unit = _format_vnd_unit(lo)
+	hi_num, hi_unit = _format_vnd_unit(hi)
+	if (lo_num, lo_unit) == (hi_num, hi_unit):
+		return f"~{hi_num}{hi_unit}"
+	if lo_unit == hi_unit or (lo == 0 and hi_unit == "k"):
+		return f"~{lo_num}–{hi_num}{hi_unit}"
+	return f"~{lo_num}{lo_unit}–{hi_num}{hi_unit}"
+
+
+def format_price(
+	price_min: int | None,
+	price_max: int | None,
+	kind: str | None = None,
+) -> str:
+	"""Format an estimated VND per-person price range, or '' when unknown."""
+	lo, hi = sanitize_price(price_min, price_max)
+	if lo is None and hi is None:
+		return ""
+	if lo is None:
+		lo = hi
+	if hi is None:
+		hi = lo
+	if lo == 0 and hi == 0:
+		return "Miễn phí"
+
+	core = _format_range_core(lo, hi)
+
+	if kind in _FOOD_KINDS:
+		return f"{core}/người"
+	if kind in _SIGHT_KINDS:
+		return f"Vé {core}"
+	return core
+
+
+def activity_price_kind(activity: "ItineraryActivity") -> str:
+	if activity.is_meal or activity.category in ("food", "cafe"):
+		return "food"
+	return "sight"
+
+
+def format_day_total(activities: Iterable["ItineraryActivity"]) -> str:
+	"""Format summed midpoints of known prices rounded to 10k VND, or '' if none known."""
+	total = 0.0
+	has_any = False
+	for activity in activities:
+		lo, hi = sanitize_price(activity.price_min, activity.price_max)
+		if lo is None and hi is None:
+			continue
+		has_any = True
+		if lo is None:
+			total += hi
+		elif hi is None:
+			total += lo
+		else:
+			total += (lo + hi) / 2
+	if not has_any:
+		return ""
+	if total == 0:
+		return "Miễn phí (ước tính, chưa gồm đi lại, chỗ ở)"
+	rounded = ((int(total) + 5_000) // 10_000) * 10_000
+	if rounded == 0:
+		rounded = 10_000
+	return f"{_format_range_core(rounded, rounded)}/người (ước tính, chưa gồm đi lại, chỗ ở)"
 
 
 @dataclass
@@ -30,6 +151,11 @@ class ItineraryActivity:
 	reviews: int | None = None
 	thumbnail: str | None = None
 	category: str | None = None
+	price_min: int | None = None
+	price_max: int | None = None
+
+	def __post_init__(self) -> None:
+		self.price_min, self.price_max = sanitize_price(self.price_min, self.price_max)
 
 
 @dataclass

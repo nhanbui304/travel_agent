@@ -59,3 +59,7 @@ def test_plan_prompt_includes_zones_and_area_rules():
 	assert "> 15 km" in prompt
 	assert "cùng khu hoặc khu gần nhất" in prompt
 	assert "KHÔNG ghi nhãn nội bộ như \"Khu A\", \"Khu B\"" in prompt
+	assert "price_min" in prompt
+	assert "price_max" in prompt
+	assert "miễn phí" in prompt.lower()
+	assert "null" in prompt.lower()

@@ -43,6 +43,14 @@ class PlannedActivity(BaseModel):
 		description="Tên địa điểm thực tế chỉ dùng khi place_ref là null.",
 	)
 	dish: str | None = Field(default=None, description="Món ăn gợi ý cho bữa ăn (tuỳ chọn).")
+	price_min: int | None = Field(
+		default=None,
+		description="Giá ước tính thấp nhất mỗi người (VND): quán ăn/cà phê = 1 bữa thông thường, điểm tham quan = vé vào cổng người lớn; 0 nếu miễn phí, null nếu không rõ.",
+	)
+	price_max: int | None = Field(
+		default=None,
+		description="Giá ước tính cao nhất mỗi người (VND): quán ăn/cà phê = 1 bữa thông thường, điểm tham quan = vé vào cổng người lớn; 0 nếu miễn phí, null nếu không rõ.",
+	)
 
 
 class PlannedDay(BaseModel):

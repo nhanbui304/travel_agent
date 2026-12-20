@@ -208,3 +208,12 @@ def test_apply_payload_inserts_when_day_changed():
 	assert apply_payload(it, payload) is True
 	titles = [a.title for a in it.days[0].activities]
 	assert len(titles) == 3 and "Ăn trưa quán cũ" in titles and "Ăn sáng" in titles
+
+
+def test_apply_payload_copies_estimated_prices():
+	it, payload = _replace_setup()
+	payload["price_min"] = 40_000
+	payload["price_max"] = 60_000
+	assert apply_payload(it, payload) is True
+	replaced = it.days[0].activities[1]
+	assert (replaced.price_min, replaced.price_max) == (40_000, 60_000)

@@ -2,7 +2,7 @@ from datetime import date, datetime, timedelta
 
 from icalendar import Calendar, Event
 
-from travel_agent.models.itinerary import Itinerary
+from travel_agent.models.itinerary import Itinerary, activity_price_kind, format_price
 from travel_agent.models.place import normalize_name
 from travel_agent.services.maps_links import place_url
 
@@ -41,7 +41,18 @@ def generate_ics_content(
 		if not timed_activities:
 			event = Event()
 			event.add("summary", day.title or f"Day {day.day_number} Itinerary")
-			event.add("description", "\n".join(activity.description for activity in day.activities))
+			fallback_lines: list[str] = []
+			for activity in day.activities:
+				if activity.description:
+					fallback_lines.append(activity.description)
+				price_text = format_price(
+					activity.price_min,
+					activity.price_max,
+					activity_price_kind(activity),
+				)
+				if price_text:
+					fallback_lines.append(f"Giá ước tính: {price_text}")
+			event.add("description", "\n".join(fallback_lines))
 			event.add("dtstart", current_date)
 			event.add("dtend", current_date + timedelta(days=1))
 			event.add("dtstamp", datetime.now())
@@ -57,12 +68,18 @@ def generate_ics_content(
 				event.add("location", location)
 
 			maps_link = _activity_maps_link(place_name, destination, activity.lat, activity.lon)
-			description = (
-				f"{activity.description.strip()}\n{maps_link}"
-				if activity.description and activity.description.strip()
-				else maps_link
+			desc_lines: list[str] = []
+			if activity.description and activity.description.strip():
+				desc_lines.append(activity.description.strip())
+			price_text = format_price(
+				activity.price_min,
+				activity.price_max,
+				activity_price_kind(activity),
 			)
-			event.add("description", description)
+			if price_text:
+				desc_lines.append(f"Giá ước tính: {price_text}")
+			desc_lines.append(maps_link)
+			event.add("description", "\n".join(desc_lines))
 
 			if activity.lat is not None and activity.lon is not None:
 				event.add("geo", (float(activity.lat), float(activity.lon)))

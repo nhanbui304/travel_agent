@@ -23,6 +23,7 @@ ADVICE_INSTRUCTIONS: list[str] = [
 	"Nếu thay thế một hoạt động có sẵn, đặt action='replace' và replace_index đúng chỉ số [i] trong tóm tắt lịch.",
 	"Nếu chèn thêm hoạt động mới, đặt action='insert', replace_index=null và time định dạng HH:MM.",
 	"Trả về day là số thứ tự ngày hợp lệ trong lịch trình.",
+	"Ước tính price_min, price_max (VND/người) theo giá thực tế hiện nay ở Việt Nam: quán ăn/cà phê là 1 bữa thông thường, điểm tham quan là vé vào cổng người lớn; đặt 0/0 cho nơi miễn phí (bãi biển, công viên công cộng, hầu hết chùa/miếu), để null nếu không chắc chắn; không tự bịa giá vé cho nơi miễn phí.",
 ]
 
 
@@ -80,5 +81,5 @@ def build_advice_prompt(
 		f"Địa điểm cần đánh giá:\n{place_line}\n\n"
 		f"Lịch trình hiện tại:\n{trip_summary_text}\n\n"
 		f"Khoảng cách từ địa điểm này tới các hoạt động trong lịch:\n{dist_block}\n\n"
-		"Hãy đánh giá mức độ phù hợp (good/ok/poor) và đề xuất ngày, giờ, chèn hoặc thay thế."
+		"Hãy đánh giá mức độ phù hợp (good/ok/poor) và đề xuất ngày, giờ, chèn hoặc thay thế, kèm ước tính price_min/price_max (VND/người; 0/0 nếu miễn phí, null nếu không rõ)."
 	)

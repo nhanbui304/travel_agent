@@ -128,6 +128,8 @@ def test_place_question_with_trip_returns_advice_and_payload():
 				action="replace",
 				time="12:00",
 				replace_index=1,
+				price_min=70_000,
+				price_max=50_000,
 			),
 		]
 	)
@@ -165,6 +167,8 @@ def test_place_question_with_trip_returns_advice_and_payload():
 		"time": "12:00",
 		"replace_index": 1,
 		"replace_title": "Ăn trưa",
+		"price_min": 50_000,
+		"price_max": 70_000,
 		"applied": False,
 	}
 	assert llm.calls[1]["step"] == "tư vấn"

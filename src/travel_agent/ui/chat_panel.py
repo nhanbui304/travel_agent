@@ -57,7 +57,16 @@ def apply_payload(itinerary: Itinerary, payload: dict) -> bool:
 		# The day changed since the advice (another add, a reorder): never overwrite a
 		# different activity, add the place at its time instead.
 		action, replace_index = "insert", None
-	add_place_to_day(itinerary, place, day_num, action, start, replace_index)
+	add_place_to_day(
+		itinerary,
+		place,
+		day_num,
+		action,
+		start,
+		replace_index,
+		price_min=payload.get("price_min"),
+		price_max=payload.get("price_max"),
+	)
 	payload["applied"] = True
 	return True
 

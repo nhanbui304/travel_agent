@@ -644,3 +644,72 @@ def test_max_option_km_drops_other_province_places_and_keeps_15_to_60():
 	# Far 15-60 km option comes first, unscheduled nearby sight stays, 229 km place is dropped.
 	assert [o.name for o in options] == ["Hồ Đá Xanh", "Bãi Trước"]
 	assert "Hồ Đá Đồi Tà Pạ" not in [o.name for o in options]
+
+
+def test_draft_to_itinerary_copies_sanitized_prices_and_ignores_catalog_price():
+	place = _place("pid-bk", "Bánh Khọt Gốc Vú Sữa", "food", lat=10.34, lon=107.08)
+	place.price = "PKR 99999"
+	cands = [Candidate(ref="P1", name="Bánh Khọt Gốc Vú Sữa", kind="food", place=place, meals=["breakfast"])]
+	formatted = format_candidates(cands)
+	assert "PKR" not in formatted
+	assert "99999" not in formatted
+
+	draft = PlanDraft(
+		days=[
+			PlannedDay(
+				day=1,
+				title="Bãi Trước",
+				activities=[
+					PlannedActivity(time="07:30", kind="breakfast", title="Ăn sáng", place_ref="P1", price_min=60_000, price_max=40_000),
+					PlannedActivity(time="09:00", kind="visit", title="Bãi Sau", price_min=0, price_max=0),
+					PlannedActivity(time="12:00", kind="lunch", title="Ăn trưa", price_min=-500, price_max=15_000_000),
+				],
+			)
+		]
+	)
+	it = draft_to_itinerary(draft, cands)
+	acts = it.days[0].activities
+	assert (acts[0].price_min, acts[0].price_max) == (40_000, 60_000)
+	assert (acts[1].price_min, acts[1].price_max) == (0, 0)
+	assert (acts[2].price_min, acts[2].price_max) == (None, None)
+
+
+def test_fix_draft_clears_price_when_replacing_breakfast_or_duplicate_meal(prefs):
+	cands = [
+		Candidate(ref="P1", name="Phở Bình", kind="food", meals=["breakfast"]),
+		Candidate(ref="P2", name="Lẩu Cá Đuối", kind="food", meals=["dinner"]),
+		Candidate(ref="P3", name="Hải Sản A", kind="food", meals=["lunch"]),
+		Candidate(ref="P4", name="Hải Sản B", kind="food", meals=["lunch"]),
+		Candidate(ref="P5", name="Bánh Mì Chảo", kind="food", meals=["breakfast"]),
+	]
+	draft = PlanDraft(
+		days=[
+			PlannedDay(
+				day=1,
+				title="D1",
+				activities=[
+					PlannedActivity(time="07:30", kind="breakfast", title="Ăn sáng lẩu", place_ref="P2", price_min=200_000, price_max=300_000),
+					PlannedActivity(time="12:00", kind="lunch", title="Ăn trưa", place_ref="P3", price_min=100_000, price_max=150_000),
+				],
+			),
+			PlannedDay(
+				day=2,
+				title="D2",
+				activities=[
+					PlannedActivity(time="07:30", kind="breakfast", title="Ăn sáng bánh mì", place_ref="P5", price_min=30_000, price_max=40_000),
+					PlannedActivity(time="12:00", kind="lunch", title="Ăn trưa", place_ref="P3", price_min=100_000, price_max=150_000),
+				],
+			),
+		]
+	)
+	fixed = fix_draft(draft, cands, prefs)
+	d1_bf = next(a for a in fixed.days[0].activities if a.kind == "breakfast")
+	d1_lu = next(a for a in fixed.days[0].activities if a.kind == "lunch")
+	d2_lu = next(a for a in fixed.days[1].activities if a.kind == "lunch")
+
+	assert d1_bf.place_ref == "P1"
+	assert (d1_bf.price_min, d1_bf.price_max) == (None, None)
+	assert d1_lu.place_ref == "P3"
+	assert (d1_lu.price_min, d1_lu.price_max) == (100_000, 150_000)
+	assert d2_lu.place_ref == "P4"
+	assert (d2_lu.price_min, d2_lu.price_max) == (None, None)

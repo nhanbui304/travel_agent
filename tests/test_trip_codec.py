@@ -285,4 +285,59 @@ def test_old_payload_without_options_warnings_thumbnail_category():
 	act = decoded.days[0].activities[0]
 	assert act.thumbnail is None
 	assert act.category is None
+	assert act.price_min is None
+	assert act.price_max is None
 	assert act.place_id == "pid-old"
+
+
+def test_price_round_trip_free_and_sanitization():
+	it = Itinerary(
+		days=[
+			ItineraryDay(
+				day_number=1,
+				title="Ngày 1",
+				activities=[
+					ItineraryActivity(1, "Bánh khọt", price_min=40_000, price_max=60_000),
+					ItineraryActivity(1, "Bãi Sau", price_min=0, price_max=0),
+					ItineraryActivity(1, "Chưa rõ"),
+				],
+			)
+		]
+	)
+	encoded = itinerary_to_dict(it)
+	acts_enc = encoded["days"][0]["activities"]
+	assert acts_enc[0]["price_min"] == 40_000
+	assert acts_enc[0]["price_max"] == 60_000
+	# 0/0 (free) must survive compact encoding (must not be dropped as falsy).
+	assert acts_enc[1]["price_min"] == 0
+	assert acts_enc[1]["price_max"] == 0
+	assert "price_min" not in acts_enc[2]
+	assert "price_max" not in acts_enc[2]
+
+	decoded = itinerary_from_dict(encoded)
+	acts_dec = decoded.days[0].activities
+	assert (acts_dec[0].price_min, acts_dec[0].price_max) == (40_000, 60_000)
+	assert (acts_dec[1].price_min, acts_dec[1].price_max) == (0, 0)
+	assert (acts_dec[2].price_min, acts_dec[2].price_max) == (None, None)
+
+	# Dirty legacy/manual JSON payloads are sanitized on decode.
+	dirty = itinerary_from_dict(
+		{
+			"days": [
+				{
+					"day_number": 1,
+					"activities": [
+						{"day_number": 1, "title": "Neg", "price_min": -5000, "price_max": 50_000},
+						{"day_number": 1, "title": "Swap", "price_min": 80_000, "price_max": 40_000},
+						{"day_number": 1, "title": "Huge", "price_min": 10_000_001, "price_max": 20_000_000},
+						{"day_number": 1, "title": "Bool", "price_min": True, "price_max": False},
+					],
+				}
+			]
+		}
+	)
+	d_acts = dirty.days[0].activities
+	assert (d_acts[0].price_min, d_acts[0].price_max) == (None, 50_000)
+	assert (d_acts[1].price_min, d_acts[1].price_max) == (40_000, 80_000)
+	assert (d_acts[2].price_min, d_acts[2].price_max) == (None, None)
+	assert (d_acts[3].price_min, d_acts[3].price_max) == (None, None)

@@ -244,3 +244,17 @@ def test_refresh_keeps_coords_when_matrix_fails_by_default():
 	wiped = make_day()
 	refresh_day_routes(wiped, "X", "motorbike", DownRouting(), clear_coords_on_failure=True)
 	assert wiped.activities[0].lat is None
+
+
+def test_add_place_to_day_copies_and_sanitizes_prices():
+	p = _place("Phở Bát Đàn", "food")
+	p.price = "PKR 50000"
+	it = _itinerary()
+	day = add_place_to_day(it, p, 1, "insert", time(14, 0), None, price_min=65_000, price_max=45_000)
+	added = next(a for a in day.activities if a.title == "Ăn tại Phở Bát Đàn")
+	assert (added.price_min, added.price_max) == (45_000, 65_000)
+
+	# Without explicit prices (e.g., option add), catalog Place.price is ignored.
+	it2 = _itinerary()
+	day2 = add_place_to_day(it2, p, 1, "replace", time(7, 30), 0)
+	assert (day2.activities[0].price_min, day2.activities[0].price_max) == (None, None)

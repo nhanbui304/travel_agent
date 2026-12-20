@@ -53,6 +53,22 @@ def test_place_advice_validates():
 		time="08:00",
 	)
 	assert advice.replace_index is None
+	assert advice.price_min is None
+	assert advice.price_max is None
+
+	with_price = PlaceAdvice(
+		fit="good",
+		reason="Hợp bữa sáng",
+		day=1,
+		action="insert",
+		time="07:30",
+		price_min=40_000,
+		price_max=60_000,
+	)
+	assert with_price.price_min == 40_000
+	assert with_price.price_max == 60_000
+	assert "VND" in (PlaceAdvice.model_fields["price_min"].description or "")
+	assert "miễn phí" in (PlaceAdvice.model_fields["price_max"].description or "").lower()
 
 
 def test_trip_summary_limits_length():
@@ -100,3 +116,5 @@ def test_intent_prompt_includes_history_last_6():
 	assert "0.4 km" in advice_prompt
 	assert INTENT_INSTRUCTIONS
 	assert ADVICE_INSTRUCTIONS
+	assert any("price_min" in line and "miễn phí" in line.lower() for line in ADVICE_INSTRUCTIONS)
+	assert "price_min" in advice_prompt

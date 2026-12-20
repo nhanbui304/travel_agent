@@ -38,6 +38,8 @@ def place_to_activity(
 	day_number: int,
 	start: time | None,
 	title: str | None = None,
+	price_min: int | None = None,
+	price_max: int | None = None,
 ) -> ItineraryActivity:
 	default_tpl = _DEFAULT_TITLES.get(place.category, "Tham quan {name}")
 	activity_title = title if title is not None else default_tpl.format(name=place.name)
@@ -58,6 +60,8 @@ def place_to_activity(
 		reviews=place.reviews,
 		thumbnail=place.thumbnail,
 		category=place.category,
+		price_min=price_min,
+		price_max=price_max,
 	)
 
 
@@ -93,6 +97,8 @@ def add_place_to_day(
 	action: str,
 	start: time,
 	replace_index: int | None,
+	price_min: int | None = None,
+	price_max: int | None = None,
 ) -> ItineraryDay:
 	target_day = next((day for day in itinerary.days if day.day_number == day_number), None)
 	if target_day is None:
@@ -105,10 +111,22 @@ def add_place_to_day(
 	):
 		old = target_day.activities[replace_index]
 		kept_time = old.start_time if old.start_time is not None else start
-		target_day.activities[replace_index] = place_to_activity(place, day_number, kept_time)
+		target_day.activities[replace_index] = place_to_activity(
+			place,
+			day_number,
+			kept_time,
+			price_min=price_min,
+			price_max=price_max,
+		)
 		return target_day
 
-	new_activity = place_to_activity(place, day_number, start)
+	new_activity = place_to_activity(
+		place,
+		day_number,
+		start,
+		price_min=price_min,
+		price_max=price_max,
+	)
 	target_day.activities.append(new_activity)
 	target_day.activities = _sort_activities_preserving_untimed(target_day.activities)
 	return target_day
