@@ -53,3 +53,21 @@ def test_week_resets_on_monday_vietnam_time():
 	service = _service(weekly=1)
 	assert service.consume("a@gmail.com", sunday_night) is ConsumeResult.OK
 	assert service.consume("a@gmail.com", monday_morning) is ConsumeResult.OK
+
+
+def test_global_only_consume_enforces_daily_cap_not_weekly_limit():
+	service = _service(weekly=1, daily=3)
+	assert service.consume_global(MONDAY) is ConsumeResult.OK
+	assert service.consume_global(MONDAY) is ConsumeResult.OK
+	assert service.consume_global(MONDAY) is ConsumeResult.OK
+	assert service.consume_global(MONDAY) is ConsumeResult.GLOBAL_LIMIT
+	# Per-user weekly counters were untouched.
+	assert service.remaining("a@gmail.com", MONDAY) == 1
+
+
+def test_global_only_refund_restores_daily_counter():
+	service = _service(weekly=1, daily=1)
+	assert service.consume_global(MONDAY) is ConsumeResult.OK
+	assert service.consume_global(MONDAY) is ConsumeResult.GLOBAL_LIMIT
+	service.refund_global(MONDAY)
+	assert service.consume_global(MONDAY) is ConsumeResult.OK

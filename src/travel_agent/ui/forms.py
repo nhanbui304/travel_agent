@@ -1,5 +1,5 @@
-from dataclasses import dataclass
-from datetime import date
+from dataclasses import dataclass, field
+from datetime import date, time
 
 import streamlit as st
 
@@ -13,6 +13,15 @@ class TripRequest:
 	include_hotels: bool = False
 	departure_airport: str = ""
 	adults: int = 2
+	pace: str = "balanced"
+	meal_times: tuple[time, time, time] = field(
+		default_factory=lambda: (time(7, 30), time(12, 0), time(18, 30))
+	)
+	transport: str = "motorbike"
+
+
+PACE_OPTIONS = {"relaxed": "🌿 Chill", "balanced": "🚶 Vừa phải", "packed": "⚡ Đi nhiều"}
+TRANSPORT_OPTIONS = {"motorbike": "🛵 Xe máy", "car": "🚗 Ô tô", "walk": "🚶 Đi bộ"}
 
 
 def render_trip_form(enable_experimental: bool) -> TripRequest | None:
@@ -26,6 +35,27 @@ def render_trip_form(enable_experimental: bool) -> TripRequest | None:
 			num_days = st.number_input("Số ngày", min_value=1, max_value=14, value=3)
 		with col2:
 			start_date = st.date_input("Ngày khởi hành", value=date.today(), format="DD/MM/YYYY")
+
+		col3, col4 = st.columns(2)
+		with col3:
+			pace = st.radio(
+				"Nhịp độ",
+				options=list(PACE_OPTIONS),
+				index=1,
+				format_func=PACE_OPTIONS.get,
+				horizontal=True,
+			)
+		with col4:
+			transport = st.selectbox(
+				"Di chuyển bằng",
+				options=list(TRANSPORT_OPTIONS),
+				format_func=TRANSPORT_OPTIONS.get,
+			)
+		with st.expander("Tùy chỉnh giờ ăn"):
+			meal1, meal2, meal3 = st.columns(3)
+			breakfast = meal1.time_input("Ăn sáng", value=time(7, 30), step=900)
+			lunch = meal2.time_input("Ăn trưa", value=time(12, 0), step=900)
+			dinner = meal3.time_input("Ăn tối", value=time(18, 30), step=900)
 
 		include_flights = include_hotels = False
 		departure_airport = ""
@@ -53,4 +83,7 @@ def render_trip_form(enable_experimental: bool) -> TripRequest | None:
 		include_hotels=include_hotels,
 		departure_airport=departure_airport,
 		adults=int(adults),
+		pace=pace,
+		meal_times=(breakfast, lunch, dinner),
+		transport=transport,
 	)

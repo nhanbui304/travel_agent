@@ -1,6 +1,7 @@
 streamlit[auth]>=1.45
 agno>=2.2.10
 openai
+tavily-python
 google-search-results
 icalendar
 python-dotenv

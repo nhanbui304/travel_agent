@@ -5,7 +5,7 @@ Trợ lý lập kế hoạch du lịch bằng tiếng Việt. Ứng dụng nghi�
 
 ## Tính năng
 
-- Nghiên cứu điểm tham quan, văn hóa, ẩm thực và trải nghiệm địa phương bằng SerpAPI.
+- Nghiên cứu điểm tham quan, văn hóa, ẩm thực và trải nghiệm địa phương bằng Tavily.
 - Dùng LLM API tương thích OpenAI để tạo itinerary tiếng Việt.
 - Fetch nội dung chính từ các URL du lịch được tìm thấy để bổ sung ngữ cảnh.
 - Tìm chuyến bay và khách sạn qua SerpAPI khi người dùng bật tùy chọn (đang thử nghiệm).
@@ -20,7 +20,8 @@ Trợ lý lập kế hoạch du lịch bằng tiếng Việt. Ứng dụng nghi�
 - **LangGraph**: điều phối workflow
 - **Agno**: xây dựng Researcher và Planner agent
 - **OpenAI-compatible API**: OpenRouter hoặc provider tương thích khác
-- **SerpAPI**: tìm kiếm địa điểm du lịch, chuyến bay và khách sạn
+- **Tavily**: tìm kiếm web nghiên cứu điểm đến
+- **SerpAPI**: tìm kiếm chuyến bay và khách sạn (chỉ cần cho tính năng thử nghiệm)
 - **icalendar**: xuất lịch `.ics`
 - **Google Calendar API**: tạo calendar riêng khi chạy local
 
@@ -39,7 +40,7 @@ giữ hạn mức API miễn phí. Lượt chạy bị lỗi không bị trừ.
 
 Mở **Dùng API key riêng** ở thanh bên và nhập:
 
-- [SerpAPI key](https://serpapi.com/users/sign_up)
+- [Tavily key](https://app.tavily.com/home)
 - LLM API key: [Gemini (Google AI Studio)](https://aistudio.google.com/apikey) hoặc
   [OpenRouter](https://openrouter.ai/settings/keys)
 
@@ -101,7 +102,7 @@ Copy-Item .env.example .env
 Mở `.env` và điền các biến cần thiết:
 
 ```env
-SERPAPI_API_KEY=your_serpapi_key
+TAVILY_API_KEY=your_tavily_key
 LLM_API_KEY=your_llm_api_key
 LLM_MODEL=nvidia/nemotron-3.5-lightning:free
 LLM_BASE_URL=https://openrouter.ai/api/v1
@@ -109,14 +110,19 @@ LLM_MAX_TOKENS=4096
 LLM_TIMEOUT=90
 OLLAMA_MODEL=llama3.2:3b
 GOOGLE_CALENDAR_TIMEZONE=Asia/Ho_Chi_Minh
+# Tuỳ chọn: chỉ cần cho tìm chuyến bay/khách sạn thử nghiệm (ENABLE_EXPERIMENTAL=true)
+SERPAPI_API_KEY=
+# Tuỳ chọn: key OpenRouteService để tính thời gian di chuyển và đề xuất tối ưu thứ tự
+ORS_API_KEY=
 ```
 
 Không commit `.env`, API key, `credentials.json` hoặc `token.json`.
 
 ## Bật chế độ dùng thử (cho người deploy)
 
-1. **Key máy chủ:** điền `TRIAL_LLM_API_KEY` (Gemini) và `TRIAL_SERPAPI_API_KEY`
-   (hoặc `SERPAPI_API_KEY`) vào `.env` hoặc Streamlit Secrets. Các key này không bao giờ hiển thị trên UI.
+1. **Key máy chủ:** điền `TRIAL_LLM_API_KEY` (Gemini) và `TRIAL_TAVILY_API_KEY`
+   (hoặc `TAVILY_API_KEY`) vào `.env` hoặc Streamlit Secrets. `SERPAPI_API_KEY` / `TRIAL_SERPAPI_API_KEY`
+   chỉ cần nếu bật tính năng thử nghiệm tìm chuyến bay/khách sạn (`ENABLE_EXPERIMENTAL=true`). Các key này không bao giờ hiển thị trên UI.
 2. **Supabase (lưu lượt dùng):** tạo project free tại [supabase.com](https://supabase.com),
    vào **SQL Editor**, chạy nội dung [docs/supabase_quota.sql](docs/supabase_quota.sql). Lấy
    `Project URL` và `service_role` key ở **Project Settings → API**, điền vào
@@ -128,6 +134,7 @@ Không commit `.env`, API key, `credentials.json` hoặc `token.json`.
    [.streamlit/secrets.example.toml](.streamlit/secrets.example.toml) vào `.streamlit/secrets.toml`
    (local) hoặc mục Secrets của Streamlit Cloud.
 4. Chỉnh hạn mức bằng `TRIAL_WEEKLY_QUOTA` (mặc định 5) và `TRIAL_DAILY_GLOBAL_CAP` (mặc định 10).
+5. **Chế độ dev/test không cần đăng nhập:** đặt `OPEN_ACCESS=true` để mọi người dùng chung key của server mà không cần đăng nhập Google (vẫn áp dụng trần chung mỗi ngày `TRIAL_DAILY_GLOBAL_CAP`).
 
 ## Chạy local
 

@@ -38,6 +38,8 @@ _CLEANUP_TOKEN_PATTERN = re.compile(
 	re.IGNORECASE,
 )
 _FOREIGN_CHARACTER_PATTERN = re.compile(r"[\u3400-\u9fff\ud800-\udfff]")
+_MEAL_PATTERN = re.compile(r"^ăn\s+(?:sáng|trưa|tối|khuya)\b", re.IGNORECASE)
+_LOCATION_SPLIT_PATTERN = re.compile(r"\s*\|\s*")
 
 
 def needs_itinerary_cleanup(plan_text: str) -> bool:
@@ -88,6 +90,22 @@ def _clean_activity_content(value: str) -> str:
 	return _META_NOTE_PATTERN.sub("", value).strip()
 
 
+def _is_meal(title: str) -> bool:
+	return bool(_MEAL_PATTERN.match(title.strip()))
+
+
+def _split_title_and_location(value: str) -> tuple[str, str]:
+	cleaned = _clean_title(value)
+	if "|" in cleaned:
+		raw_title, raw_location = _LOCATION_SPLIT_PATTERN.split(cleaned, maxsplit=1)
+		title = _clean_title(raw_title).strip("|").strip()
+		location = _clean_title(raw_location).strip("|").strip()
+		if title:
+			return title, location or title
+		return location, location
+	return cleaned, cleaned
+
+
 def parse_itinerary_text(plan_text: str) -> Itinerary:
 	"""Parse the planner's Markdown-like output into calendar-ready data."""
 	itinerary = Itinerary(raw_text=plan_text)
@@ -112,16 +130,22 @@ def parse_itinerary_text(plan_text: str) -> Itinerary:
 			continue
 		time_match = _TIME_PATTERN.search(content)
 		start_time = _parse_time(content) if time_match else None
-		title = content
+		raw_title = content
 		if time_match and start_time:
-			title = _clean_title(content[time_match.end():].lstrip(" :-–—"))
+			raw_title = content[time_match.end():].lstrip(" :-–—")
+
+		title, location = _split_title_and_location(raw_title)
+		if not title:
+			title, location = _split_title_and_location(content)
 
 		current_day.activities.append(
 			ItineraryActivity(
 				day_number=current_day.day_number,
-				title=title or _clean_title(content),
+				title=title,
 				description=content,
 				start_time=start_time,
+				location=location or None,
+				is_meal=_is_meal(title),
 			)
 		)
 

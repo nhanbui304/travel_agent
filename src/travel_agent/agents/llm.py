@@ -26,5 +26,11 @@ def create_chat_model(config: Settings) -> OpenAIChat:
 		max_completion_tokens=config.llm_max_tokens,
 		reasoning_effort="none",
 		timeout=config.llm_timeout,
-		max_retries=1,
+		# Gemini often answers 503 "high demand" or times out for a moment. Agno retries
+		# provider errors with backoff (5s, 10s, 20s); the OpenAI client's own retry is off
+		# so the two layers do not multiply.
+		max_retries=0,
+		retries=3,
+		delay_between_retries=5,
+		exponential_backoff=True,
 	)

@@ -38,6 +38,10 @@ class QuotaStore(Protocol):
 
 	def refund(self, email: str, week: str, day: str) -> None: ...
 
+	def consume_global(self, day: str, daily_limit: int) -> ConsumeResult: ...
+
+	def refund_global(self, day: str) -> None: ...
+
 
 class InMemoryQuotaStore:
 	"""Process-local store for tests and local development. Resets when the app restarts."""
@@ -64,6 +68,18 @@ class InMemoryQuotaStore:
 		with self._lock:
 			if self._weekly.get((email, week), 0) > 0:
 				self._weekly[(email, week)] -= 1
+			if self._daily.get(day, 0) > 0:
+				self._daily[day] -= 1
+
+	def consume_global(self, day: str, daily_limit: int) -> ConsumeResult:
+		with self._lock:
+			if self._daily.get(day, 0) >= daily_limit:
+				return ConsumeResult.GLOBAL_LIMIT
+			self._daily[day] = self._daily.get(day, 0) + 1
+			return ConsumeResult.OK
+
+	def refund_global(self, day: str) -> None:
+		with self._lock:
 			if self._daily.get(day, 0) > 0:
 				self._daily[day] -= 1
 
@@ -115,6 +131,13 @@ class SupabaseQuotaStore:
 		)
 		response.raise_for_status()
 
+	def consume_global(self, day: str, daily_limit: int) -> ConsumeResult:
+		# Reuse consume_trial RPC with a high weekly ceiling so only the daily global cap triggers.
+		return self.consume("__open_access__", day, day, max(daily_limit + 1, 1_000_000), daily_limit)
+
+	def refund_global(self, day: str) -> None:
+		self.refund("__open_access__", day, day)
+
 
 @dataclass
 class QuotaService:
@@ -136,6 +159,14 @@ class QuotaService:
 	def refund(self, email: str, now: datetime | None = None) -> None:
 		now = now or datetime.now(VN_TZ)
 		self.store.refund(_normalize(email), week_key(now), day_key(now))
+
+	def consume_global(self, now: datetime | None = None) -> ConsumeResult:
+		now = now or datetime.now(VN_TZ)
+		return self.store.consume_global(day_key(now), self.daily_limit)
+
+	def refund_global(self, now: datetime | None = None) -> None:
+		now = now or datetime.now(VN_TZ)
+		self.store.refund_global(day_key(now))
 
 
 def _normalize(email: str) -> str:

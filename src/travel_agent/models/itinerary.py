@@ -3,6 +3,18 @@ from datetime import date, time
 
 
 @dataclass
+class Leg:
+	minutes: int
+	km: float
+
+
+@dataclass
+class RouteSuggestion:
+	order: list[int]
+	saved_minutes: int
+
+
+@dataclass
 class ItineraryActivity:
 	day_number: int
 	title: str
@@ -10,6 +22,9 @@ class ItineraryActivity:
 	start_time: time | None = None
 	end_time: time | None = None
 	location: str | None = None
+	is_meal: bool = False
+	lat: float | None = None
+	lon: float | None = None
 
 
 @dataclass
@@ -17,6 +32,10 @@ class ItineraryDay:
 	day_number: int
 	title: str = ""
 	activities: list[ItineraryActivity] = field(default_factory=list)
+	legs: list[Leg | None] = field(default_factory=list)
+	suggestion: RouteSuggestion | None = None
+	duration_matrix: list[list[float | None]] | None = None
+	distance_matrix: list[list[float | None]] | None = None
 
 
 @dataclass

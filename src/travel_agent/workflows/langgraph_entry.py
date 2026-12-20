@@ -25,6 +25,8 @@ class StudioState(TypedDict, total=False):
 	include_hotels: bool
 	departure_airport: str
 	adults: int
+	pace: str
+	transport: str
 	research_results: str
 	fetched_pages: list[dict]
 	flight_results: list[dict]
@@ -46,6 +48,8 @@ def _preferences(state: StudioState) -> TravelPreferences:
 		departure_airport=state.get("departure_airport", ""),
 		arrival_airport=_destination_airport(state["destination"]),
 		adults=int(state.get("adults", 2)),
+		pace=state.get("pace", "balanced"),
+		transport=state.get("transport", "motorbike"),
 	)
 
 
