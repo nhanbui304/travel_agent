@@ -153,7 +153,7 @@ Không commit `.env`, API key, `credentials.json` hoặc `token.json`.
    Điền `client_id`, `client_secret` và một `cookie_secret` ngẫu nhiên theo mẫu
    [.streamlit/secrets.example.toml](.streamlit/secrets.example.toml) vào `.streamlit/secrets.toml`
    (local) hoặc mục Secrets của Streamlit Cloud.
-4. Chỉnh hạn mức bằng `TRIAL_WEEKLY_QUOTA` (mặc định 5) và `TRIAL_DAILY_GLOBAL_CAP` (mặc định 10).
+4. Chỉnh hạn mức bằng `TRIAL_WEEKLY_QUOTA` (mặc định 5) và `TRIAL_DAILY_GLOBAL_CAP` (mặc định 100).
 5. **Chế độ dev/test không cần đăng nhập:** đặt `OPEN_ACCESS=true` để mọi người dùng chung key của server mà không cần đăng nhập Google (vẫn áp dụng trần chung mỗi ngày `TRIAL_DAILY_GLOBAL_CAP`).
 
 ## Lưu trip & link
