@@ -40,7 +40,7 @@ _INVALID_IMAGE_ERROR = "Chỉ nhận ảnh png, jpg, webp tối đa 5 MB."
 _MAPS_UNAVAILABLE_REPLY = "Chưa tra được Google Maps lúc này."
 _PLAN_REQUEST_REPLY = "Mình đã điền sẵn form bên phải, bạn kiểm tra rồi bấm Lập kế hoạch nhé."
 _PLAN_REQUEST_TRIP_OPEN_REPLY = (
-	"Mình đã điền sẵn form, bấm “🆕 Lập chuyến mới” để xem và lập lịch nhé."
+	"Mình đã điền sẵn form, bấm “🆕 Chuyến mới” để xem và lập lịch nhé."
 )
 _FALLBACK_NOTICE = "\n\n⚠️ Gemini Lite đã hết lượt, đang dùng Gemma (chậm hơn)"
 _FIT_LABELS = {
@@ -326,6 +326,10 @@ class ChatService:
 			"action": action,
 			"time": time_str,
 			"replace_index": replace_index,
+			# Lets a later click detect that the day changed since this advice.
+			"replace_title": (
+				target_day.activities[replace_index].title if replace_index is not None else None
+			),
 			"applied": False,
 		}
 		return ChatResult(reply=reply, payload=payload)

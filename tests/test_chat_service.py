@@ -164,6 +164,7 @@ def test_place_question_with_trip_returns_advice_and_payload():
 		"action": "replace",
 		"time": "12:00",
 		"replace_index": 1,
+		"replace_title": "Ăn trưa",
 		"applied": False,
 	}
 	assert llm.calls[1]["step"] == "tư vấn"
@@ -342,7 +343,7 @@ def test_plan_request_when_trip_open_replies_new_trip_button():
 	req, it = _sample_trip()
 	res = _service(llm).handle("Đi Huế 2 ngày", None, ChatContext(req, it, []))
 	assert res.form_fill == fill
-	assert res.reply == "Mình đã điền sẵn form, bấm “🆕 Lập chuyến mới” để xem và lập lịch nhé."
+	assert res.reply == "Mình đã điền sẵn form, bấm “🆕 Chuyến mới” để xem và lập lịch nhé."
 
 
 def test_tour_schedule_without_city_asks_city():

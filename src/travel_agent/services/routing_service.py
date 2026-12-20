@@ -8,6 +8,7 @@ from travel_agent.models.travel_preferences import Transport
 # api.heigit.org. Existing keys and auth work unchanged.
 ORS_GEOCODE_URL = "https://api.heigit.org/pelias/v1/search"
 ORS_MATRIX_URL = "https://api.heigit.org/openrouteservice/v2/matrix/{profile}"
+ORS_DIRECTIONS_URL = "https://api.heigit.org/openrouteservice/v2/directions/{profile}/geojson"
 # Pelias happily returns a same-named place at the other end of the country with
 # confidence 1.0 (e.g. "Chùa Trấn Quốc, Hà Nội" -> a temple in Sóc Trăng), so searches
 # are limited to a circle around the destination.
@@ -146,6 +147,38 @@ class RoutingService:
 		_center_cache[destination] = center
 		return center
 
+	def directions(
+		self,
+		coords: Sequence[tuple[float, float]],
+		transport: Transport = "motorbike",
+	) -> list[list[float]] | None:
+		"""Road geometry ([[lon, lat], ...]) through (lat, lon) points in order, or None."""
+		if self._disabled or not self.api_key or len(coords) < 2:
+			return None
+		profile = _PROFILES.get(transport, "driving-car")
+		try:
+			response = httpx.post(
+				ORS_DIRECTIONS_URL.format(profile=profile),
+				headers={"Authorization": self.api_key},
+				json={"coordinates": [[lon, lat] for lat, lon in coords]},
+				timeout=REQUEST_TIMEOUT,
+			)
+			response.raise_for_status()
+			data = response.json()
+			line = data["features"][0]["geometry"]["coordinates"]
+			if not _valid_line(line):
+				return None
+			return [[float(c[0]), float(c[1])] for c in line]
+		except httpx.TimeoutException:
+			self._disabled = True
+			return None
+		except httpx.HTTPStatusError as exc:
+			if exc.response is not None and exc.response.status_code in _ABORT_STATUS_CODES:
+				self._disabled = True
+			return None
+		except (httpx.HTTPError, ValueError, KeyError, TypeError, IndexError):
+			return None
+
 	def matrix(
 		self,
 		coords: Sequence[tuple[float, float]],
@@ -186,6 +219,14 @@ class RoutingService:
 			return None
 		except (httpx.HTTPError, ValueError, KeyError, TypeError):
 			return None
+
+
+def _valid_line(coords: object) -> bool:
+	return (
+		isinstance(coords, list)
+		and len(coords) >= 2
+		and all(isinstance(c, list) and len(c) >= 2 for c in coords)
+	)
 
 
 def _is_coarse_or_low_confidence(feature: object) -> bool:

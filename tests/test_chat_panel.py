@@ -174,3 +174,37 @@ def test_new_trip_button_resets_trip_and_keeps_prefill(monkeypatch):
 	assert at.session_state["messages"] == []
 	assert at.session_state["form_destination"] == "Huế"
 	assert at.session_state["form_days"] == 2
+
+
+def _replace_setup():
+	from datetime import time
+
+	from travel_agent.models.itinerary import Itinerary, ItineraryActivity, ItineraryDay
+	from travel_agent.models.place import Place
+
+	it = Itinerary(days=[ItineraryDay(1, activities=[
+		ItineraryActivity(1, "Ăn sáng", start_time=time(7, 30)),
+		ItineraryActivity(1, "Ăn trưa quán cũ", start_time=time(12, 0)),
+	])])
+	place = Place(place_id="p", name="Quán mới", category="food", city="X", lat=1.0, lon=2.0)
+	payload = {"type": "add_place", "place": {**place.__dict__}, "day": 1, "action": "replace",
+		"time": "12:00", "replace_index": 1, "replace_title": "Ăn trưa quán cũ", "applied": False}
+	return it, payload
+
+
+def test_apply_payload_replaces_when_target_unchanged():
+	from travel_agent.ui.chat_panel import apply_payload
+
+	it, payload = _replace_setup()
+	assert apply_payload(it, payload) is True
+	assert [a.title for a in it.days[0].activities] == ["Ăn sáng", "Ăn tại Quán mới"]
+
+
+def test_apply_payload_inserts_when_day_changed():
+	from travel_agent.ui.chat_panel import apply_payload
+
+	it, payload = _replace_setup()
+	it.days[0].activities.reverse()  # day reordered after the advice
+	assert apply_payload(it, payload) is True
+	titles = [a.title for a in it.days[0].activities]
+	assert len(titles) == 3 and "Ăn trưa quán cũ" in titles and "Ăn sáng" in titles

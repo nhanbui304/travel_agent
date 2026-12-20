@@ -26,6 +26,18 @@ def _place_from_dict(data: dict) -> Place:
 	return Place(**filtered)
 
 
+def _replace_target_matches(
+	itinerary: Itinerary, day_num: int, replace_index, payload: dict
+) -> bool:
+	expected = payload.get("replace_title")
+	if expected is None or not isinstance(replace_index, int):
+		return False
+	day = next((d for d in itinerary.days if d.day_number == day_num), None)
+	if day is None or not (0 <= replace_index < len(day.activities)):
+		return False
+	return day.activities[replace_index].title == expected
+
+
 def apply_payload(itinerary: Itinerary, payload: dict) -> bool:
 	if (
 		not isinstance(payload, dict)
@@ -41,6 +53,10 @@ def apply_payload(itinerary: Itinerary, payload: dict) -> bool:
 	action = str(payload.get("action") or "insert")
 	start = parse_hhmm(str(payload.get("time") or "")) or time(12, 0)
 	replace_index = payload.get("replace_index")
+	if action == "replace" and not _replace_target_matches(itinerary, day_num, replace_index, payload):
+		# The day changed since the advice (another add, a reorder): never overwrite a
+		# different activity, add the place at its time instead.
+		action, replace_index = "insert", None
 	add_place_to_day(itinerary, place, day_num, action, start, replace_index)
 	payload["applied"] = True
 	return True
@@ -53,35 +69,41 @@ def render_chat(
 	trip_store: TripStore,
 	routing_factory: Callable[[], RoutingService | None],
 ) -> None:
-	st.markdown("#### 💬 Trợ lý chuyến đi")
+	st.markdown(
+		"<div class='chat-panel-header'>💬 Trợ lý chuyến đi</div>",
+		unsafe_allow_html=True,
+	)
 	messages: list[dict] = st.session_state.get("messages", [])
-	with st.container(border=True, height=580, key="chat_box"):
-		if not messages:
-			st.caption(
-				"Hỏi về một quán ăn, gửi ảnh lịch tour, dán danh sách quán để lưu kho, "
-				"hoặc gõ “Đà Lạt 3 ngày”."
-			)
-		for idx, msg in enumerate(messages):
-			role = msg.get("role", "assistant")
-			with st.chat_message(role):
-				st.markdown(msg.get("content") or "")
-				payload = msg.get("payload")
-				if isinstance(payload, dict) and payload.get("type") == "add_place":
-					key = f"add_place_btn_{msg.get('id') or 'tmp'}_{idx}"
-					if payload.get("applied"):
-						st.button("✓ Đã thêm", key=key, disabled=True)
-					else:
-						label = f"＋ Thêm vào ngày {payload.get('day')}, {payload.get('time')}"
-						if st.button(label, key=key, type="primary"):
-							_handle_add_click(
-								msg,
-								payload,
-								itinerary,
-								request,
-								trip_id,
-								trip_store,
-								routing_factory,
-							)
+	with st.container(border=False, key="chat_messages"):
+		# Single inner wrapper lets column-reverse on chat_messages pin scroll to bottom
+		# without reversing chronological message order.
+		with st.container(border=False, key="chat_messages_inner"):
+			if not messages:
+				st.caption(
+					"Hỏi về một quán ăn, gửi ảnh lịch tour, dán danh sách quán để lưu kho, "
+					"hoặc gõ “Đà Lạt 3 ngày”."
+				)
+			for idx, msg in enumerate(messages):
+				role = msg.get("role", "assistant")
+				with st.chat_message(role):
+					st.markdown(msg.get("content") or "")
+					payload = msg.get("payload")
+					if isinstance(payload, dict) and payload.get("type") == "add_place":
+						key = f"add_place_btn_{msg.get('id') or 'tmp'}_{idx}"
+						if payload.get("applied"):
+							st.button("✓ Đã thêm", key=key, disabled=True)
+						else:
+							label = f"＋ Thêm vào ngày {payload.get('day')}, {payload.get('time')}"
+							if st.button(label, key=key, type="primary"):
+								_handle_add_click(
+									msg,
+									payload,
+									itinerary,
+									request,
+									trip_id,
+									trip_store,
+									routing_factory,
+								)
 
 
 def _handle_add_click(

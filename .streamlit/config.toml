@@ -3,6 +3,10 @@
 [theme]
 base = "light"
 primaryColor = "#1f6f5c"
-backgroundColor = "#ffffff"
-secondaryBackgroundColor = "#f7f5ef"
-textColor = "#1f2937"
+backgroundColor = "#fbfcfb"
+secondaryBackgroundColor = "#eef4f1"
+textColor = "#16302a"
+borderColor = "#d6e3dc"
+# Be Vietnam Pro was drawn for Vietnamese diacritics.
+font = "Be Vietnam Pro:https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap"
+baseRadius = "10px"

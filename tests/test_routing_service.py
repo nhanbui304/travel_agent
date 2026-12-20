@@ -286,3 +286,87 @@ def test_place_result_not_cached_after_failed_center_lookup(monkeypatch):
 	assert service.geocode("Chùa Trấn Quốc", "Hà Nội") == (21.0, 105.97)
 	state["center_fails"] = False
 	assert service.geocode("Chùa Trấn Quốc", "Hà Nội") == (21.0, 105.84)
+
+
+def test_directions_parses_geojson_and_respects_profile(monkeypatch):
+	calls = []
+
+	def fake_post(url, headers=None, json=None, timeout=None):
+		calls.append((url, headers, json, timeout))
+		return _FakeResponse(
+			{
+				"type": "FeatureCollection",
+				"features": [
+					{
+						"geometry": {
+							"type": "LineString",
+							"coordinates": [
+								[105.8355, 21.0285],
+								[105.8350, 21.0320],
+								[105.8347, 21.0368],
+							],
+						}
+					}
+				],
+			}
+		)
+
+	monkeypatch.setattr(routing_service.httpx, "post", fake_post)
+	service = RoutingService("ors-key")
+	coords = [(21.0285, 105.8355), (21.0368, 105.8347)]
+
+	line = service.directions(coords, "motorbike")
+	assert line == [
+		[105.8355, 21.0285],
+		[105.8350, 21.0320],
+		[105.8347, 21.0368],
+	]
+	assert calls[0][0] == "https://api.heigit.org/openrouteservice/v2/directions/driving-car/geojson"
+	assert calls[0][1] == {"Authorization": "ors-key"}
+	assert calls[0][2] == {"coordinates": [[105.8355, 21.0285], [105.8347, 21.0368]]}
+
+	service.directions(coords, "walk")
+	assert calls[1][0].endswith("/v2/directions/foot-walking/geojson")
+
+
+def test_directions_returns_none_on_short_coords_http_error_and_bad_payload(monkeypatch):
+	coords = [(21.0285, 105.8355), (21.0368, 105.8347)]
+
+	def fail_if_called(*args, **kwargs):
+		raise AssertionError("Should not call network")
+
+	monkeypatch.setattr(routing_service.httpx, "post", fail_if_called)
+	assert RoutingService("").directions(coords, "car") is None
+	assert RoutingService("ors-key").directions([(21.0285, 105.8355)], "car") is None
+	assert RoutingService("ors-key").directions([], "car") is None
+
+	monkeypatch.setattr(
+		routing_service.httpx, "post", lambda *a, **kw: _FakeResponse({}, status_code=500)
+	)
+	assert RoutingService("ors-key").directions(coords, "car") is None
+
+	for bad_payload in (
+		{},
+		{"features": []},
+		{"features": [{"geometry": {"coordinates": [[105.8, 21.0]]}}]},
+		{"features": [{"geometry": {"coordinates": [["bad", 21.0], [105.9, 21.1]]}}]},
+		{"features": [{"geometry": {"coordinates": "not-a-list"}}]},
+		["not-a-dict"],
+	):
+		monkeypatch.setattr(
+			routing_service.httpx, "post", lambda *a, p=bad_payload, **kw: _FakeResponse(p)
+		)
+		assert RoutingService("ors-key").directions(coords, "car") is None
+
+	calls = 0
+
+	def fake_429(*args, **kwargs):
+		nonlocal calls
+		calls += 1
+		return _FakeResponse({}, status_code=429)
+
+	monkeypatch.setattr(routing_service.httpx, "post", fake_429)
+	service = RoutingService("ors-key")
+	assert service.directions(coords, "car") is None
+	assert service.directions(coords, "car") is None
+	assert calls == 1

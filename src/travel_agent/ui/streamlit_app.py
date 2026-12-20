@@ -51,22 +51,468 @@ STEP_LABELS = {
 
 CSS = """
 <style>
-.block-container {max-width: 100%; padding: 1.25rem 1.5rem 5rem;}
-.hero {margin-bottom: .75rem;}
-.hero h1 {font-size: 1.65rem; font-weight: 700; margin: 0; color: #1f6f5c; letter-spacing: -.02em;}
-.hero p {color: #5b6470; margin: .15rem 0 0; font-size: .92rem;}
-.start-title {font-size: 1.55rem; font-weight: 700; margin: 0 0 .35rem; color: #1f2937;}
-.start-sub {color: #5b6470; margin: 0 0 1rem; font-size: .95rem;}
-.st-key-chat_box {background: #f7f5ef; border-color: rgba(31,111,92,.2); border-radius: 12px;}
-.activity {display: flex; align-items: baseline; gap: .65rem; padding: .5rem 0; border-bottom: 1px dashed rgba(31,111,92,.18);}
-.activity:last-child {border-bottom: none;}
-.activity .idx {display: inline-flex; align-items: center; justify-content: center; min-width: 1.5rem; height: 1.5rem; border-radius: 999px; background: #1f6f5c; color: #fff; font-size: .78rem; font-weight: 700; flex-shrink: 0;}
-.activity .time {font-variant-numeric: tabular-nums; font-weight: 600; min-width: 3.1rem; color: #1f6f5c;}
-.activity a {color: inherit; text-decoration: none; font-weight: 500;}
+/* Compact page shell built on the light palette in .streamlit/config.toml */
+[data-testid="stHeader"] {background: transparent; height: 2.4rem;}
+.block-container {max-width: 100%; padding: 1.85rem 1.5rem 4.25rem;}
+
+.hero {
+	display: flex;
+	align-items: baseline;
+	flex-wrap: wrap;
+	gap: 0.2rem 0.9rem;
+	margin: 0 0 0.75rem;
+	padding-bottom: 0.55rem;
+	border-bottom: 1px solid #d6e3dc;
+}
+.hero h1 {
+	font-size: 1.4rem;
+	font-weight: 700;
+	margin: 0;
+	color: #1f6f5c;
+	letter-spacing: -0.02em;
+	line-height: 1.2;
+}
+.hero p {color: #4f6660; margin: 0; font-size: 0.88rem; line-height: 1.4;}
+
+.st-key-start_shell {
+	max-width: 760px;
+	margin: 0.4rem auto 0;
+	transition: margin-right 0.18s ease-out;
+}
+.start-title {
+	font-size: 1.5rem;
+	font-weight: 700;
+	margin: 0 0 0.3rem;
+	color: #16302a;
+	letter-spacing: -0.015em;
+	line-height: 1.25;
+}
+.start-sub {color: #4f6660; margin: 0 0 1rem; font-size: 0.92rem; line-height: 1.5;}
+
+/* Main 2-column trip layout: itinerary (left, scrolls) | map (right, stays visible) */
+.st-key-main_layout > div > [data-testid="stHorizontalBlock"],
+.st-key-main_layout > [data-testid="stHorizontalBlock"] {align-items: flex-start;}
+.st-key-main_layout > div > [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:last-child,
+.st-key-main_layout > [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:last-child {
+	position: sticky;
+	top: 1rem;
+	align-self: flex-start;
+}
+/* Drop sticky when viewport is shorter than toolbar + map so the map bottom stays reachable */
+@media (max-height: 750px) {
+	.st-key-main_layout > div > [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:last-child,
+	.st-key-main_layout > [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:last-child {
+		position: static;
+	}
+}
+
+.st-key-day_scroll {
+	max-height: max(360px, calc(100vh - 305px));
+	overflow-y: auto;
+	padding-right: 0.35rem;
+	scrollbar-gutter: stable;
+	scrollbar-width: thin;
+	scrollbar-color: #c2d4cb transparent;
+}
+.st-key-day_scroll::-webkit-scrollbar,
+.st-key-chat_messages::-webkit-scrollbar {width: 6px;}
+.st-key-day_scroll::-webkit-scrollbar-thumb,
+.st-key-chat_messages::-webkit-scrollbar-thumb {
+	background: #c2d4cb;
+	border-radius: 999px;
+}
+.st-key-day_scroll::-webkit-scrollbar-track,
+.st-key-chat_messages::-webkit-scrollbar-track {background: transparent;}
+.st-key-day_scroll [data-testid="stVerticalBlockBorderWrapper"] {
+	background: #ffffff;
+	border-color: #d6e3dc;
+	border-radius: 12px;
+}
+
+/* Day card timeline: solid rail, numbered dots, muted travel legs */
+.day-head {
+	font-size: 0.95rem;
+	font-weight: 600;
+	color: #16302a;
+	line-height: 1.4;
+	padding-bottom: 0.6rem;
+	margin-bottom: 0.85rem;
+	border-bottom: 1px solid #d6e3dc;
+}
+.day-head .day-meta {color: #4f6660; font-weight: 400;}
+.timeline {display: flex; flex-direction: column;}
+.timeline-item {display: flex; gap: 0.7rem; align-items: stretch;}
+.timeline-rail {
+	width: 26px;
+	flex-shrink: 0;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+}
+.idx {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 26px;
+	height: 26px;
+	border-radius: 999px;
+	background: #1f6f5c;
+	color: #ffffff;
+	font-size: 0.78rem;
+	font-weight: 700;
+	font-variant-numeric: tabular-nums;
+	flex-shrink: 0;
+}
+.rail-line {
+	width: 2px;
+	flex: 1 1 auto;
+	min-height: 14px;
+	margin: 4px 0;
+	background: #d6e3dc;
+	border-radius: 1px;
+}
+.timeline-body {flex: 1 1 auto; min-width: 0; padding-bottom: 0.75rem;}
+.timeline-item:last-child .timeline-body {padding-bottom: 0.1rem;}
+.activity {
+	display: flex;
+	align-items: baseline;
+	gap: 0.55rem;
+	min-height: 26px;
+}
+.activity .time {
+	font-variant-numeric: tabular-nums;
+	font-weight: 600;
+	font-size: 0.86rem;
+	color: #1f6f5c;
+	min-width: 2.85rem;
+	flex-shrink: 0;
+}
+.activity a {
+	color: #16302a;
+	text-decoration: none;
+	font-weight: 500;
+	font-size: 0.94rem;
+	line-height: 1.4;
+	flex: 1 1 auto;
+	min-width: 0;
+}
 .activity a:hover {text-decoration: underline; color: #1f6f5c;}
-.activity .rating {color: #6b7280; font-size: .82rem; white-space: nowrap; margin-left: auto;}
-.leg {padding: .15rem 0 .25rem 5.25rem; font-size: .8rem; color: #b4690e; font-weight: 500;}
-.quota {display: inline-block; padding: .2rem .6rem; border-radius: 999px; background: rgba(31,111,92,.12); color: #1f6f5c; font-weight: 600; font-size: .85rem;}
+.activity a:focus-visible {
+	outline: 2px solid #1f6f5c;
+	outline-offset: 2px;
+	border-radius: 4px;
+}
+.activity .rating {
+	color: #4f6660;
+	font-size: 0.8rem;
+	white-space: nowrap;
+	flex-shrink: 0;
+	font-variant-numeric: tabular-nums;
+}
+.leg {
+	margin-top: 0.3rem;
+	font-size: 0.79rem;
+	color: #4f6660;
+	font-weight: 400;
+	line-height: 1.3;
+}
+
+/* Map toolbar + rounded map container */
+.map-title {
+	font-size: 1.05rem;
+	font-weight: 600;
+	color: #16302a;
+	margin: 0;
+	line-height: 1.3;
+}
+.st-key-map_frame {
+	border: 1px solid #d6e3dc;
+	border-radius: 12px;
+	overflow: hidden;
+	background: #eef4f1;
+}
+.st-key-map_frame [data-testid="stDeckGlJsonChart"],
+.st-key-map_frame iframe,
+.st-key-map_frame canvas {border-radius: 12px;}
+
+/* Quota badge in sidebar */
+.quota {
+	display: inline-block;
+	padding: 0.2rem 0.6rem;
+	border-radius: 999px;
+	background: #eef4f1;
+	border: 1px solid #d6e3dc;
+	color: #1f6f5c;
+	font-weight: 600;
+	font-size: 0.84rem;
+}
+
+/* Floating chat panel + bottom-right round toggle button */
+.st-key-chat_panel {
+	position: fixed;
+	right: 20px;
+	bottom: 86px;
+	z-index: 999995;
+	width: 380px;
+	max-width: calc(100vw - 32px);
+	height: min(70vh, 620px);
+	background: #ffffff;
+	border: 1px solid #d6e3dc;
+	border-radius: 16px;
+	box-shadow: 0 12px 32px rgba(22, 48, 42, 0.16), 0 2px 8px rgba(22, 48, 42, 0.08);
+	overflow: hidden;
+	display: flex;
+	flex-direction: column;
+	gap: 0 !important;
+	padding: 0 !important;
+	opacity: 1;
+	visibility: visible;
+	transform: translateY(0) scale(1);
+	transition: opacity 0.18s ease-out, transform 0.18s ease-out, visibility 0.18s ease-out;
+}
+.st-key-chat_panel > [data-testid="stElementContainer"] {
+	flex: 0 0 auto;
+	min-height: 44px;
+}
+.st-key-chat_panel > [data-testid="stLayoutWrapper"]:has(.st-key-chat_messages) {
+	flex: 1 1 auto;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+}
+.st-key-chat_panel > [data-testid="stLayoutWrapper"]:has(.st-key-chat_input_slot) {
+	flex: 0 0 auto;
+}
+.st-key-chat_panel > [data-testid="stVerticalBlock"],
+.st-key-chat_panel > div > [data-testid="stVerticalBlock"] {
+	flex: 1 1 auto;
+	min-height: 0;
+	height: 100%;
+	gap: 0 !important;
+}
+.chat-panel-header {
+	padding: 0.7rem 1rem;
+	min-height: 44px;
+	margin: 0;
+	display: flex;
+	align-items: center;
+	background: #eef4f1;
+	border-bottom: 1px solid #d6e3dc;
+	color: #16302a;
+	font-size: 0.94rem;
+	font-weight: 600;
+	line-height: 1.3;
+	flex: 0 0 auto;
+}
+.st-key-chat_messages {
+	flex: 1 1 auto;
+	min-height: 0;
+	height: 100%;
+	overflow-y: auto;
+	overflow-x: hidden;
+	display: flex;
+	flex-direction: column-reverse;
+	justify-content: flex-start !important;
+	padding: 0.85rem 0.8rem 0.8rem;
+	background: #fbfcfb;
+	scrollbar-width: thin;
+	scrollbar-color: #c2d4cb transparent;
+}
+.st-key-chat_input_slot {
+	flex: 0 0 auto;
+	padding: 0.5rem 0.7rem 0.65rem;
+	background: #ffffff;
+	border-top: 1px solid #d6e3dc;
+}
+.st-key-chat_input_slot [data-testid="stChatInput"] {margin: 0;}
+
+/* Distinct, readable chat bubbles on light theme */
+.st-key-chat_messages > [data-testid="stLayoutWrapper"],
+.st-key-chat_messages > .st-key-chat_messages_inner {
+	flex: 0 0 auto;
+	width: 100%;
+	margin-top: 0;
+	margin-bottom: auto;
+}
+.st-key-chat_messages_inner {
+	display: flex;
+	flex-direction: column;
+	gap: 0.65rem !important;
+	width: 100%;
+}
+.st-key-chat_messages [data-testid="stChatMessage"] {
+	box-sizing: border-box !important;
+	width: auto !important;
+	max-width: calc(100% - 1.25rem) !important;
+	padding: 0.65rem 0.8rem !important;
+	margin: 0 0 0.55rem !important;
+	border-radius: 14px !important;
+	gap: 0.55rem !important;
+	align-items: flex-start !important;
+}
+.st-key-chat_messages [data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarAssistant"]) {
+	background: #eef4f1 !important;
+	border: 1px solid #d6e3dc !important;
+	color: #16302a !important;
+	margin-right: auto !important;
+	border-bottom-left-radius: 4px !important;
+}
+.st-key-chat_messages [data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarUser"]) {
+	background: #1f6f5c !important;
+	border: 1px solid #1f6f5c !important;
+	color: #ffffff !important;
+	margin-left: auto !important;
+	flex-direction: row-reverse !important;
+	border-bottom-right-radius: 4px !important;
+}
+.st-key-chat_messages [data-testid="stChatMessageAvatarAssistant"] {
+	background: #1f6f5c !important;
+	color: #ffffff !important;
+}
+.st-key-chat_messages [data-testid="stChatMessageAvatarUser"] {
+	background: rgba(255, 255, 255, 0.22) !important;
+	color: #ffffff !important;
+}
+.st-key-chat_messages [data-testid="stChatMessageContent"] {
+	padding: 0 !important;
+	min-width: 0;
+	overflow-wrap: break-word;
+}
+.st-key-chat_messages [data-testid="stChatMessageContent"] [data-testid="stVerticalBlock"] {
+	gap: 0.45rem !important;
+}
+.st-key-chat_messages [data-testid="stChatMessageContent"] [data-testid="stMarkdownContainer"] {
+	margin: 0 !important;
+	padding: 0 !important;
+}
+.st-key-chat_messages [data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarUser"]) p,
+.st-key-chat_messages [data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarUser"]) li,
+.st-key-chat_messages [data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarUser"]) span {
+	color: #ffffff;
+}
+.st-key-chat_messages [data-testid="stChatMessage"]:has([data-testid="stChatMessageAvatarUser"]) code {
+	background: rgba(255, 255, 255, 0.18);
+	color: #ffffff;
+}
+.st-key-chat_messages [data-testid="stChatMessage"] p {
+	font-size: 0.88rem;
+	line-height: 1.45;
+	margin-bottom: 0.35rem;
+}
+.st-key-chat_messages [data-testid="stChatMessage"] p:last-child {margin-bottom: 0;}
+
+/* Round floating toggle button */
+.st-key-chat_toggle {
+	position: fixed;
+	right: 20px;
+	bottom: 20px;
+	z-index: 999996;
+	width: auto !important;
+}
+.st-key-chat_toggle .stButton,
+.st-key-chat_toggle .stElementContainer {width: auto !important;}
+.st-key-chat_toggle button {
+	position: relative;
+	width: 54px !important;
+	height: 54px !important;
+	min-height: 54px !important;
+	padding: 0 !important;
+	border-radius: 999px !important;
+	background: #1f6f5c !important;
+	color: #ffffff !important;
+	border: 1px solid #185a4a !important;
+	box-shadow: 0 6px 20px rgba(22, 48, 42, 0.24) !important;
+	font-size: 1.3rem !important;
+	line-height: 1 !important;
+	display: inline-flex !important;
+	align-items: center;
+	justify-content: center;
+	overflow: visible !important;
+	transition: background 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+}
+.st-key-chat_toggle button:hover {
+	background: #185a4a !important;
+	transform: translateY(-1px);
+	box-shadow: 0 8px 24px rgba(22, 48, 42, 0.3) !important;
+}
+.st-key-chat_toggle button:active {transform: translateY(0);}
+.st-key-chat_toggle button p {margin: 0; line-height: 1; font-size: 1.25rem; color: #ffffff;}
+
+/* Clear keyboard focus on custom-styled controls */
+.st-key-chat_toggle button:focus-visible {
+	outline: 3px solid #e3912b !important;
+	outline-offset: 3px !important;
+}
+.st-key-new_trip_btn button:focus-visible,
+.st-key-map_toolbar button:focus-visible,
+.st-key-map_toolbar a:focus-visible,
+.st-key-day_scroll button:focus-visible,
+.st-key-day_scroll a:focus-visible,
+.st-key-chat_panel button:focus-visible {
+	outline: 2px solid #1f6f5c !important;
+	outline-offset: 2px !important;
+}
+
+/* Stack itinerary and map below 900px instead of squeezing text */
+@media (max-width: 900px) {
+	.block-container {padding: 2.15rem 1rem 4.75rem;}
+	.st-key-main_layout > div > [data-testid="stHorizontalBlock"],
+	.st-key-main_layout > [data-testid="stHorizontalBlock"] {
+		flex-direction: column;
+		flex-wrap: nowrap;
+	}
+	.st-key-main_layout > div > [data-testid="stHorizontalBlock"] > [data-testid="stColumn"],
+	.st-key-main_layout > [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {
+		width: 100% !important;
+		flex: 1 1 100% !important;
+		min-width: 0 !important;
+		position: static !important;
+	}
+	.st-key-day_scroll {max-height: none; overflow-y: visible; padding-right: 0;}
+}
+
+/* Phone viewport: wrap map toolbar and activity rating; full-width floating chat */
+@media (max-width: 639px) {
+	.activity {flex-wrap: wrap; row-gap: 0.15rem;}
+	.activity .rating {width: 100%; padding-left: 3.4rem;}
+	.st-key-map_toolbar > div > [data-testid="stHorizontalBlock"],
+	.st-key-map_toolbar > [data-testid="stHorizontalBlock"] {
+		flex-wrap: wrap;
+		gap: 0.5rem;
+	}
+	.st-key-map_toolbar > div > [data-testid="stHorizontalBlock"] > [data-testid="stColumn"],
+	.st-key-map_toolbar > [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {
+		min-width: 200px;
+	}
+	.st-key-chat_panel {
+		left: 8px;
+		right: 8px;
+		bottom: 72px;
+		width: auto;
+		max-width: none;
+		height: calc(100vh - 88px);
+		height: calc(100dvh - 88px);
+		border-radius: 16px;
+	}
+	.st-key-chat_toggle {right: 14px; bottom: 14px;}
+	.st-key-chat_toggle button {
+		width: 48px !important;
+		height: 48px !important;
+		min-height: 48px !important;
+	}
+	.st-key-chat_toggle button p {font-size: 1.15rem;}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.st-key-chat_panel,
+	.st-key-chat_toggle button,
+	.st-key-start_shell {
+		transition: none !important;
+		animation: none !important;
+		transform: none !important;
+	}
+}
 </style>
 """
 
@@ -170,8 +616,44 @@ def reset_current_trip() -> None:
 	st.session_state.trip_save_warning = False
 	st.session_state.show_tour_hint = False
 	st.session_state.pending_selected_day = 1
+	st.session_state.chat_open = True
+	st.session_state.chat_unread = False
 	if "trip" in st.query_params:
 		del st.query_params["trip"]
+
+
+def _toggle_chat() -> None:
+	opening = not st.session_state.get("chat_open", False)
+	st.session_state.chat_open = opening
+	if opening:
+		st.session_state.chat_unread = False
+
+
+def _mark_unread_if_closed() -> None:
+	if not st.session_state.get("chat_open", True):
+		st.session_state.chat_unread = True
+
+
+def _chat_state_css(chat_open: bool, chat_unread: bool) -> str:
+	rules: list[str] = []
+	if chat_open:
+		rules.append(
+			"@media (min-width:1180px){.st-key-start_shell{margin-right:412px;}}"
+		)
+	else:
+		rules.append(
+			".st-key-chat_panel{"
+			"opacity:0;visibility:hidden;pointer-events:none;"
+			"transform:translateY(12px) scale(0.98);}"
+		)
+	if chat_unread and not chat_open:
+		rules.append(
+			".st-key-chat_toggle button::after{"
+			"content:'';position:absolute;top:2px;right:2px;"
+			"width:12px;height:12px;border-radius:999px;"
+			"background:#e3912b;border:2px solid #fbfcfb;}"
+		)
+	return f"<style>{''.join(rules)}</style>" if rules else ""
 
 
 def _render_sidebar() -> tuple[Settings | None, str | None, bool]:
@@ -328,6 +810,8 @@ def _run(
 	st.session_state.itinerary = itinerary
 	st.session_state.trip = request
 	st.session_state.pending_selected_day = itinerary.days[0].day_number if itinerary.days else 1
+	st.session_state.chat_open = False
+	st.session_state.chat_unread = False
 	cfg = _cfg()
 	store = _trip_store()
 	try:
@@ -361,6 +845,7 @@ def _handle_chat_submission(
 			warn_msg = {"id": None, "role": "assistant", "content": f"⚠️ {validated}", "payload": None}
 			st.session_state.messages.append(warn_msg)
 			_persist_message(st.session_state.trip_id, warn_msg)
+			_mark_unread_if_closed()
 			st.rerun()
 			return
 		image_tuple = validated
@@ -385,6 +870,7 @@ def _handle_chat_submission(
 		assistant_msg = {"id": None, "role": "assistant", "content": hint, "payload": None}
 		st.session_state.messages.append(assistant_msg)
 		_persist_message(st.session_state.trip_id, assistant_msg)
+		_mark_unread_if_closed()
 		st.rerun()
 		return
 
@@ -433,6 +919,9 @@ def _handle_chat_submission(
 		st.session_state.pending_selected_day = new_it.days[0].day_number if new_it.days else 1
 		st.session_state.generation_error = None
 		st.session_state.trip_save_warning = False
+		# Keep chat open when a trip is created/replaced from chat (user is mid-conversation).
+		st.session_state.chat_open = True
+		st.session_state.chat_unread = False
 		store = _trip_store()
 		try:
 			trip_id = store.create(new_req, new_it, "uploaded", trial_email)
@@ -453,6 +942,7 @@ def _handle_chat_submission(
 	_persist_message(st.session_state.trip_id, user_msg)
 	st.session_state.messages.append(assistant_msg)
 	_persist_message(st.session_state.trip_id, assistant_msg)
+	_mark_unread_if_closed()
 	if result.form_fill is not None:
 		prefill_form(result.form_fill)
 	st.rerun()
@@ -470,10 +960,13 @@ def _render_day_card(itinerary: Itinerary, request: TripRequest, day: ItineraryD
 		else ""
 	)
 	with st.container(border=True):
-		st.markdown(
-			f"**Ngày {day.day_number}** · {day_date:%d/%m} — {day.title}{travel_suffix}"
+		head_html = (
+			f"<div class='day-head'>Ngày {day.day_number}"
+			f" <span class='day-meta'>· {day_date:%d/%m} — {_escape(day.title)}"
+			f"{_escape(travel_suffix)}</span></div>"
 		)
-		rows = []
+		items: list[str] = []
+		last_idx = len(day.activities) - 1
 		for idx, activity in enumerate(day.activities):
 			time_label = activity.start_time.strftime("%H:%M") if activity.start_time else "—"
 			url = place_url(activity.location or activity.title, request.destination)
@@ -483,17 +976,22 @@ def _render_day_card(itinerary: Itinerary, request: TripRequest, day: ItineraryD
 				if rating_badge
 				else ""
 			)
-			rows.append(
-				f"<div class='activity'><span class='idx'>{idx + 1}</span>"
-				f"<span class='time'>{time_label}</span>"
-				f"<a href='{_escape(url)}' target='_blank' rel='noopener noreferrer'>"
-				f"{_escape(activity.title)}</a>{rating_html}</div>"
-			)
+			rail_line = "<span class='rail-line'></span>" if idx < last_idx else ""
+			leg_html = ""
 			if idx < len(day.legs) and day.legs[idx] is not None:
 				leg = day.legs[idx]
 				km_label = f"{leg.km:.1f}".replace(".", ",")
-				rows.append(f"<div class='leg'>↓ {leg.minutes} phút · {km_label} km</div>")
-		st.markdown("".join(rows), unsafe_allow_html=True)
+				leg_html = f"<div class='leg'>↓ {leg.minutes} phút · {km_label} km</div>"
+			items.append(
+				f"<div class='timeline-item'>"
+				f"<div class='timeline-rail'><span class='idx'>{idx + 1}</span>{rail_line}</div>"
+				f"<div class='timeline-body'>"
+				f"<div class='activity'><span class='time'>{time_label}</span>"
+				f"<a href='{_escape(url)}' target='_blank' rel='noopener noreferrer'>"
+				f"{_escape(activity.title)}</a>{rating_html}</div>"
+				f"{leg_html}</div></div>"
+			)
+		st.markdown(f"{head_html}<div class='timeline'>{''.join(items)}</div>", unsafe_allow_html=True)
 
 		day_locations = [a.location or a.title for a in day.activities]
 		day_urls = day_directions_urls(day_locations, request.destination, request.transport)
@@ -543,11 +1041,11 @@ def _render_day_card(itinerary: Itinerary, request: TripRequest, day: ItineraryD
 
 
 def _render_itinerary_header(itinerary: Itinerary, request: TripRequest) -> None:
-	head_col, btn_col = st.columns([3, 2])
+	head_col, btn_col = st.columns([2, 1], vertical_alignment="center")
 	with head_col:
 		st.markdown(f"#### 🧳 {request.destination} · {request.num_days} ngày")
 	with btn_col:
-		if st.button("🆕 Lập chuyến mới", key="new_trip_btn", use_container_width=True):
+		if st.button("🆕 Chuyến mới", key="new_trip_btn", help="Lập một chuyến đi mới", use_container_width=True):
 			reset_current_trip()
 			st.rerun()
 	trip_id = st.session_state.trip_id
@@ -578,15 +1076,23 @@ def _render_itinerary_header(itinerary: Itinerary, request: TripRequest) -> None
 				st.write(" · ".join(parts))
 
 
-def _render_itinerary_footer(itinerary: Itinerary, request: TripRequest) -> None:
-	st.download_button(
-		label="📅 Tải lịch trình (.ics) để thêm vào Google/Apple Calendar",
-		data=generate_ics_content(itinerary),
-		file_name="travel_itinerary.ics",
-		mime="text/calendar",
-		use_container_width=True,
-	)
-
+def _render_map_toolbar(itinerary: Itinerary, request: TripRequest, day: ItineraryDay) -> None:
+	with st.container(key="map_toolbar"):
+		title_col, btn_col = st.columns([1.25, 1], vertical_alignment="center")
+		with title_col:
+			st.markdown(
+				f"<div class='map-title'>🗺️ Bản đồ ngày {day.day_number}</div>",
+				unsafe_allow_html=True,
+			)
+		with btn_col:
+			st.download_button(
+				label="📅 Tải lịch trình (.ics)",
+				help="Tải file .ics để thêm vào Google/Apple Calendar",
+				data=generate_ics_content(itinerary),
+				file_name="travel_itinerary.ics",
+				mime="text/calendar",
+				use_container_width=True,
+			)
 	if _cfg().enable_experimental:
 		_render_google_calendar_button(itinerary, request)
 
@@ -665,6 +1171,8 @@ def _load_trip_from_query() -> None:
 	)
 	st.session_state.generation_error = None
 	st.session_state.trip_save_warning = False
+	st.session_state.chat_open = False
+	st.session_state.chat_unread = False
 	try:
 		loaded_msgs = store.list_messages(qid)
 		st.session_state.messages = [
@@ -689,21 +1197,28 @@ def _render_start_screen(
 ) -> None:
 	st.markdown("<div class='start-title'>Bạn muốn đi đâu?</div>", unsafe_allow_html=True)
 	st.markdown(
-		"<div class='start-sub'>Chọn nhanh gợi ý, trò chuyện ở khung bên trái hoặc điền form bên dưới.</div>",
+		"<div class='start-sub'>Chọn nhanh gợi ý, mở trợ lý ở góc phải dưới hoặc điền form bên dưới.</div>",
 		unsafe_allow_html=True,
 	)
 	c1, c2, c3 = st.columns(3)
 	if c1.button("Đà Lạt 3 ngày", use_container_width=True):
 		st.session_state.pending_chat_text = "Đà Lạt 3 ngày"
+		st.session_state.chat_open = True
+		st.session_state.chat_unread = False
 		st.rerun()
 	if c2.button("Hội An 2 ngày", use_container_width=True):
 		st.session_state.pending_chat_text = "Hội An 2 ngày"
+		st.session_state.chat_open = True
+		st.session_state.chat_unread = False
 		st.rerun()
 	if c3.button("📷 Tải lịch tour", use_container_width=True):
 		st.session_state.show_tour_hint = True
+		st.session_state.chat_open = True
+		st.session_state.chat_unread = False
+		st.rerun()
 
 	if st.session_state.get("show_tour_hint"):
-		st.info("Bấm biểu tượng đính kèm (📎) ở ô chat bên dưới để gửi ảnh lịch tour (png/jpg/webp ≤ 5 MB) hoặc dán trực tiếp lịch tour bằng chữ.")
+		st.info("Bấm biểu tượng đính kèm (📎) trong khung chat (nút 💬 góc phải dưới) để gửi ảnh lịch tour (png/jpg/webp ≤ 5 MB) hoặc dán trực tiếp lịch tour bằng chữ.")
 
 	request = render_trip_form(_cfg().enable_experimental)
 	if request:
@@ -740,10 +1255,12 @@ def run_app() -> None:
 	st.markdown(CSS, unsafe_allow_html=True)
 	st.markdown(
 		"<div class='hero'><h1>🧭 Đi đây đi đó</h1>"
-		"<p>Chat tư vấn, lịch trình từng ngày và bản đồ trực quan trên cùng một màn hình.</p></div>",
+		"<p>Lịch trình từng ngày, bản đồ lộ trình và trợ lý chuyến đi.</p></div>",
 		unsafe_allow_html=True,
 	)
 	initialize_session_state()
+	if "chat_unread" not in st.session_state:
+		st.session_state.chat_unread = False
 	apply_pending_selected_day()
 	run_settings, trial_email, global_only = _render_sidebar()
 	_load_trip_from_query()
@@ -755,11 +1272,19 @@ def run_app() -> None:
 	)
 	itinerary: Itinerary | None = st.session_state.itinerary
 	trip: TripRequest | None = st.session_state.get("trip")
+	has_trip = bool(itinerary and trip and itinerary.days)
+	if "chat_open" not in st.session_state:
+		st.session_state.chat_open = not has_trip
 
-	if itinerary and trip and itinerary.days:
-		col_chat, col_plan, col_map = st.columns([4, 5, 5], gap="medium")
-		with col_chat:
-			render_chat(itinerary, trip, st.session_state.trip_id, _trip_store(), routing_factory)
+	chat_open: bool = bool(st.session_state.chat_open)
+	chat_unread: bool = bool(st.session_state.get("chat_unread", False))
+	state_css = _chat_state_css(chat_open, chat_unread)
+	if state_css:
+		st.markdown(state_css, unsafe_allow_html=True)
+
+	layout = st.container(key="main_layout")
+	if has_trip:
+		col_plan, col_map = layout.columns([5, 6], gap="medium")
 		with col_plan:
 			_render_itinerary_header(itinerary, trip)
 			day_numbers = [day.day_number for day in itinerary.days]
@@ -777,22 +1302,47 @@ def run_app() -> None:
 			selected_day = next(
 				day for day in itinerary.days if day.day_number == selected_day_num
 			)
-			_render_day_card(itinerary, trip, selected_day)
-			_render_itinerary_footer(itinerary, trip)
+			# The day list scrolls on its own so the map stays in view beside it.
+			with st.container(border=False, key="day_scroll"):
+				_render_day_card(itinerary, trip, selected_day)
 		with col_map:
-			render_day_map(selected_day)
+			_render_map_toolbar(itinerary, trip, selected_day)
+			render_day_map(
+				selected_day,
+				trip.transport,
+				run_settings.ors_api_key if run_settings is not None else "",
+				show_title=False,
+			)
 	else:
-		col_chat, col_start = st.columns([4, 7], gap="large")
-		with col_chat:
-			render_chat(None, None, st.session_state.trip_id, _trip_store(), routing_factory)
-		with col_start:
-			_render_start_screen(run_settings, trial_email, global_only)
+		with layout:
+			with st.container(key="start_shell"):
+				_render_start_screen(run_settings, trial_email, global_only)
+
+	# Floating chat panel (always mounted so draft input & CSS transitions stay intact).
+	with st.container(key="chat_panel"):
+		render_chat(
+			itinerary if has_trip else None,
+			trip if has_trip else None,
+			st.session_state.trip_id,
+			_trip_store(),
+			routing_factory,
+		)
+		chat_slot = st.container(key="chat_input_slot")
+
+	with st.container(key="chat_toggle"):
+		st.button(
+			"✕" if chat_open else "💬",
+			key="chat_toggle_btn",
+			help="Đóng trợ lý" if chat_open else "Mở trợ lý",
+			on_click=_toggle_chat,
+		)
 
 	pending_text = st.session_state.pop("pending_chat_text", None)
 	if pending_text:
 		_handle_chat_submission(pending_text, None, run_settings, trial_email)
 
-	chat_value = st.chat_input(
+	# Inside a container the chat box sits at the panel bottom, not pinned to the page.
+	chat_value = chat_slot.chat_input(
 		"Hỏi quán, gửi ảnh lịch tour hoặc gõ “Đà Lạt 3 ngày”…",
 		accept_file=True,
 		file_type=["png", "jpg", "jpeg", "webp"],
