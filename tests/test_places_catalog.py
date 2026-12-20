@@ -1,0 +1,754 @@
+from datetime import date, datetime, time, timedelta, timezone
+import json
+
+from agno.run.agent import RunOutput
+from agno.run.base import RunStatus
+import httpx
+
+from travel_agent.config.settings import Settings
+from travel_agent.models.itinerary import Itinerary, ItineraryActivity, ItineraryDay
+from travel_agent.models.place import Place, normalize_name
+from travel_agent.models.travel_preferences import TravelPreferences
+from travel_agent.prompts.planner_prompts import (
+	PLANNER_REPAIR_REQUEST,
+	PLANNER_REQUEST,
+	build_planner_prompt,
+	build_repair_prompt,
+	schedule_rules,
+)
+from travel_agent.services import maps_search_service
+from travel_agent.services.itinerary_service import (
+	match_itinerary_places,
+	match_place,
+	parse_itinerary_text,
+)
+from travel_agent.services.maps_search_service import MapsSearchService
+from travel_agent.services.places_store import InMemoryPlacesStore, SupabasePlacesStore
+from travel_agent.ui.streamlit_app import STEP_LABELS, _format_rating
+from travel_agent.workflows import travel_graph
+from travel_agent.workflows.travel_graph import TravelGraph
+
+
+def _make_place(
+	idx: int,
+	*,
+	name: str | None = None,
+	category: str = "sight",
+	city: str = "Hà Nội",
+	lat: float = 21.0285,
+	lon: float = 105.8542,
+	rating: float | None = 4.5,
+	reviews: int | None = 1200,
+	mentions: int = 0,
+) -> Place:
+	return Place(
+		place_id=f"pid-{category}-{idx}",
+		name=name or f"Địa điểm {category} {idx}",
+		category=category,
+		city=city,
+		lat=lat + idx * 0.001,
+		lon=lon + idx * 0.001,
+		address=f"Số {idx} Phố Huế, {city}",
+		rating=rating,
+		reviews=reviews,
+		mentions=mentions,
+	)
+
+
+# ---------- AC2: normalize_name ----------
+
+def test_normalize_name_strips_diacritics_punctuation_and_collapses_spaces():
+	assert normalize_name("Phở Bát Đàn!") == "pho bat dan"
+	assert normalize_name("Đà Nẵng — Cầu Rồng (2026)") == "da nang cau rong 2026"
+	assert normalize_name("  Văn   Miếu - Quốc Tử Giám  ") == "van mieu quoc tu giam"
+	assert normalize_name("ĐỀN NGỌC SƠN") == "den ngoc son"
+	assert normalize_name("...") == ""
+
+
+# ---------- AC3: InMemoryPlacesStore ----------
+
+def test_in_memory_places_store_fresh_expired_upsert_and_mentions():
+	now = [datetime(2026, 5, 1, 12, 0, tzinfo=timezone.utc)]
+	store = InMemoryPlacesStore(clock=lambda: now[0])
+
+	p1 = _make_place(1, name="Chùa Trấn Quốc", rating=4.6)
+	store.upsert([p1])
+	store.add_mentions([p1.place_id], "google_maps")
+
+	# Upsert same place_id later updates fields and refreshes timestamp.
+	now[0] += timedelta(days=10)
+	p2 = _make_place(2, name="Hồ Hoàn Kiếm", rating=4.7)
+	store.upsert([p2])
+	now[0] += timedelta(days=1)
+	p1_updated = _make_place(1, name="Chùa Trấn Quốc", rating=4.8)
+	store.upsert([p1_updated])
+	store.add_mentions([p1.place_id], "web", source_url="https://example.com/hn")
+
+	fresh = store.fresh_places("Ha Noi", "sight", max_age_days=30)
+	assert [p.place_id for p in fresh] == [p1.place_id, p2.place_id]
+	assert fresh[0].rating == 4.8
+	assert fresh[0].mentions == 2
+	assert fresh[1].mentions == 0
+
+	# Advance time so p2 expires (>30 days old) while p1 is still fresh (30 days old).
+	now[0] += timedelta(days=30)
+	still_fresh = store.fresh_places("Hà Nội", "sight", max_age_days=30)
+	assert [p.place_id for p in still_fresh] == [p1.place_id]
+
+	# Advance 1 more day: p1 also expires.
+	now[0] += timedelta(days=1)
+	assert store.fresh_places("Hà Nội", "sight", max_age_days=30) == []
+
+
+# ---------- AC4: MapsSearchService ----------
+
+def test_maps_search_parses_local_results_and_skips_missing_coords(monkeypatch):
+	captured = {}
+
+	class FakeSearch:
+		def __init__(self, params):
+			captured["params"] = params
+
+		def get_dict(self):
+			return {
+				"local_results": [
+					{
+						"place_id": "ChIJ_valid_1",
+						"title": "Phở Gia Truyền Bát Đàn",
+						"gps_coordinates": {"latitude": 21.0332, "longitude": 105.8456},
+						"rating": 4.4,
+						"reviews": 5320,
+						"address": "49 Bát Đàn, Hoàn Kiếm, Hà Nội",
+						"price": "₫₫",
+						"operating_hours": {"monday": "06:00–10:00"},
+						"thumbnail": "https://img.example.com/pho.jpg",
+					},
+					{
+						"place_id": "ChIJ_no_coords",
+						"title": "Quán không có tọa độ",
+						"rating": 4.9,
+					},
+					{
+						"title": "Quán không có place_id",
+						"gps_coordinates": {"latitude": 21.0, "longitude": 105.8},
+					},
+				]
+			}
+
+	monkeypatch.setattr(maps_search_service, "GoogleSearch", FakeSearch)
+	service = MapsSearchService("fake-key")
+	places = service.search_places("quán ăn ngon nổi tiếng Hà Nội", "Hà Nội", "food")
+
+	assert captured["params"]["engine"] == "google_maps"
+	assert captured["params"]["type"] == "search"
+	assert captured["params"]["hl"] == "vi"
+	assert captured["params"]["gl"] == "vn"
+	assert len(places) == 1
+	assert places[0].place_id == "ChIJ_valid_1"
+	assert places[0].name == "Phở Gia Truyền Bát Đàn"
+	assert places[0].lat == 21.0332
+	assert places[0].lon == 105.8456
+	assert places[0].rating == 4.4
+	assert places[0].reviews == 5320
+	assert places[0].hours == {"monday": "06:00–10:00"}
+
+
+def test_maps_search_returns_empty_on_error(monkeypatch):
+	class FailingSearch:
+		def __init__(self, params):
+			pass
+
+		def get_dict(self):
+			raise RuntimeError("boom")
+
+	monkeypatch.setattr(maps_search_service, "GoogleSearch", FailingSearch)
+	assert MapsSearchService("fake-key").search_places("q", "Hà Nội", "sight") == []
+
+
+# ---------- AC5: collect_places node ----------
+
+def test_collect_places_uses_store_when_enough_fresh_and_calls_serpapi_only_when_short(monkeypatch):
+	store = InMemoryPlacesStore()
+	# Pre-populate 15 fresh sights (enough -> should NOT call SerpAPI for sight).
+	store.upsert([_make_place(i, category="sight", name=f"Thắng cảnh {i}") for i in range(15)])
+	# Pre-populate only 2 food places (< 15 -> should call SerpAPI for food & cafe).
+	store.upsert([_make_place(i, category="food", name=f"Quán cũ {i}") for i in range(2)])
+
+	calls: list[tuple[str, str, str]] = []
+
+	class FakeMapsSearch:
+		def __init__(self, api_key):
+			self.api_key = api_key
+
+		def search_places(self, query, city, category):
+			calls.append((query, city, category))
+			if category == "food":
+				return [_make_place(100, category="food", name="Bún chả Hương Liên")]
+			if category == "cafe":
+				return [_make_place(200, category="cafe", name="Cà phê Giảng")]
+			return []
+
+	monkeypatch.setattr(travel_graph, "MapsSearchService", FakeMapsSearch)
+	graph = object.__new__(TravelGraph)
+	graph.config = Settings(serpapi_api_key="serp-key")
+	graph.places_store = store
+
+	prefs = TravelPreferences(destination="Hà Nội", num_days=2, start_date=date(2026, 9, 1))
+	research = (
+		"Nên thử Bún chả Hương Liên tại https://food.example.com/ha-noi\n"
+		"Uống cà phê trứng ở Cà phê Giảng buổi sáng."
+	)
+	result = graph._collect_places({"preferences": prefs, "research_results": research})
+
+	assert [c[2] for c in calls] == ["food", "cafe"]
+	candidates = result["candidate_places"]
+	by_name = {p.name: p for p in candidates}
+	assert "Bún chả Hương Liên" in by_name
+	assert "Cà phê Giảng" in by_name
+	# 1 google_maps mention + 1 web mention
+	assert by_name["Bún chả Hương Liên"].mentions == 2
+	assert by_name["Cà phê Giảng"].mentions == 2
+
+	# Check stored web mention URLs and google_maps query source_url.
+	web_mentions = [m for m in store._mentions if m[1] == "web"]
+	url_by_pid = {pid: url for pid, _, url in web_mentions}
+	assert url_by_pid[by_name["Bún chả Hương Liên"].place_id] == "https://food.example.com/ha-noi"
+	assert url_by_pid[by_name["Cà phê Giảng"].place_id] == ""
+
+	gm_mentions = [m for m in store._mentions if m[1] == "google_maps"]
+	gm_url_by_pid = {pid: url for pid, _, url in gm_mentions}
+	assert gm_url_by_pid[by_name["Bún chả Hương Liên"].place_id] == "quán ăn ngon nổi tiếng Hà Nội"
+
+
+def test_collect_places_without_serpapi_key_returns_empty_and_planning_still_runs():
+	class FakePlanner:
+		def __init__(self):
+			self.prompts: list[str] = []
+
+		def run(self, prompt, stream=False):
+			self.prompts.append(prompt)
+			return RunOutput(
+				content="### Ngày 1: Hà Nội\n08:00 Tham quan Văn Miếu | Văn Miếu - Quốc Tử Giám",
+				status=RunStatus.completed,
+			)
+
+	graph = object.__new__(TravelGraph)
+	graph.config = Settings(serpapi_api_key="")
+	graph.places_store = InMemoryPlacesStore()
+	graph.planner = FakePlanner()
+
+	prefs = TravelPreferences(destination="Hà Nội", num_days=1, start_date=date(2026, 9, 1))
+	collected = graph._collect_places({"preferences": prefs, "research_results": "r"})
+	assert collected == {"candidate_places": []}
+
+	planned = graph._plan_itinerary(
+		{
+			"preferences": prefs,
+			"research_results": "r",
+			"candidate_places": collected["candidate_places"],
+		}
+	)
+	assert len(planned["itinerary"].days) == 1
+	assert "Danh sách địa điểm thực tế" not in graph.planner.prompts[0]
+
+
+def test_collect_places_handles_store_error_without_breaking_run():
+	class BrokenStore:
+		def fresh_places(self, city, category, max_age_days=30):
+			raise ConnectionError("supabase down")
+
+		def upsert(self, places):
+			raise ConnectionError("supabase down")
+
+		def add_mentions(self, place_ids, source, source_url=None):
+			raise ConnectionError("supabase down")
+
+	graph = object.__new__(TravelGraph)
+	graph.config = Settings(serpapi_api_key="serp-key")
+	graph.places_store = BrokenStore()
+	prefs = TravelPreferences(destination="Hà Nội", num_days=1, start_date=date(2026, 9, 1))
+
+	assert graph._collect_places({"preferences": prefs}) == {"candidate_places": []}
+
+
+# ---------- AC6: planner prompts with/without candidates ----------
+
+def test_planner_prompt_includes_candidates_only_when_present():
+	prefs = TravelPreferences(destination="Hà Nội", num_days=2, start_date=date(2026, 9, 1))
+	rules = schedule_rules(prefs)
+
+	without = build_planner_prompt("Hà Nội", 2, "r", rules, candidates=[])
+	assert without == PLANNER_REQUEST.format(
+		destination="Hà Nội", num_days=2, research_results="r", schedule_rules=rules
+	)
+	repair_without = build_repair_prompt("Hà Nội", 2, "2", "r", rules, candidates=[])
+	assert repair_without == PLANNER_REPAIR_REQUEST.format(
+		destination="Hà Nội", num_days=2, missing_days="2", research_results="r", schedule_rules=rules
+	)
+
+	# 30 sights should be capped at 25, sorted by mentions desc then rating desc.
+	candidates = [
+		_make_place(i, category="sight", name=f"Sight {i}", rating=4.0 + (i % 5) * 0.1, mentions=i)
+		for i in range(30)
+	]
+	candidates.append(
+		_make_place(99, category="food", name="Phở Bát Đàn", rating=4.6, reviews=2500, mentions=3)
+	)
+
+	with_cands = build_planner_prompt("Hà Nội", 2, "r", rules, candidates=candidates)
+	assert "- Phở Bát Đàn | food | ⭐4.6 (2500) | nhắc 3 lần" in with_cands
+	assert "- Sight 29 | sight |" in with_cands
+	assert "- Sight 4 | sight |" not in with_cands  # trimmed by 25-per-category cap
+	assert "tối đa 1 địa điểm ngoài danh sách" in with_cands
+
+	repair_with = build_repair_prompt("Hà Nội", 2, "2", "r", rules, candidates=candidates)
+	assert "- Phở Bát Đàn | food | ⭐4.6 (2500) | nhắc 3 lần" in repair_with
+
+
+# ---------- AC7: matching + optimize_routes skips geocoding matched places ----------
+
+def test_match_itinerary_places_exact_and_substring_and_ignores_short():
+	itinerary = parse_itinerary_text(
+		"""### Ngày 1: Hà Nội
+08:00 Tham quan | Văn Miếu - Quốc Tử Giám
+12:00 Ăn trưa | Bún chả Hương Liên
+15:00 Dạo chơi | Hồ
+"""
+	)
+	candidates = [
+		_make_place(
+			1,
+			name="Văn Miếu - Quốc Tử Giám",
+			lat=21.0276,
+			lon=105.8355,
+			rating=4.6,
+			reviews=15000,
+		),
+		_make_place(
+			2,
+			category="food",
+			name="Quán Bún Chả Hương Liên (Obama)",
+			lat=21.0181,
+			lon=105.8527,
+			rating=4.2,
+			reviews=8400,
+		),
+		_make_place(
+			3,
+			name="Hồ Hoàn Kiếm",
+			lat=21.0287,
+			lon=105.8524,
+			rating=4.7,
+			reviews=20000,
+		),
+	]
+
+	match_itinerary_places(itinerary, candidates)
+	acts = itinerary.days[0].activities
+
+	assert acts[0].place_id == "pid-sight-1"
+	assert (acts[0].lat, acts[0].lon) == (21.0276 + 0.001, 105.8355 + 0.001)
+	assert acts[0].rating == 4.6
+	assert acts[0].reviews == 15000
+
+	assert acts[1].place_id == "pid-food-2"
+	assert acts[1].rating == 4.2
+
+	# "Hồ" normalizes to "ho" (len 2 < 6) -> must NOT match "Hồ Hoàn Kiếm".
+	assert acts[2].place_id is None
+	assert acts[2].lat is None
+
+
+def test_optimize_routes_geocodes_only_activities_without_coords(monkeypatch):
+	geocoded: list[str] = []
+
+	class FakeRouting:
+		def __init__(self, api_key):
+			pass
+
+		def geocode(self, location, destination):
+			geocoded.append(location)
+			return (21.05, 105.85)
+
+		def matrix(self, coords, transport):
+			return ([[0, 600], [600, 0]], [[0, 3000], [3000, 0]])
+
+	monkeypatch.setattr(travel_graph, "RoutingService", FakeRouting)
+	graph = object.__new__(TravelGraph)
+	graph.config = Settings(ors_api_key="ors-key")
+
+	itinerary = Itinerary(
+		days=[
+			ItineraryDay(
+				day_number=1,
+				title="Hà Nội",
+				activities=[
+					ItineraryActivity(
+						1,
+						"Văn Miếu",
+						start_time=time(8, 0),
+						location="Văn Miếu",
+						lat=21.0276,
+						lon=105.8355,
+						place_id="pid-1",
+					),
+					ItineraryActivity(
+						1,
+						"Quán mới",
+						start_time=time(10, 0),
+						location="Quán mới",
+					),
+				],
+			)
+		]
+	)
+	prefs = TravelPreferences(destination="Hà Nội", num_days=1, start_date=date(2026, 9, 1))
+	result = graph._optimize_routes({"preferences": prefs, "itinerary": itinerary})
+
+	assert geocoded == ["Quán mới"]
+	assert len(result["itinerary"].days[0].legs) == 1
+
+
+# ---------- AC8: UI helpers ----------
+
+def test_ui_step_label_and_rating_format():
+	assert STEP_LABELS["collect_places"] == "📍 Đã lấy danh sách địa điểm từ Google Maps"
+	assert _format_rating(4.5, 1200) == "⭐ 4.5 (1.2k)"
+	assert _format_rating(4.8, 350) == "⭐ 4.8 (350)"
+	assert _format_rating(4.3, None) == "⭐ 4.3"
+	assert _format_rating(None, 500) == ""
+
+
+def test_graph_routes_all_branches_through_collect_places_before_plan():
+	graph = object.__new__(TravelGraph)
+	compiled = graph._build_graph()
+	edges = {(edge.source, edge.target) for edge in compiled.get_graph().edges}
+
+	assert ("search_flights", "collect_places") in edges
+	assert ("route_hotels", "collect_places") in edges
+	assert ("search_hotels", "collect_places") in edges
+	assert ("collect_places", "plan_itinerary") in edges
+	assert ("search_flights", "plan_itinerary") not in edges
+	assert ("route_hotels", "plan_itinerary") not in edges
+	assert ("search_hotels", "plan_itinerary") not in edges
+
+
+# ---------- Fix round 1: dedupe, upsert preservation, strict matching, mock transport ----------
+
+def test_in_memory_store_dedupes_mentions_and_preserves_category_and_non_null_fields():
+	store = InMemoryPlacesStore()
+	original = Place(
+		place_id="pid-keep",
+		name="Hồ Tây",
+		category="sight",
+		city="Hà Nội",
+		lat=21.05,
+		lon=105.82,
+		address="Tây Hồ, Hà Nội",
+		rating=4.7,
+		reviews=3000,
+		price="Miễn phí",
+	)
+	store.upsert([original])
+
+	# Re-upserting under another category with nulls must keep original category and fields.
+	incoming = Place(
+		place_id="pid-keep",
+		name="Hồ Tây",
+		category="cafe",
+		city="Hà Nội",
+		lat=21.05,
+		lon=105.82,
+		address="",
+		rating=None,
+		reviews=None,
+		price=None,
+	)
+	store.upsert([incoming])
+
+	# Duplicate mentions from the same (source, source_url) count once.
+	store.add_mentions(["pid-keep"], "google_maps", source_url="điểm tham quan nổi tiếng Hà Nội")
+	store.add_mentions(["pid-keep"], "google_maps", source_url="điểm tham quan nổi tiếng Hà Nội")
+	store.add_mentions(["pid-keep"], "web", source_url="https://example.com/1")
+	store.add_mentions(["pid-keep"], "web", source_url="https://example.com/1")
+	store.add_mentions(["pid-keep"], "web", source_url="https://example.com/2")
+
+	assert store.fresh_places("Hà Nội", "cafe") == []
+	sights = store.fresh_places("Hà Nội", "sight")
+	assert len(sights) == 1
+	assert sights[0].category == "sight"
+	assert sights[0].address == "Tây Hồ, Hà Nội"
+	assert sights[0].rating == 4.7
+	assert sights[0].reviews == 3000
+	assert sights[0].price == "Miễn phí"
+	assert sights[0].mentions == 3
+
+
+def test_match_place_whole_word_length_token_and_bare_city_guards():
+	candidates = [
+		_make_place(1, name="Bún chả Hà Nội", category="food", city="Hà Nội"),
+		_make_place(2, name="Văn Miếu - Quốc Tử Giám", category="sight", city="Hà Nội"),
+		_make_place(3, name="Chợ đêm Nha Trang", category="sight", city="Nha Trang"),
+		_make_place(4, name="Hoankiem Lake", category="sight", city="Hà Nội"),
+	]
+
+	assert match_place("Hà Nội", candidates, destination="Hà Nội") is None
+	assert match_place("Nha Trang", candidates, destination="Nha Trang") is None
+	assert match_place("Văn Miếu", candidates, destination="Hà Nội").place_id == "pid-sight-2"
+	# Whole-word check: partial token inside a word must not match.
+	assert match_place("Văn Miếuu", candidates, destination="Hà Nội") is None
+	# Single token even with >= 8 chars must not match via containment.
+	assert match_place("Hoankiem", candidates, destination="Hà Nội") is None
+
+
+def test_record_web_mentions_skips_short_or_single_token_names_and_uses_whole_word():
+	store = InMemoryPlacesStore()
+	candidates = [
+		_make_place(1, name="An", category="cafe"),
+		_make_place(2, name="Bar", category="cafe"),
+		_make_place(3, name="Phở A", category="food"),
+		_make_place(4, name="Starbucks", category="cafe"),
+		_make_place(5, name="Bún bò", category="food"),
+		_make_place(6, name="Cà phê Giảng", category="cafe"),
+	]
+	store.upsert(candidates)
+
+	graph = object.__new__(TravelGraph)
+	graph.places_store = store
+
+	research = (
+		"Ăn sáng ở gần An và Bar hoặc Phở A và Starbucks rất tiện.\n"
+		"Thử bún bòx ở khu phố cổ.\n"
+		"Ghé Cà phê Giảng tại https://cafe.example.com/giang"
+	)
+	graph._record_web_mentions(candidates, research)
+
+	mentioned_ids = {pid for pid, source, _ in store._mentions if source == "web"}
+	assert mentioned_ids == {"pid-cafe-6"}
+
+
+def test_collect_places_isolates_per_category_store_errors(monkeypatch):
+	good_sight = _make_place(1, category="sight", name="Hồ Hoàn Kiếm")
+	good_cafe = _make_place(2, category="cafe", name="Cà phê Giảng")
+
+	class PartiallyBrokenStore:
+		def fresh_places(self, city, category, max_age_days=30):
+			if category == "food":
+				raise ConnectionError("food query timeout")
+			if category == "sight":
+				return [good_sight] * 15
+			return [good_cafe] * 15
+
+		def upsert(self, places):
+			pass
+
+		def add_mentions(self, place_ids, source, source_url=None):
+			pass
+
+	class FakeMapsSearch:
+		def __init__(self, api_key):
+			pass
+
+		def search_places(self, query, city, category):
+			return [_make_place(300, category=category, name="Phở Thìn Lò Đúc")]
+
+	monkeypatch.setattr(travel_graph, "MapsSearchService", FakeMapsSearch)
+	graph = object.__new__(TravelGraph)
+	graph.config = Settings(serpapi_api_key="serp-key")
+	graph.places_store = PartiallyBrokenStore()
+	prefs = TravelPreferences(destination="Hà Nội", num_days=1, start_date=date(2026, 9, 1))
+
+	result = graph._collect_places({"preferences": prefs, "research_results": ""})
+	names = {place.name for place in result["candidate_places"]}
+	# The broken food category still gets SerpAPI results instead of being dropped.
+	assert names == {"Hồ Hoàn Kiếm", "Cà phê Giảng", "Phở Thìn Lò Đúc"}
+
+
+def test_collect_places_keeps_serpapi_results_when_saving_fails(monkeypatch):
+	class DownStore:
+		def fresh_places(self, city, category, max_age_days=30):
+			return []
+
+		def upsert(self, places):
+			raise ConnectionError("supabase down")
+
+		def add_mentions(self, place_ids, source, source_url=None):
+			raise ConnectionError("supabase down")
+
+	class FakeMapsSearch:
+		def __init__(self, api_key):
+			pass
+
+		def search_places(self, query, city, category):
+			return [_make_place({"sight": 1, "food": 2, "cafe": 3}[category], category=category, name=f"Địa điểm {category} số một")]
+
+	monkeypatch.setattr(travel_graph, "MapsSearchService", FakeMapsSearch)
+	graph = object.__new__(TravelGraph)
+	graph.config = Settings(serpapi_api_key="serp-key")
+	graph.places_store = DownStore()
+	prefs = TravelPreferences(destination="Hà Nội", num_days=1, start_date=date(2026, 9, 1))
+
+	result = graph._collect_places({"preferences": prefs, "research_results": ""})
+	assert len(result["candidate_places"]) == 3
+
+
+def test_supabase_places_store_request_shape_with_mock_transport():
+	seen: list[httpx.Request] = []
+
+	def handler(request: httpx.Request) -> httpx.Response:
+		seen.append(request)
+		path = request.url.path
+		if path == "/rest/v1/rpc/upsert_places":
+			return httpx.Response(204)
+		if path == "/rest/v1/place_mentions":
+			return httpx.Response(201)
+		if path == "/rest/v1/places":
+			return httpx.Response(
+				200,
+				json=[
+					{
+						"place_id": "pid-1",
+						"name": "Chùa Trấn Quốc",
+						"category": "sight",
+						"lat": 21.0479,
+						"lon": 105.8369,
+						"address": "Thanh Niên, Hà Nội",
+						"rating": 4.6,
+						"reviews": 9800,
+						"price": None,
+						"hours": None,
+						"thumbnail": None,
+						"refreshed_at": "2026-05-01T00:00:00+00:00",
+					}
+				],
+			)
+		if path == "/rest/v1/rpc/place_mention_counts":
+			return httpx.Response(200, json=[{"place_id": "pid-1", "mentions": 4}])
+		return httpx.Response(404)
+
+	store = SupabasePlacesStore(
+		"https://demo.supabase.co",
+		"header.payload.sig",
+		transport=httpx.MockTransport(handler),
+	)
+
+	place = _make_place(1, name="Chùa Trấn Quốc")
+	place.place_id = "pid-1"
+	store.upsert([place])
+	store.add_mentions(["pid-1", "pid-1"], "web", source_url=None)
+	places = store.fresh_places("Hà Nội", "sight", max_age_days=30)
+
+	assert len(seen) == 4
+	# 1. upsert via RPC
+	upsert_req = seen[0]
+	assert upsert_req.method == "POST"
+	assert upsert_req.url.path == "/rest/v1/rpc/upsert_places"
+	assert upsert_req.headers["apikey"] == "header.payload.sig"
+	assert upsert_req.headers["authorization"] == "Bearer header.payload.sig"
+	upsert_body = json.loads(upsert_req.content)
+	assert len(upsert_body["p_rows"]) == 1
+	assert upsert_body["p_rows"][0]["place_id"] == "pid-1"
+
+	# 2. add_mentions with ignore-duplicates & on_conflict
+	mention_req = seen[1]
+	assert mention_req.method == "POST"
+	assert mention_req.url.path == "/rest/v1/place_mentions"
+	assert mention_req.url.params["on_conflict"] == "place_id,source,source_url"
+	assert mention_req.headers["prefer"] == "resolution=ignore-duplicates"
+	assert json.loads(mention_req.content) == [
+		{"place_id": "pid-1", "source": "web", "source_url": ""}
+	]
+
+	# 3. fresh_places GET with gte cutoff
+	fresh_req = seen[2]
+	assert fresh_req.method == "GET"
+	assert fresh_req.url.path == "/rest/v1/places"
+	assert fresh_req.url.params["city_norm"] == "eq.ha noi"
+	assert fresh_req.url.params["category"] == "eq.sight"
+	assert fresh_req.url.params["refreshed_at"].startswith("gte.")
+
+	# 4. place_mention_counts RPC
+	rpc_req = seen[3]
+	assert rpc_req.method == "POST"
+	assert rpc_req.url.path == "/rest/v1/rpc/place_mention_counts"
+	assert json.loads(rpc_req.content) == {"p_ids": ["pid-1"]}
+	assert len(places) == 1
+	assert places[0].mentions == 4
+
+
+
+
+# ---------- Off-list planned places are looked up on Google Maps ----------
+
+
+def test_search_places_reads_single_place_results(monkeypatch):
+	class FakeSearch:
+		def __init__(self, params):
+			pass
+
+		def get_dict(self):
+			return {
+				"place_results": {
+					"place_id": "pho-au-trieu",
+					"title": "Phở Ấu Triệu",
+					"gps_coordinates": {"latitude": 21.0287, "longitude": 105.8497},
+					"rating": 4.4,
+					"reviews": 900,
+				}
+			}
+
+	monkeypatch.setattr(maps_search_service, "GoogleSearch", FakeSearch)
+	places = MapsSearchService("k").search_places("Phở Ấu Triệu, Hà Nội", "Hà Nội", "food")
+	assert [p.place_id for p in places] == ["pho-au-trieu"]
+
+
+def test_lookup_place_rejects_results_far_from_city(monkeypatch):
+	far = _make_place(1, name="Chùa Trấn Quốc", lat=9.60, lon=105.97)  # Sóc Trăng
+	near = _make_place(2, name="Chùa Trấn Quốc", lat=21.048, lon=105.837)
+	results = [far, near]
+	monkeypatch.setattr(MapsSearchService, "search_places", lambda self, q, c, cat: results)
+	service = MapsSearchService("k")
+	assert service.lookup_place("Chùa Trấn Quốc", "Hà Nội", "sight", near=(21.03, 105.85)).place_id == near.place_id
+	results.pop()
+	assert service.lookup_place("Chùa Trấn Quốc", "Hà Nội", "sight", near=(21.03, 105.85)) is None
+
+
+def test_resolve_unmatched_places_fills_coords_and_grows_catalog(monkeypatch):
+	looked_up: list[tuple[str, str]] = []
+
+	def fake_lookup(self, name, city, category, near=None, max_km=40.0):
+		looked_up.append((name, category))
+		if name == "Không tồn tại":
+			return None
+		return _make_place(len(looked_up) + 50, name=name, category=category, lat=21.03, lon=105.85)
+
+	monkeypatch.setattr(MapsSearchService, "lookup_place", fake_lookup)
+	matched = ItineraryActivity(day_number=1, title="Văn Miếu", location="Văn Miếu", lat=21.02, lon=105.83)
+	pho = ItineraryActivity(day_number=1, title="Ăn sáng phở", location="Phở Ấu Triệu", is_meal=True)
+	cafe = ItineraryActivity(day_number=1, title="Cà phê trứng", location="Giảng Cà Phê")
+	missing = ItineraryActivity(day_number=1, title="Đi dạo", location="Không tồn tại")
+	city_only = ItineraryActivity(day_number=1, title="Dạo phố", location="Hà Nội")
+	itinerary = Itinerary(days=[ItineraryDay(day_number=1, activities=[matched, pho, cafe, missing, city_only])])
+
+	store = InMemoryPlacesStore()
+	graph = object.__new__(TravelGraph)
+	graph.config = Settings(serpapi_api_key="serp-key")
+	graph.places_store = store
+	graph._resolve_unmatched_places(itinerary, "Hà Nội", [_make_place(1)])
+
+	assert sorted(looked_up) == sorted([("Phở Ấu Triệu", "food"), ("Giảng Cà Phê", "cafe"), ("Không tồn tại", "sight")])
+	assert pho.lat is not None and pho.place_id is not None and pho.rating == 4.5
+	assert cafe.lat is not None
+	assert missing.lat is None and city_only.lat is None
+	assert matched.lat == 21.02  # already matched activities are left alone
+	assert {p.name for p in store.fresh_places("Hà Nội", "food")} == {"Phở Ấu Triệu"}
+
+
+def test_resolve_unmatched_places_skips_without_serpapi_key(monkeypatch):
+	monkeypatch.setattr(MapsSearchService, "lookup_place", lambda *a, **k: (_ for _ in ()).throw(AssertionError("no call")))
+	activity = ItineraryActivity(day_number=1, title="Phở", location="Phở Ấu Triệu", is_meal=True)
+	graph = object.__new__(TravelGraph)
+	graph.config = Settings(serpapi_api_key="")
+	graph.places_store = InMemoryPlacesStore()
+	graph._resolve_unmatched_places(Itinerary(days=[ItineraryDay(day_number=1, activities=[activity])]), "Hà Nội", [])
+	assert activity.lat is None

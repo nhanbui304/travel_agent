@@ -7,6 +7,11 @@ from travel_agent.config.settings import Settings
 from travel_agent.models.itinerary import Itinerary
 from travel_agent.services.calendar_service import generate_ics_content
 from travel_agent.services.maps_links import day_directions_urls, place_url
+from travel_agent.services.places_store import (
+	InMemoryPlacesStore,
+	PlacesStore,
+	SupabasePlacesStore,
+)
 from travel_agent.services.quota_service import (
 	ConsumeResult,
 	InMemoryQuotaStore,
@@ -23,6 +28,7 @@ STEP_LABELS = {
 	"fetch_sources": "📰 Đã đọc thêm các nguồn du lịch",
 	"search_flights": "🛫 Đã tìm chuyến bay",
 	"search_hotels": "🏨 Đã tìm khách sạn",
+	"collect_places": "📍 Đã lấy danh sách địa điểm từ Google Maps",
 	"plan_itinerary": "🗓️ Đã lên lịch trình",
 	"optimize_routes": "🧭 Đã tính lộ trình di chuyển",
 }
@@ -37,6 +43,7 @@ CSS = """
 .activity .time {font-variant-numeric: tabular-nums; font-weight: 600; min-width: 3.2rem; color: #0f766e;}
 .activity a {color: inherit; text-decoration: none;}
 .activity a:hover {text-decoration: underline; color: #0f766e;}
+.activity .rating {color: #6b7280; font-size: .85rem; white-space: nowrap;}
 .leg {padding: .15rem 0 .25rem 4.1rem; font-size: .82rem; color: #6b7280;}
 .quota {display: inline-block; padding: .2rem .6rem; border-radius: 999px; background: rgba(15,118,110,.12); color: #0f766e; font-weight: 600; font-size: .85rem;}
 </style>
@@ -77,6 +84,16 @@ def _quota_service() -> QuotaService:
 def _build_quota_service(url: str, key: str, weekly: int, daily: int) -> QuotaService:
 	store = SupabaseQuotaStore(url, key) if url and key else InMemoryQuotaStore()
 	return QuotaService(store, weekly, daily)
+
+
+def _places_store() -> PlacesStore:
+	cfg = _cfg()
+	return _build_places_store(cfg.supabase_url, cfg.supabase_key)
+
+
+@st.cache_resource
+def _build_places_store(url: str, key: str) -> PlacesStore:
+	return SupabasePlacesStore(url, key) if url and key else InMemoryPlacesStore()
 
 
 def _render_sidebar() -> tuple[Settings | None, str | None, bool]:
@@ -140,7 +157,7 @@ def _render_sidebar() -> tuple[Settings | None, str | None, bool]:
 			replace(
 				cfg,
 				tavily_api_key=cfg.trial_tavily_api_key,
-				serpapi_api_key=cfg.trial_serpapi_api_key,
+				serpapi_api_key=cfg.trial_serpapi_api_key or cfg.serpapi_api_key,
 				llm_api_key=cfg.trial_llm_api_key,
 				llm_model=cfg.trial_llm_model,
 				llm_base_url=cfg.trial_llm_base_url,
@@ -153,7 +170,7 @@ def _render_sidebar() -> tuple[Settings | None, str | None, bool]:
 			replace(
 				cfg,
 				tavily_api_key=cfg.trial_tavily_api_key,
-				serpapi_api_key=cfg.trial_serpapi_api_key,
+				serpapi_api_key=cfg.trial_serpapi_api_key or cfg.serpapi_api_key,
 				llm_api_key=cfg.trial_llm_api_key,
 				llm_model=cfg.trial_llm_model,
 				llm_base_url=cfg.trial_llm_base_url,
@@ -206,7 +223,7 @@ def _run(
 	st.session_state.generation_error = None
 	with st.status(f"Đang lập kế hoạch cho {request.destination}...", expanded=True) as status:
 		try:
-			itinerary = TravelWorkflow(run_settings).generate(
+			itinerary = TravelWorkflow(run_settings, places_store=_places_store()).generate(
 				request.destination,
 				request.num_days,
 				request.start_date,
@@ -274,10 +291,16 @@ def _render_itinerary(itinerary: Itinerary, request: TripRequest) -> None:
 			for idx, activity in enumerate(day.activities):
 				time_label = activity.start_time.strftime("%H:%M") if activity.start_time else "—"
 				url = place_url(activity.location or activity.title, request.destination)
+				rating_badge = _format_rating(activity.rating, activity.reviews)
+				rating_html = (
+					f"<span class='rating'>{_escape(rating_badge)}</span>"
+					if rating_badge
+					else ""
+				)
 				rows.append(
 					f"<div class='activity'><span class='time'>{time_label}</span>"
 					f"<a href='{_escape(url)}' target='_blank' rel='noopener noreferrer'>"
-					f"{_escape(activity.title)}</a></div>"
+					f"{_escape(activity.title)}</a>{rating_html}</div>"
 				)
 				if idx < len(day.legs) and day.legs[idx] is not None:
 					leg = day.legs[idx]
@@ -354,6 +377,18 @@ def _render_google_calendar_button(itinerary: Itinerary, request: TripRequest) -
 			st.link_button("Mở Google Calendar", calendar_url)
 		except Exception as error:
 			st.error(f"Không thể tạo Google Calendar: {error}")
+
+
+def _format_rating(rating: float | None, reviews: int | None) -> str:
+	if rating is None:
+		return ""
+	if reviews is None:
+		return f"⭐ {rating:.1f}"
+	if reviews >= 1000:
+		reviews_label = f"{reviews / 1000:.1f}".rstrip("0").rstrip(".") + "k"
+	else:
+		reviews_label = str(reviews)
+	return f"⭐ {rating:.1f} ({reviews_label})"
 
 
 def _escape(text: str) -> str:

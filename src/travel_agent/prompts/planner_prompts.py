@@ -1,4 +1,8 @@
+from travel_agent.models.place import Place
 from travel_agent.models.travel_preferences import PACE_STOPS, TravelPreferences
+
+CANDIDATE_CATEGORIES = ("sight", "food", "cafe")
+MAX_CANDIDATES_PER_CATEGORY = 25
 
 PACE_LABELS = {
 	"relaxed": "đi chill, thong thả, nghỉ ngơi nhiều",
@@ -82,3 +86,87 @@ Bắt buộc:
 Lịch trình cần biên tập:
 {itinerary}
 """.strip()
+
+
+def format_candidate_places(
+	candidates: list[Place],
+	limit_per_category: int = MAX_CANDIDATES_PER_CATEGORY,
+) -> str:
+	"""Format catalog places as a compact list + selection instructions for the planner."""
+	if not candidates:
+		return ""
+
+	lines: list[str] = []
+	seen_categories: list[str] = list(CANDIDATE_CATEGORIES)
+	for place in candidates:
+		if place.category not in seen_categories:
+			seen_categories.append(place.category)
+
+	for category in seen_categories:
+		cat_places = [place for place in candidates if place.category == category]
+		if not cat_places:
+			continue
+		cat_places.sort(
+			key=lambda place: (
+				-place.mentions,
+				-(place.rating if place.rating is not None else -1.0),
+				-(place.reviews or 0),
+			)
+		)
+		for place in cat_places[:limit_per_category]:
+			rating_str = f"{place.rating:.1f}" if place.rating is not None else "—"
+			reviews_str = str(place.reviews) if place.reviews is not None else "0"
+			lines.append(
+				f"- {place.name} | {place.category} | ⭐{rating_str} ({reviews_str}) | "
+				f"nhắc {place.mentions} lần"
+			)
+
+	if not lines:
+		return ""
+
+	places_block = "\n".join(lines)
+	return (
+		"Danh sách địa điểm thực tế từ Google Maps:\n"
+		f"{places_block}\n\n"
+		"Quy tắc chọn địa điểm:\n"
+		'- Chọn địa điểm từ danh sách trên và viết CHÍNH XÁC tên địa điểm như trong danh sách '
+		'ở phần sau dấu " | ".\n'
+		"- Ưu tiên địa điểm có đánh giá (⭐) cao và được nhắc nhiều lần.\n"
+		"- Mỗi ngày chỉ được thêm tối đa 1 địa điểm ngoài danh sách này."
+	)
+
+
+def build_planner_prompt(
+	destination: str,
+	num_days: int,
+	research_results: str,
+	schedule_rules_text: str,
+	candidates: list[Place] | None = None,
+) -> str:
+	prompt = PLANNER_REQUEST.format(
+		destination=destination,
+		num_days=num_days,
+		research_results=research_results,
+		schedule_rules=schedule_rules_text,
+	)
+	candidate_block = format_candidate_places(candidates or [])
+	return f"{prompt}\n\n{candidate_block}" if candidate_block else prompt
+
+
+def build_repair_prompt(
+	destination: str,
+	num_days: int,
+	missing_days: str,
+	research_results: str,
+	schedule_rules_text: str,
+	candidates: list[Place] | None = None,
+) -> str:
+	prompt = PLANNER_REPAIR_REQUEST.format(
+		destination=destination,
+		num_days=num_days,
+		missing_days=missing_days,
+		research_results=research_results,
+		schedule_rules=schedule_rules_text,
+	)
+	candidate_block = format_candidate_places(candidates or [])
+	return f"{prompt}\n\n{candidate_block}" if candidate_block else prompt

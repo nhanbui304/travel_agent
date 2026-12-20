@@ -1,0 +1,239 @@
+"""Places catalog store: keeps Google Maps places fresh and tracks cross-source mentions."""
+
+from collections import Counter
+from dataclasses import dataclass, replace
+from datetime import datetime, timedelta, timezone
+import threading
+from typing import Callable, Protocol
+
+from travel_agent.models.place import Place, normalize_name
+
+
+class PlacesStore(Protocol):
+	def fresh_places(
+		self, city: str, category: str, max_age_days: int = 30
+	) -> list[Place]: ...
+
+	def upsert(self, places: list[Place]) -> None: ...
+
+	def add_mentions(
+		self, place_ids: list[str], source: str, source_url: str | None = None
+	) -> None: ...
+
+
+@dataclass
+class _StoredPlace:
+	place: Place
+	city_norm: str
+	refreshed_at: datetime
+
+
+class InMemoryPlacesStore:
+	"""Process-local places store for tests and local development."""
+
+	def __init__(self, clock: Callable[[], datetime] | None = None) -> None:
+		self._clock = clock or (lambda: datetime.now(timezone.utc))
+		self._places: dict[str, _StoredPlace] = {}
+		self._mentions: set[tuple[str, str, str]] = set()
+		self._lock = threading.Lock()
+
+	def fresh_places(
+		self, city: str, category: str, max_age_days: int = 30
+	) -> list[Place]:
+		city_norm = normalize_name(city)
+		cutoff = self._clock() - timedelta(days=max_age_days)
+		with self._lock:
+			matching = [
+				entry
+				for entry in self._places.values()
+				if entry.city_norm == city_norm
+				and entry.place.category == category
+				and entry.refreshed_at >= cutoff
+			]
+			matching.sort(key=lambda entry: entry.refreshed_at, reverse=True)
+			counts = Counter(pid for pid, _, _ in self._mentions)
+			return [
+				replace(entry.place, mentions=counts.get(entry.place.place_id, 0))
+				for entry in matching
+			]
+
+	def upsert(self, places: list[Place]) -> None:
+		if not places:
+			return
+		now = self._clock()
+		with self._lock:
+			for place in places:
+				existing = self._places.get(place.place_id)
+				if existing is not None:
+					old = existing.place
+					merged = Place(
+						place_id=place.place_id,
+						name=place.name or old.name,
+						category=old.category,
+						city=place.city or old.city,
+						lat=place.lat if place.lat is not None else old.lat,
+						lon=place.lon if place.lon is not None else old.lon,
+						address=place.address or old.address,
+						rating=place.rating if place.rating is not None else old.rating,
+						reviews=place.reviews if place.reviews is not None else old.reviews,
+						price=place.price if place.price is not None else old.price,
+						hours=place.hours if place.hours is not None else old.hours,
+						thumbnail=(
+							place.thumbnail if place.thumbnail is not None else old.thumbnail
+						),
+					)
+					self._places[place.place_id] = _StoredPlace(
+						place=merged,
+						city_norm=normalize_name(merged.city),
+						refreshed_at=now,
+					)
+				else:
+					self._places[place.place_id] = _StoredPlace(
+						place=replace(place),
+						city_norm=normalize_name(place.city),
+						refreshed_at=now,
+					)
+
+	def add_mentions(
+		self, place_ids: list[str], source: str, source_url: str | None = None
+	) -> None:
+		if not place_ids:
+			return
+		url = source_url or ""
+		with self._lock:
+			for place_id in place_ids:
+				self._mentions.add((place_id, source, url))
+
+
+class SupabasePlacesStore:
+	"""PostgREST-backed places catalog using docs/supabase_places.sql."""
+
+	def __init__(
+		self,
+		url: str,
+		key: str,
+		timeout: float = 10.0,
+		transport=None,
+	) -> None:
+		import httpx
+
+		headers = {"apikey": key, "Content-Type": "application/json"}
+		# Legacy JWT keys also need a Bearer header; new sb_secret_ keys use apikey only.
+		if key.count(".") == 2:
+			headers["Authorization"] = f"Bearer {key}"
+		client_kwargs = {
+			"base_url": url.rstrip("/") + "/rest/v1",
+			"headers": headers,
+			"timeout": timeout,
+		}
+		if transport is not None:
+			client_kwargs["transport"] = transport
+		self._client = httpx.Client(**client_kwargs)
+
+	def fresh_places(
+		self, city: str, category: str, max_age_days: int = 30
+	) -> list[Place]:
+		city_norm = normalize_name(city)
+		cutoff = (datetime.now(timezone.utc) - timedelta(days=max_age_days)).isoformat()
+		response = self._client.get(
+			"/places",
+			params={
+				"select": "place_id,name,category,lat,lon,address,rating,reviews,price,hours,thumbnail,refreshed_at",
+				"city_norm": f"eq.{city_norm}",
+				"category": f"eq.{category}",
+				"refreshed_at": f"gte.{cutoff}",
+				"order": "refreshed_at.desc",
+			},
+		)
+		response.raise_for_status()
+		rows = response.json()
+		if not rows:
+			return []
+
+		place_ids = [row["place_id"] for row in rows if row.get("place_id")]
+		counts = self._mention_counts(place_ids)
+		places: list[Place] = []
+		for row in rows:
+			lat = row.get("lat")
+			lon = row.get("lon")
+			if lat is None or lon is None:
+				continue
+			places.append(
+				Place(
+					place_id=row["place_id"],
+					name=row["name"],
+					category=row["category"],
+					city=city,
+					lat=float(lat),
+					lon=float(lon),
+					address=row.get("address") or "",
+					rating=float(row["rating"]) if row.get("rating") is not None else None,
+					reviews=int(row["reviews"]) if row.get("reviews") is not None else None,
+					price=row.get("price"),
+					hours=row.get("hours"),
+					thumbnail=row.get("thumbnail"),
+					mentions=counts.get(row["place_id"], 0),
+				)
+			)
+		return places
+
+	def _mention_counts(self, place_ids: list[str]) -> dict[str, int]:
+		if not place_ids:
+			return {}
+		response = self._client.post(
+			"/rpc/place_mention_counts",
+			json={"p_ids": place_ids},
+		)
+		response.raise_for_status()
+		return {
+			row["place_id"]: int(row["mentions"])
+			for row in response.json()
+			if row.get("place_id") is not None
+		}
+
+	def upsert(self, places: list[Place]) -> None:
+		if not places:
+			return
+		now_iso = datetime.now(timezone.utc).isoformat()
+		# Deduplicate by place_id so ON CONFLICT DO UPDATE does not see duplicate keys in one batch.
+		deduped = {place.place_id: place for place in places}
+		rows = [
+			{
+				"place_id": place.place_id,
+				"name": place.name,
+				"name_norm": normalize_name(place.name),
+				"city_norm": normalize_name(place.city),
+				"category": place.category,
+				"lat": place.lat,
+				"lon": place.lon,
+				"address": place.address,
+				"rating": place.rating,
+				"reviews": place.reviews,
+				"price": place.price,
+				"hours": place.hours,
+				"thumbnail": place.thumbnail,
+				"refreshed_at": now_iso,
+			}
+			for place in deduped.values()
+		]
+		response = self._client.post("/rpc/upsert_places", json={"p_rows": rows})
+		response.raise_for_status()
+
+	def add_mentions(
+		self, place_ids: list[str], source: str, source_url: str | None = None
+	) -> None:
+		if not place_ids:
+			return
+		url = source_url or ""
+		unique_ids = list(dict.fromkeys(place_ids))
+		rows = [
+			{"place_id": place_id, "source": source, "source_url": url}
+			for place_id in unique_ids
+		]
+		response = self._client.post(
+			"/place_mentions",
+			params={"on_conflict": "place_id,source,source_url"},
+			json=rows,
+			headers={"Prefer": "resolution=ignore-duplicates"},
+		)
+		response.raise_for_status()

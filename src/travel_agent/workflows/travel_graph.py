@@ -1,6 +1,9 @@
+from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 from datetime import date
 import logging
+import re
 from typing import Literal
 
 from agno.run.agent import RunOutput
@@ -11,24 +14,46 @@ from travel_agent.agents.planner import create_planner
 from travel_agent.agents.researcher import create_researcher
 from travel_agent.config.settings import Settings, settings
 from travel_agent.models.itinerary import Itinerary
+from travel_agent.models.place import Place, normalize_name
 from travel_agent.models.workflow_state import TravelWorkflowState
 from travel_agent.prompts.planner_prompts import (
 	PLANNER_CLEANUP_REQUEST,
-	PLANNER_REPAIR_REQUEST,
-	PLANNER_REQUEST,
+	build_planner_prompt,
+	build_repair_prompt,
 	schedule_rules,
 )
 from travel_agent.prompts.researcher_prompts import RESEARCH_REQUEST
 from travel_agent.services.itinerary_service import (
+	match_itinerary_places,
 	needs_itinerary_cleanup,
 	parse_itinerary_text,
 )
+from travel_agent.services.maps_search_service import MapsSearchService
+from travel_agent.services.places_store import InMemoryPlacesStore, PlacesStore
 from travel_agent.services.route_optimizer import compute_legs, suggest_order
 from travel_agent.services.routing_service import RoutingService
 from travel_agent.services.travel_search_service import TravelSearchService
 from travel_agent.services.web_content_service import fetch_source_pages
 
 logger = logging.getLogger(__name__)
+
+_CAFE_WORDS = ("ca phe", "cafe", "coffee", "tra sua", "tea")
+
+
+def _guess_category(activity) -> str:
+	if activity.is_meal:
+		return "food"
+	text = normalize_name(f"{activity.location} {activity.title}")
+	return "cafe" if any(word in text for word in _CAFE_WORDS) else "sight"
+
+
+_CATEGORY_QUERIES: tuple[tuple[str, str], ...] = (
+	("sight", "điểm tham quan nổi tiếng {city}"),
+	("food", "quán ăn ngon nổi tiếng {city}"),
+	("cafe", "quán cà phê đẹp {city}"),
+)
+_MIN_FRESH_PLACES = 15
+_URL_PATTERN = re.compile(r"https?://[^\s)\]>\"']+")
 
 
 def _planner_context(state: TravelWorkflowState) -> str:
@@ -57,8 +82,11 @@ def _ensure_ok(result: RunOutput, step: str) -> RunOutput:
 
 
 class TravelGraph:
-	def __init__(self, config: Settings = settings):
+	def __init__(self, config: Settings = settings, places_store: PlacesStore | None = None):
 		self.config = config
+		self.places_store: PlacesStore = (
+			places_store if places_store is not None else InMemoryPlacesStore()
+		)
 		self.researcher = create_researcher(config)
 		self.planner = create_planner(config)
 		self.graph = self._build_graph()
@@ -83,6 +111,7 @@ class TravelGraph:
 		builder.add_node("search_flights", self._search_flights)
 		builder.add_node("route_hotels", lambda _: {})
 		builder.add_node("search_hotels", self._search_hotels)
+		builder.add_node("collect_places", self._collect_places)
 		builder.add_node("plan_itinerary", self._plan_itinerary)
 		builder.add_node("optimize_routes", self._optimize_routes)
 		builder.add_edge(START, "research")
@@ -95,18 +124,15 @@ class TravelGraph:
 		builder.add_conditional_edges(
 			"search_flights",
 			self._route_hotels,
-			{"search_hotels": "search_hotels", "plan_itinerary": "plan_itinerary"},
+			{"search_hotels": "search_hotels", "collect_places": "collect_places"},
 		)
 		builder.add_conditional_edges(
 			"route_hotels",
 			self._route_hotels,
-			{"search_hotels": "search_hotels", "plan_itinerary": "plan_itinerary"},
+			{"search_hotels": "search_hotels", "collect_places": "collect_places"},
 		)
-		builder.add_conditional_edges(
-			"search_hotels",
-			lambda _: "plan_itinerary",
-			{"plan_itinerary": "plan_itinerary"},
-		)
+		builder.add_edge("search_hotels", "collect_places")
+		builder.add_edge("collect_places", "plan_itinerary")
 		builder.add_edge("plan_itinerary", "optimize_routes")
 		builder.add_edge("optimize_routes", END)
 		return builder.compile()
@@ -152,15 +178,159 @@ class TravelGraph:
 		)
 		return {"hotel_results": [asdict(hotel) for hotel in hotels]}
 
+	@staticmethod
+	def _safe_store_call(category: str, step: str, call):
+		try:
+			return call()
+		except Exception as exc:
+			logger.warning("collect_places %s %s failed: %s", step, category, type(exc).__name__)
+			return None
+
+	def _save_fetched(self, fetched, query: str, city: str, category: str):
+		self.places_store.upsert(fetched)
+		self.places_store.add_mentions(
+			[place.place_id for place in fetched], "google_maps", source_url=query
+		)
+		return self.places_store.fresh_places(city, category)
+
+	def _collect_places(self, state: TravelWorkflowState) -> dict:
+		if not self.config.serpapi_api_key:
+			return {"candidate_places": []}
+
+		city = state["preferences"].destination
+		maps_service = MapsSearchService(self.config.serpapi_api_key)
+		candidates_by_id: dict[str, Place] = {}
+
+		for category, query_template in _CATEGORY_QUERIES:
+			# The catalog is a cache: if Supabase fails, still use what SerpAPI returned.
+			fresh = self._safe_store_call(category, "fresh", lambda: self.places_store.fresh_places(city, category)) or []
+			if len(fresh) >= _MIN_FRESH_PLACES:
+				category_places = fresh
+			else:
+				query = query_template.format(city=city)
+				try:
+					fetched = maps_service.search_places(query, city, category)
+				except Exception as exc:
+					logger.warning("collect_places search %s failed: %s", category, type(exc).__name__)
+					fetched = []
+				category_places = fetched or fresh
+				if fetched:
+					stored = self._safe_store_call(category, "save", lambda: self._save_fetched(fetched, query, city, category))
+					if stored:
+						category_places = stored
+
+			for place in category_places:
+				candidates_by_id.setdefault(place.place_id, place)
+
+		candidates = list(candidates_by_id.values())
+		try:
+			self._record_web_mentions(candidates, str(state.get("research_results") or ""))
+		except Exception as exc:
+			logger.warning("collect_places web mentions failed: %s", type(exc).__name__)
+		return {"candidate_places": candidates}
+
+	def _record_web_mentions(self, candidates: list[Place], research_text: str) -> None:
+		if not candidates or not research_text:
+			return
+		normalized_lines = [
+			(f" {normalize_name(line)} ", _first_url(line))
+			for line in research_text.splitlines()
+			if line.strip()
+		]
+		if not normalized_lines:
+			return
+
+		mentions_by_url: dict[str | None, list[str]] = defaultdict(list)
+		matched_places: list[Place] = []
+		for place in candidates:
+			name_norm = normalize_name(place.name)
+			if len(name_norm) < 6 or len(name_norm.split()) < 2:
+				continue
+			padded_name = f" {name_norm} "
+			for padded_line, line_url in normalized_lines:
+				if padded_name in padded_line:
+					mentions_by_url[line_url].append(place.place_id)
+					matched_places.append(place)
+					break
+
+		if not matched_places:
+			return
+
+		for source_url, place_ids in mentions_by_url.items():
+			try:
+				self.places_store.add_mentions(place_ids, "web", source_url=source_url)
+			except Exception as exc:
+				logger.warning("collect_places web mention write failed: %s", type(exc).__name__)
+				return
+
+		for place in matched_places:
+			place.mentions += 1
+
+	def _resolve_unmatched_places(self, itinerary: Itinerary, city: str, candidates: list[Place]) -> None:
+		"""Look up places the planner picked outside the candidate list on Google Maps.
+
+		ORS/OSM geocoding often lands famous local eateries in the wrong district, so a
+		direct Google Maps lookup is preferred; found places also grow the catalog.
+		"""
+		if not self.config.serpapi_api_key:
+			return
+		pending = [
+			activity
+			for day in itinerary.days
+			for activity in day.activities
+			if activity.lat is None and activity.location
+			and normalize_name(activity.location) != normalize_name(city)
+		]
+		if not pending:
+			return
+		near = None
+		if candidates:
+			lats = sorted(place.lat for place in candidates)
+			lons = sorted(place.lon for place in candidates)
+			near = (lats[len(lats) // 2], lons[len(lons) // 2])
+		maps_service = MapsSearchService(self.config.serpapi_api_key)
+		by_location = {activity.location: _guess_category(activity) for activity in pending}
+
+		def lookup(item):
+			location, category = item
+			try:
+				return location, maps_service.lookup_place(location, city, category, near=near)
+			except Exception as exc:
+				logger.warning("lookup_place failed: %s", type(exc).__name__)
+				return location, None
+
+		with ThreadPoolExecutor(max_workers=5) as pool:
+			found = {loc: place for loc, place in pool.map(lookup, by_location.items()) if place}
+		for activity in pending:
+			place = found.get(activity.location)
+			if place is None:
+				continue
+			activity.lat, activity.lon = place.lat, place.lon
+			activity.place_id = place.place_id
+			activity.rating = place.rating
+			activity.reviews = place.reviews
+		if found:
+			places = list(found.values())
+			self._safe_store_call("planned", "save", lambda: self.places_store.upsert(places))
+			self._safe_store_call(
+				"planned",
+				"mentions",
+				lambda: self.places_store.add_mentions(
+					[place.place_id for place in places], "web", source_url="planner"
+				),
+			)
+
 	def _plan_itinerary(self, state: TravelWorkflowState) -> dict:
 		preferences = state["preferences"]
 		research_results = _planner_context(state)
 		rules = schedule_rules(preferences)
-		prompt = PLANNER_REQUEST.format(
+		candidates = state.get("candidate_places") or []
+		prompt = build_planner_prompt(
 			destination=preferences.destination,
 			num_days=preferences.num_days,
 			research_results=research_results,
-			schedule_rules=rules,
+			schedule_rules_text=rules,
+			candidates=candidates,
 		)
 		response: RunOutput = _ensure_ok(self.planner.run(prompt, stream=False), "lập lịch")
 		if not response.content:
@@ -180,12 +350,13 @@ class TravelGraph:
 			missing_days = ", ".join(
 				str(day_number) for day_number in sorted(expected_days - day_numbers)
 			)
-			repair_prompt = PLANNER_REPAIR_REQUEST.format(
+			repair_prompt = build_repair_prompt(
 				destination=preferences.destination,
 				num_days=preferences.num_days,
 				missing_days=missing_days or "Không có ngày liên tục hoặc có ngày thừa",
 				research_results=research_results,
-				schedule_rules=rules,
+				schedule_rules_text=rules,
+				candidates=candidates,
 			)
 			response = _ensure_ok(self.planner.run(repair_prompt, stream=False), "sửa lịch")
 			if not response.content:
@@ -201,6 +372,8 @@ class TravelGraph:
 				cleaned_itinerary = parse_itinerary_text(response.content)
 				if cleaned_itinerary.days:
 					itinerary = cleaned_itinerary
+		match_itinerary_places(itinerary, candidates, destination=preferences.destination)
+		self._resolve_unmatched_places(itinerary, preferences.destination, candidates)
 		itinerary.start_date = preferences.start_date
 		itinerary.flight_results = state.get("flight_results", [])
 		itinerary.hotel_results = state.get("hotel_results", [])
@@ -228,6 +401,8 @@ class TravelGraph:
 	@staticmethod
 	def _optimize_day(day, destination: str, transport, routing: RoutingService) -> None:
 		for activity in day.activities:
+			if activity.lat is not None and activity.lon is not None:
+				continue
 			query = activity.location or activity.title
 			coords = routing.geocode(query, destination)
 			if coords is not None:
@@ -271,8 +446,13 @@ class TravelGraph:
 		return "search_flights" if state["preferences"].include_flights else "route_hotels"
 
 	@staticmethod
-	def _route_hotels(state: TravelWorkflowState) -> Literal["search_hotels", "plan_itinerary"]:
-		return "search_hotels" if state["preferences"].include_hotels else "plan_itinerary"
+	def _route_hotels(state: TravelWorkflowState) -> Literal["search_hotels", "collect_places"]:
+		return "search_hotels" if state["preferences"].include_hotels else "collect_places"
+
+
+def _first_url(line: str) -> str | None:
+	match = _URL_PATTERN.search(line)
+	return match.group(0).rstrip(".,;:") if match else None
 
 
 def _destination_airport(destination: str) -> str:

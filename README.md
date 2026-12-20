@@ -123,10 +123,12 @@ Không commit `.env`, API key, `credentials.json` hoặc `token.json`.
 1. **Key máy chủ:** điền `TRIAL_LLM_API_KEY` (Gemini) và `TRIAL_TAVILY_API_KEY`
    (hoặc `TAVILY_API_KEY`) vào `.env` hoặc Streamlit Secrets. `SERPAPI_API_KEY` / `TRIAL_SERPAPI_API_KEY`
    chỉ cần nếu bật tính năng thử nghiệm tìm chuyến bay/khách sạn (`ENABLE_EXPERIMENTAL=true`). Các key này không bao giờ hiển thị trên UI.
-2. **Supabase (lưu lượt dùng):** tạo project free tại [supabase.com](https://supabase.com),
-   vào **SQL Editor**, chạy nội dung [docs/supabase_quota.sql](docs/supabase_quota.sql). Lấy
-   `Project URL` và `service_role` key ở **Project Settings → API**, điền vào
-   `SUPABASE_URL` / `SUPABASE_SERVICE_KEY`. Không có Supabase thì quota lưu trong bộ nhớ và mất khi app restart.
+2. **Supabase (lưu lượt dùng & danh mục địa điểm):** tạo project free tại [supabase.com](https://supabase.com),
+   vào **SQL Editor**, chạy nội dung [docs/supabase_quota.sql](docs/supabase_quota.sql) và
+   [docs/supabase_places.sql](docs/supabase_places.sql) (tạo bảng `places` và `place_mentions`
+   để lưu địa điểm thật từ Google Maps). Lấy `Project URL` và `service_role` key ở
+   **Project Settings → API**, điền vào `SUPABASE_URL` / `SUPABASE_SERVICE_KEY`.
+   Không có Supabase thì quota và danh mục địa điểm lưu trong bộ nhớ và mất khi app restart.
 3. **Đăng nhập Google:** trong [Google Cloud Console](https://console.cloud.google.com/apis/credentials)
    tạo **OAuth client ID** loại *Web application*, thêm Authorized redirect URI
    `http://localhost:8501/oauth2callback` (local) và `https://<app>.streamlit.app/oauth2callback` (Cloud).

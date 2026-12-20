@@ -3,12 +3,13 @@ from datetime import date, time
 from travel_agent.models.itinerary import Itinerary
 from travel_agent.models.travel_preferences import Pace, TravelPreferences, Transport
 from travel_agent.config.settings import Settings, settings
+from travel_agent.services.places_store import PlacesStore
 from travel_agent.workflows.travel_graph import TravelGraph, _destination_airport
 
 
 class TravelWorkflow:
-	def __init__(self, config: Settings = settings):
-		self.graph = TravelGraph(config)
+	def __init__(self, config: Settings = settings, places_store: PlacesStore | None = None):
+		self.graph = TravelGraph(config, places_store=places_store)
 
 	def generate(
 		self,

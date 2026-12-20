@@ -2,6 +2,7 @@ import re
 from datetime import time
 
 from travel_agent.models.itinerary import Itinerary, ItineraryActivity, ItineraryDay
+from travel_agent.models.place import Place, normalize_name
 
 
 # "08:00", "8h30", "08:00 SA", "2 PM". SA/CH/AM/PM must be a standalone word so that
@@ -150,3 +151,70 @@ def parse_itinerary_text(plan_text: str) -> Itinerary:
 		)
 
 	return itinerary
+
+
+def match_place(
+	location: str | None,
+	candidates: list[Place],
+	destination: str | None = None,
+) -> Place | None:
+	"""Match an activity location against catalog places by normalized name."""
+	if not location or not candidates:
+		return None
+	target = normalize_name(location)
+	if not target:
+		return None
+
+	blocked_cities = {normalize_name(place.city) for place in candidates if place.city}
+	if destination:
+		blocked_cities.add(normalize_name(destination))
+	blocked_cities.discard("")
+	if target in blocked_cities:
+		return None
+
+	indexed = [(place, normalize_name(place.name)) for place in candidates]
+	for place, cand_norm in indexed:
+		if cand_norm == target:
+			return place
+
+	padded_target = f" {target} "
+	partial_matches: list[tuple[int, int, float, Place]] = []
+	for place, cand_norm in indexed:
+		if not cand_norm:
+			continue
+		shorter = target if len(target) <= len(cand_norm) else cand_norm
+		if len(shorter) < 8 or len(shorter.split()) < 2:
+			continue
+		padded_cand = f" {cand_norm} "
+		if padded_target in padded_cand or padded_cand in padded_target:
+			partial_matches.append(
+				(
+					abs(len(cand_norm) - len(target)),
+					-place.mentions,
+					-(place.rating if place.rating is not None else -1.0),
+					place,
+				)
+			)
+	if partial_matches:
+		partial_matches.sort(key=lambda item: (item[0], item[1], item[2]))
+		return partial_matches[0][3]
+	return None
+
+
+def match_itinerary_places(
+	itinerary: Itinerary,
+	candidates: list[Place],
+	destination: str | None = None,
+) -> None:
+	"""Populate coordinates and metadata on activities matching candidate places."""
+	if not candidates:
+		return
+	for day in itinerary.days:
+		for activity in day.activities:
+			matched = match_place(activity.location, candidates, destination=destination)
+			if matched is not None:
+				activity.lat = matched.lat
+				activity.lon = matched.lon
+				activity.place_id = matched.place_id
+				activity.rating = matched.rating
+				activity.reviews = matched.reviews

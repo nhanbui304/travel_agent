@@ -25,6 +25,9 @@ class ItineraryActivity:
 	is_meal: bool = False
 	lat: float | None = None
 	lon: float | None = None
+	place_id: str | None = None
+	rating: float | None = None
+	reviews: int | None = None
 
 
 @dataclass
