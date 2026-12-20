@@ -6,7 +6,15 @@ MealKind = Literal["breakfast", "lunch", "dinner"]
 PlaceCategory = Literal["food", "cafe", "sight"]
 PaceChoice = Literal["", "relaxed", "balanced", "packed"]
 TransportChoice = Literal["", "motorbike", "car", "walk"]
-IntentKind = Literal["plan_request", "place_question", "tour_schedule", "place_list", "other"]
+IntentKind = Literal[
+	"plan_request",
+	"place_question",
+	"tour_schedule",
+	"place_list",
+	"edit_trip",
+	"other",
+]
+EditOpKind = Literal["remove", "move", "retime", "replace", "add", "replan_day"]
 
 
 class PlanFill(BaseModel):
@@ -40,14 +48,75 @@ class ListedPlace(BaseModel):
 	dish: str = Field(default="", description="Món đặc trưng ngắn gọn nếu có.")
 
 
+class TripEditOp(BaseModel):
+	op: EditOpKind = Field(
+		description="Loại thao tác chỉnh sửa: remove (bỏ điểm), move (dời sang ngày khác), retime (đổi giờ), replace (thay bằng địa điểm khác), add (thêm điểm mới) hoặc replan_day (làm lại cả ngày)."
+	)
+	day: int = Field(description="Số thứ tự ngày cần chỉnh sửa, bắt đầu từ 1.")
+	index: int | None = Field(
+		default=None,
+		description="Chỉ số [i] của điểm dừng trong ngày (0-indexed) theo tóm tắt lịch.",
+	)
+	place_name: str = Field(
+		default="",
+		description="Tên điểm dừng hoặc quán cần bỏ/dời/đổi giờ/thay thế để đối chiếu với lịch hiện tại.",
+	)
+	to_day: int | None = Field(
+		default=None,
+		description="Số thứ tự ngày đích (1-indexed) khi op là move.",
+	)
+	time: str = Field(
+		default="",
+		description="Giờ định dạng 24h HH:MM khi op là retime (bắt buộc), move hoặc add (tuỳ chọn).",
+	)
+	query: str = Field(
+		default="",
+		description="Từ khoá tìm địa điểm/quán ăn mới trên Google Maps tại điểm đến khi op là replace hoặc add.",
+	)
+	category: PlaceCategory | None = Field(
+		default=None,
+		description="Loại địa điểm mới (food, cafe hoặc sight) khi op là replace hoặc add nếu xác định rõ.",
+	)
+	instruction: str = Field(
+		default="",
+		description="Yêu cầu làm lại ngày (ví dụ: 'nhẹ nhàng hơn', 'ở khu Bãi Sau') khi op là replan_day.",
+	)
+
+
+class StopPriceEstimate(BaseModel):
+	op_index: int = Field(description="Chỉ số mục trong danh sách địa điểm cần ước tính giá.")
+	price_min: int | None = Field(
+		default=None,
+		description="Giá ước tính thấp nhất mỗi người (VND): quán ăn/cà phê = 1 bữa thông thường, điểm tham quan = vé vào cổng người lớn; 0 nếu miễn phí, null nếu không rõ.",
+	)
+	price_max: int | None = Field(
+		default=None,
+		description="Giá ước tính cao nhất mỗi người (VND): quán ăn/cà phê = 1 bữa thông thường, điểm tham quan = vé vào cổng người lớn; 0 nếu miễn phí, null nếu không rõ.",
+	)
+
+
+class StopPriceEstimates(BaseModel):
+	items: list[StopPriceEstimate] = Field(
+		default_factory=list,
+		description="Danh sách ước tính giá cho từng điểm dừng thêm hoặc thay thế.",
+	)
+
+
 class ChatIntent(BaseModel):
 	kind: IntentKind = Field(default="other", description="Loại ý định của tin nhắn.")
-	reply: str = Field(default="", description="Câu trả lời ngắn bằng tiếng Việt khi kind là other.")
+	reply: str = Field(
+		default="",
+		description="Câu trả lời ngắn bằng tiếng Việt khi kind là other hoặc lời dẫn/làm rõ ngắn khi kind là edit_trip.",
+	)
 	city: str = Field(default="", description="Thành phố liên quan nếu có trong tin nhắn hoặc ảnh.")
 	plan: PlanFill = Field(default_factory=PlanFill)
 	place: PlaceAsk = Field(default_factory=PlaceAsk)
 	stops: list[TourStop] = Field(default_factory=list)
 	places: list[ListedPlace] = Field(default_factory=list)
+	ops: list[TripEditOp] = Field(
+		default_factory=list,
+		description="Danh sách thao tác chỉnh sửa lịch trình đang mở khi kind là edit_trip.",
+	)
 
 
 class PlaceAdvice(BaseModel):

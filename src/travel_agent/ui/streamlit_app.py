@@ -305,6 +305,30 @@ footer {display: none !important;}
 	margin-bottom: 0.35rem;
 }
 .st-key-chat_messages [data-testid="stChatMessage"] p:last-child {margin-bottom: 0;}
+.chat-edit-card {
+	background: #ffffff;
+	border: 1px solid #c2d4cb;
+	border-radius: 10px;
+	padding: 0.55rem 0.7rem;
+	margin: 0.25rem 0 0.45rem;
+	color: #16302a;
+}
+.chat-edit-item {
+	font-size: 0.84rem;
+	line-height: 1.45;
+	font-weight: 500;
+	padding: 0.22rem 0;
+	border-bottom: 1px solid #edf2ef;
+}
+.chat-edit-item:last-child {border-bottom: none;}
+.chat-edit-stops {
+	margin: 0.15rem 0 0.3rem 1.05rem;
+	padding: 0;
+	font-size: 0.78rem;
+	line-height: 1.4;
+	color: #4f6660;
+}
+.chat-edit-stops li {margin-bottom: 0.1rem;}
 
 /* Round floating toggle button at bottom: 88px so it never covers host corner badges */
 .st-key-chat_toggle {
@@ -495,6 +519,8 @@ def _clear_board_transient_state() -> None:
 	st.session_state.board_search_result = None
 	st.session_state.undo_snapshot = None
 	st.session_state.pending_chat_place = None
+	st.session_state.chat_edit_errors = {}
+	st.session_state.applied_edit_ids = set()
 
 
 def reset_current_trip() -> None:
@@ -526,18 +552,49 @@ def _mark_unread_if_closed() -> None:
 		st.session_state.chat_unread = True
 
 
-def _chat_state_css(chat_open: bool, chat_unread: bool) -> str:
+def _chat_state_css(chat_open: bool, chat_unread: bool, *, has_trip: bool = False) -> str:
 	rules: list[str] = []
 	if chat_open:
-		rules.append(
-			"@media (min-width:1180px){.st-key-start_shell{margin-right:412px;}}"
-		)
+		if has_trip:
+			# On desktop trip pages (>= 1100px), dock chat as a sticky right column so the
+			# list + map shrink beside it with zero overlap; smaller screens keep floating mode.
+			rules.append(
+				"@media (min-width:1100px){"
+				"[data-testid='stHeader']{height:1.9rem;}"
+				".block-container{padding-top:0.5rem;padding-bottom:1.5rem;}"
+				".hero{margin:0 0 0.45rem;padding-bottom:0.35rem;}"
+				".st-key-main_layout{width:calc(100% - 396px) !important;"
+				"max-width:calc(100% - 396px) !important;min-width:0 !important;}"
+				".st-key-trip_header button,.st-key-trip_header a{padding-inline:0.5rem;font-size:0.84rem;}"
+				".st-key-chat_panel{"
+				"top:48px;right:16px;bottom:80px;width:380px;max-width:380px;"
+				"height:auto;max-height:none;border-radius:14px;"
+				"box-shadow:0 2px 10px rgba(22,48,42,0.06);z-index:50;}"
+				".st-key-chat_toggle{right:16px;bottom:14px;z-index:51;}"
+				".st-key-chat_toggle button{width:48px !important;height:48px !important;min-height:48px !important;}"
+				"}"
+			)
+		else:
+			rules.append(
+				"@media (min-width:1180px){.st-key-start_shell{margin-right:412px;}}"
+			)
 	else:
 		rules.append(
 			".st-key-chat_panel{"
 			"opacity:0;visibility:hidden;pointer-events:none;"
 			"transform:translateY(12px) scale(0.98);}"
 		)
+		if has_trip:
+			# Keep closed toggle cleanly below the map's bottom-right attribution on desktop.
+			rules.append(
+				"@media (min-width:1100px){"
+				"[data-testid='stHeader']{height:1.9rem;}"
+				".block-container{padding-top:0.5rem;padding-bottom:5rem;}"
+				".hero{margin:0 0 0.45rem;padding-bottom:0.35rem;}"
+				".st-key-chat_toggle{right:20px;bottom:12px;}"
+				".st-key-chat_toggle button{width:48px !important;height:48px !important;min-height:48px !important;}"
+				"}"
+			)
 	if chat_unread and not chat_open:
 		rules.append(
 			".st-key-chat_toggle button::after{"
@@ -1383,7 +1440,7 @@ def _render_undo_banner(trip_id: str | None, trip_store: TripStore) -> None:
 
 def _render_itinerary_header(itinerary: Itinerary, request: TripRequest) -> None:
 	with st.container(key="trip_header"):
-		head_col, ics_col, btn_col = st.columns([2.6, 1.25, 1], vertical_alignment="center")
+		head_col, ics_col, btn_col = st.columns([2.0, 1.45, 1.2], vertical_alignment="center")
 		with head_col:
 			st.markdown(f"#### 🧳 {request.destination} · {request.num_days} ngày")
 		with ics_col:
@@ -1589,7 +1646,7 @@ def run_app() -> None:
 
 	chat_open: bool = bool(st.session_state.chat_open)
 	chat_unread: bool = bool(st.session_state.get("chat_unread", False))
-	state_css = _chat_state_css(chat_open, chat_unread)
+	state_css = _chat_state_css(chat_open, chat_unread, has_trip=has_trip)
 	if state_css:
 		st.markdown(state_css, unsafe_allow_html=True)
 
@@ -1678,7 +1735,7 @@ def run_app() -> None:
 
 	# Inside a container the chat box sits at the panel bottom, not pinned to the page.
 	chat_value = chat_slot.chat_input(
-		"Hỏi quán, gửi ảnh lịch tour hoặc gõ “Đà Lạt 3 ngày”…",
+		"Hỏi quán, gửi ảnh lịch tour, gõ “bỏ Hồ Mây ngày 1” hoặc “Đà Lạt 3 ngày”…",
 		accept_file=True,
 		file_type=["png", "jpg", "jpeg", "webp"],
 		max_chars=2000,

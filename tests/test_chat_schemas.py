@@ -118,3 +118,43 @@ def test_intent_prompt_includes_history_last_6():
 	assert ADVICE_INSTRUCTIONS
 	assert any("price_min" in line and "miễn phí" in line.lower() for line in ADVICE_INSTRUCTIONS)
 	assert "price_min" in advice_prompt
+
+
+def test_edit_trip_schema_and_prompt_include_numbered_stops():
+	from travel_agent.models.chat_schemas import TripEditOp
+
+	intent = ChatIntent.model_validate_json(
+		'{"kind": "edit_trip", "ops": [{"op": "remove", "day": 1, "index": 2, "place_name": "Hồ Mây"}]}'
+	)
+	assert intent.kind == "edit_trip"
+	assert intent.ops == [TripEditOp(op="remove", day=1, index=2, place_name="Hồ Mây")]
+	assert "remove" in (TripEditOp.model_fields["op"].description or "")
+	assert any("edit_trip" in line for line in INTENT_INSTRUCTIONS)
+	for op_name in ("remove", "move", "retime", "replace", "add", "replan_day"):
+		assert any(op_name in line for line in INTENT_INSTRUCTIONS)
+
+	req = TripRequest(destination="Vũng Tàu", num_days=1, start_date=date(2026, 12, 20))
+	it = Itinerary(
+		days=[
+			ItineraryDay(
+				day_number=1,
+				title="Bãi Trước",
+				activities=[
+					ItineraryActivity(
+						1,
+						"Ăn tối Lẩu cá đuối",
+						start_time=time(18, 30),
+						location="Hoàng Minh",
+						is_meal=True,
+					)
+				],
+			)
+		]
+	)
+	summary = trip_summary(req, it)
+	assert "[0] 18:30 Ăn tối Lẩu cá đuối — Hoàng Minh" in summary
+
+	open_prompt = build_intent_prompt("bỏ Hồ Mây", summary, [], False, has_open_trip=True)
+	assert "edit_trip" in open_prompt
+	closed_prompt = build_intent_prompt("bỏ Hồ Mây", "Chưa có lịch trình.", [], False, has_open_trip=False)
+	assert "KHÔNG dùng edit_trip" in closed_prompt

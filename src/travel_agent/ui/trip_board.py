@@ -715,6 +715,8 @@ TRIP_BOARD_CSS = """
 }
 * { box-sizing: border-box; }
 .tb-wrap {
+	container-type: inline-size;
+	container-name: tb;
 	display: flex;
 	gap: 12px;
 	height: 640px;
@@ -1370,6 +1372,24 @@ a.tb-title:focus-visible {
 	font-family: "Be Vietnam Pro", system-ui, sans-serif;
 	font-size: 10.5px;
 }
+@container tb (max-width: 1020px) {
+	.tb-list { flex: 0 0 47%; }
+	.tb-map-col { flex: 1 1 53%; }
+	.tb-card { gap: 9px; padding: 8px; }
+	.tb-media { width: 84px; height: 84px; flex: 0 0 84px; }
+	.tb-title { font-size: 13.2px; }
+}
+@container tb (max-width: 760px) {
+	.tb-wrap { gap: 8px; }
+	.tb-list { flex: 0 0 48%; padding-right: 4px; }
+	.tb-map-col { flex: 1 1 52%; }
+	.tb-card { gap: 7px; padding: 7px; }
+	.tb-media { width: 64px; height: 64px; flex: 0 0 64px; }
+	.tb-badge { min-width: 20px; height: 20px; font-size: 10.5px; top: 4px; left: 4px; padding: 0 4px; }
+	.tb-title { font-size: 12.6px; }
+	.tb-meta { font-size: 10.5px; gap: 3px 4px; }
+	.tb-info, .tb-place, .tb-price { font-size: 11px; }
+}
 @media (max-width: 860px) {
 	.tb-wrap {
 		flex-direction: column-reverse;
@@ -1802,9 +1822,33 @@ export default function(component) {
 		});
 
 		if (window.ResizeObserver && mapEl) {
+			state.lastMapWidth = mapEl.clientWidth || 0;
 			state.resizeObserver = new ResizeObserver(function() {
-				if (state.map) state.map.resize();
-				else if (!state.mapInitialized && !state.mapInitPending) state.syncMap();
+				var w = mapEl.clientWidth || 0;
+				if (state.map) {
+					state.map.resize();
+					if (w > 0 && state.lastMapWidth > 0 && Math.abs(w - state.lastMapWidth) > 40) {
+						state.lastMapWidth = w;
+						clearTimeout(state.resizeFitTimer);
+						state.resizeFitTimer = setTimeout(function() {
+							if (state.map && state.currentFitList && state.currentFitList.length) {
+								state.map.resize();
+								if (state.currentFitList.length === 1) {
+									state.map.jumpTo({ center: [state.currentFitList[0].lon, state.currentFitList[0].lat], zoom: 14 });
+								} else {
+									var b = new window.maplibregl.LngLatBounds();
+									state.currentFitList.forEach(function(m) { b.extend([m.lon, m.lat]); });
+									state.map.fitBounds(b, { padding: { top: 72, bottom: 44, left: 44, right: 44 }, maxZoom: 15, duration: 0 });
+								}
+							}
+						}, 80);
+					} else if (w > 0) {
+						state.lastMapWidth = w;
+					}
+				} else if (!state.mapInitialized && !state.mapInitPending) {
+					state.lastMapWidth = w;
+					state.syncMap();
+				}
 			});
 			state.resizeObserver.observe(mapEl);
 		}
@@ -2046,6 +2090,7 @@ export default function(component) {
 			if (!root.isConnected) {
 				if (state.fitRaf) cancelAnimationFrame(state.fitRaf);
 				if (state.fitTimer) clearTimeout(state.fitTimer);
+				if (state.resizeFitTimer) clearTimeout(state.resizeFitTimer);
 				if (state.resizeObserver) {
 					state.resizeObserver.disconnect();
 					state.resizeObserver = null;

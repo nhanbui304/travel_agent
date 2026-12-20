@@ -238,8 +238,8 @@ _HALF_DAY_LABELS = (
 )
 
 
-def apply_timing_check(day: ItineraryDay) -> list[str]:
-	"""Push overlapping start times after known legs and populate day.warnings."""
+def apply_timing_check(day: ItineraryDay, start_index: int = 0) -> list[str]:
+	"""Push overlapping start times at/after start_index and populate day.warnings."""
 	activities = day.activities
 	legs = day.legs
 	has_known_leg = any(leg is not None for leg in legs)
@@ -255,7 +255,7 @@ def apply_timing_check(day: ItineraryDay) -> list[str]:
 					accumulated_leg += legs[idx].minutes
 				continue
 			cur_min = act.start_time.hour * 60 + act.start_time.minute
-			if prev_idx is not None and prev_start_min is not None:
+			if idx >= start_index and prev_idx is not None and prev_start_min is not None:
 				needed = prev_start_min + _min_stay_minutes(activities[prev_idx]) + accumulated_leg
 				if cur_min < needed:
 					clamped = needed > _MAX_DAY_MINUTES

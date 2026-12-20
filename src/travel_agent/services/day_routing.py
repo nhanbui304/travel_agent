@@ -17,6 +17,7 @@ def refresh_day_routes(
 	*,
 	geocode_missing: bool = True,
 	clear_coords_on_failure: bool = False,
+	keep_before_index: int | None = None,
 ) -> None:
 	if geocode_missing:
 		for activity in day.activities:
@@ -67,4 +68,4 @@ def refresh_day_routes(
 	day.distance_matrix = full_distances
 	day.legs = compute_legs(full_durations, full_distances)
 	day.suggestion = suggest_order(day.activities, full_durations)
-	apply_timing_check(day)
+	apply_timing_check(day, start_index=keep_before_index or 0)

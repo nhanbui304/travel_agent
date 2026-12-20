@@ -35,6 +35,27 @@ def is_real_meal_slot(start: time | None, category: str | None) -> bool:
 	return any(lo <= minutes <= hi for lo, hi in _MEAL_WINDOWS)
 
 
+def recheck_meal_slot(activity: ItineraryActivity) -> None:
+	"""Keep is_meal and auto Ghé/Ăn tại titles aligned with meal windows for food stops."""
+	if activity.category != "food":
+		return
+	final_meal = is_real_meal_slot(activity.start_time, activity.category)
+	if final_meal == activity.is_meal:
+		return
+	activity.is_meal = final_meal
+	place_name = (activity.location or "").strip()
+	if not place_name:
+		return
+	if final_meal and activity.title == f"Ghé {place_name}":
+		activity.title = f"Ăn tại {place_name}"
+	elif not final_meal and activity.title == f"Ăn tại {place_name}":
+		activity.title = f"Ghé {place_name}"
+	else:
+		return
+	time_prefix = f"{activity.start_time.strftime('%H:%M')} " if activity.start_time is not None else ""
+	activity.description = f"{time_prefix}{activity.title} | {place_name}".strip()
+
+
 def parse_hhmm(text: str) -> time | None:
 	if not text:
 		return None

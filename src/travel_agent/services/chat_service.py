@@ -25,6 +25,7 @@ from travel_agent.services.maps_search_service import MapsSearchService, haversi
 from travel_agent.services.places_store import PlacesStore
 from travel_agent.services.routing_service import RoutingService
 from travel_agent.services.trip_editor import build_itinerary_from_stops, parse_hhmm
+from travel_agent.services.trip_edits import prepare_edit_preview
 from travel_agent.models.trip_request import TripRequest
 
 logger = logging.getLogger(__name__)
@@ -42,6 +43,10 @@ _PLAN_REQUEST_REPLY = "Mình đã điền sẵn form bên phải, bạn kiểm t
 _PLAN_REQUEST_TRIP_OPEN_REPLY = (
 	"Mình đã điền sẵn form, bấm “🆕 Chuyến mới” để xem và lập lịch nhé."
 )
+_NO_TRIP_EDIT_REPLY = (
+	"Chưa có lịch trình nào đang mở để chỉnh sửa. Bạn nói điểm đến và số ngày để mình lập lịch trước nhé."
+)
+_EDIT_PREVIEW_REPLY = "Mình đề xuất thay đổi sau, bấm Áp dụng để cập nhật lịch:"
 _FALLBACK_NOTICE = "\n\n⚠️ Gemini Lite đã hết lượt, đang dùng Gemma (chậm hơn)"
 _FIT_LABELS = {
 	"good": "Hợp",
@@ -166,12 +171,18 @@ class ChatService:
 		image: tuple[bytes, str] | None,
 		ctx: ChatContext,
 	) -> ChatResult:
+		has_open_trip = (
+			ctx.request is not None
+			and ctx.itinerary is not None
+			and bool(ctx.itinerary.days)
+		)
 		summary = trip_summary(ctx.request, ctx.itinerary)
 		prompt = build_intent_prompt(
 			message=text or "",
 			trip_summary_text=summary,
 			history=ctx.history,
 			has_image=image is not None,
+			has_open_trip=has_open_trip,
 		)
 		deadline = (
 			self.config.llm_fallback_timeout
@@ -200,6 +211,11 @@ class ChatService:
 			)
 		if intent.kind == "place_question":
 			result = self._handle_place_question(intent, ctx, summary)
+		elif intent.kind == "edit_trip":
+			if not has_open_trip:
+				result = ChatResult(reply=_NO_TRIP_EDIT_REPLY)
+			else:
+				result = self._handle_edit_trip(intent, ctx)
 		elif intent.kind == "tour_schedule":
 			result = self._handle_tour_schedule(intent, ctx)
 		elif intent.kind == "place_list":
@@ -251,6 +267,28 @@ class ChatService:
 			logger.warning("chat advise_on_place failed: %s", type(exc).__name__)
 			message = friendly_llm_error(str(exc)) or "Đã có lỗi khi xử lý tin nhắn."
 			return ChatResult(reply=f"⚠️ {message}")
+
+	def _handle_edit_trip(self, intent: ChatIntent, ctx: ChatContext) -> ChatResult:
+		if not intent.ops:
+			reply = (
+				intent.reply.strip()
+				or "Bạn muốn sửa điểm nào, ngày nào nhỉ? Nói rõ hơn giúp mình nhé."
+			)
+			return ChatResult(reply=reply)
+		maps = self.maps if self._maps_ready() else None
+		payload, error = prepare_edit_preview(
+			ctx.itinerary,
+			ctx.request,
+			intent.ops,
+			maps=maps,
+			places_store=self.places_store,
+			llm=self.llm,
+			config=self.config,
+		)
+		if error or payload is None:
+			return ChatResult(reply=error or "Chưa chuẩn bị được bản xem trước thay đổi.")
+		# Always use fixed proposal wording because ops are not applied until the user clicks Áp dụng.
+		return ChatResult(reply=_EDIT_PREVIEW_REPLY, payload=payload)
 
 	def _handle_place_question(
 		self,

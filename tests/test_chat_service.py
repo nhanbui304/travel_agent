@@ -423,3 +423,58 @@ def test_place_question_same_city_is_anchored_and_other_city_has_no_button():
 	assert maps.calls[0][3] is None
 	assert res.payload is None
 	assert len(llm.calls) == 1
+
+
+def test_edit_trip_routes_to_preview_payload_without_mutating():
+	from travel_agent.models.chat_schemas import StopPriceEstimate, StopPriceEstimates, TripEditOp
+
+	req, it = _sample_trip()
+	alt = _sample_place("Hải Sản Bờ Biển", "food", "pid-hs", 21.021, 105.841)
+	store = InMemoryPlacesStore()
+	store.upsert([alt])
+	llm = ScriptedLLM([
+		ChatIntent(
+			kind="edit_trip",
+			reply="Mình đã cập nhật ngày 1 và thay quán rồi nhé!",
+			ops=[
+				TripEditOp(op="remove", day=1, index=0, place_name="Hồ Gươm"),
+				TripEditOp(op="replace", day=1, index=1, place_name="Ăn trưa", query="hải sản", category="food"),
+			],
+		),
+		StopPriceEstimates(items=[StopPriceEstimate(op_index=1, price_min=150_000, price_max=220_000)]),
+	])
+	res = _service(llm, FakeMaps({}), store).handle(
+		"bỏ Hồ Gươm ngày 1 và thay quán trưa bằng quán hải sản",
+		None,
+		ChatContext(req, it, []),
+	)
+	assert res.reply == "Mình đề xuất thay đổi sau, bấm Áp dụng để cập nhật lịch:"
+	assert "đã cập nhật" not in res.reply.lower()
+	assert res.payload is not None
+	assert res.payload["type"] == "edit_trip"
+	assert res.payload["status"] == "pending"
+	assert res.payload["applied"] is False
+	assert res.payload["labels"] == [
+		"− Bỏ Hồ Gươm (ngày 1)",
+		"⇄ Thay Ăn trưa bằng Hải Sản Bờ Biển (ngày 1, 12:00)",
+	]
+	assert (res.payload["ops"][1]["price_min"], res.payload["ops"][1]["price_max"]) == (150_000, 220_000)
+	# Trip is NOT modified until user clicks Áp dụng.
+	assert len(it.days[0].activities) == 2
+
+
+def test_edit_trip_ignored_when_no_trip_open_and_empty_ops_clarifies():
+	from travel_agent.models.chat_schemas import TripEditOp
+
+	llm_closed = ScriptedLLM([
+		ChatIntent(kind="edit_trip", ops=[TripEditOp(op="remove", day=1, place_name="Hồ Mây")])
+	])
+	res_closed = _service(llm_closed).handle("bỏ Hồ Mây ngày 1", None, ChatContext(None, None, []))
+	assert res_closed.payload is None
+	assert "chưa có lịch trình" in res_closed.reply.lower()
+
+	req, it = _sample_trip()
+	llm_empty = ScriptedLLM([ChatIntent(kind="edit_trip", ops=[], reply="Bạn muốn bỏ điểm nào?")])
+	res_empty = _service(llm_empty).handle("sửa giùm", None, ChatContext(req, it, []))
+	assert res_empty.payload is None
+	assert res_empty.reply == "Bạn muốn bỏ điểm nào?"

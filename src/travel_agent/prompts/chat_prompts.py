@@ -1,4 +1,5 @@
 from travel_agent.models.itinerary import Itinerary
+from travel_agent.models.place import normalize_name
 from travel_agent.models.trip_request import TripRequest
 
 MAX_HISTORY_MESSAGES = 6
@@ -6,14 +7,33 @@ MAX_TRIP_SUMMARY_CHARS = 1500
 
 INTENT_INSTRUCTIONS: list[str] = [
 	"Luôn trả lời bằng tiếng Việt ngắn gọn, tự nhiên.",
-	"Phân loại tin nhắn (và ảnh nếu có) vào đúng 1 trong 5 loại: plan_request, place_question, tour_schedule, place_list, other.",
+	"Phân loại tin nhắn (và ảnh nếu có) vào đúng 1 trong 6 loại: plan_request, place_question, tour_schedule, place_list, edit_trip, other.",
 	"Yêu cầu kiểu 'đi X N ngày' hoặc muốn lập lịch mới -> plan_request, điền vào plan (destination, num_days, start_date dạng YYYY-MM-DD, pace, transport nếu có).",
-	"Hỏi về 1 quán ăn, quán cà phê hoặc địa điểm cụ thể -> place_question, điền vào place (name, city nếu tin nhắn nêu, category).",
+	"Hỏi về 1 quán ăn, quán cà phê hoặc địa điểm cụ thể (ví dụ 'quán X có ngon không', 'có nên thêm X vào lịch không') -> place_question, điền vào place (name, city nếu tin nhắn nêu, category).",
 	"Một lịch trình/lịch tour có ngày hoặc giờ (chữ hoặc ảnh) -> tour_schedule, điền city và đầy đủ stops[] theo thứ tự.",
 	"Danh sách nhiều quán ăn/địa điểm không có khung giờ tour -> place_list, điền city và places[].",
 	"Trường meals chỉ gán cho food hoặc cafe (sight để rỗng). Chỉ gắn breakfast cho món ăn sáng thực sự (phở, bún, bánh mì, xôi, bánh cuốn, cà phê sáng...); không gắn breakfast cho lẩu/nướng/nhậu.",
-	"Câu chào hỏi, hỏi đáp chung hoặc yêu cầu chỉnh sửa lớn chưa hỗ trợ -> other, viết câu trả lời ngắn gọn trong reply.",
+	"CHỈ dùng edit_trip khi trạng thái ghi rõ đang mở lịch trình VÀ người dùng muốn sửa lịch trình hiện tại (bỏ điểm, dời sang ngày khác, đổi giờ, thay quán/điểm khác, thêm điểm vào lịch đang mở, hoặc làm lại 1 ngày như 'ngày 3 nhẹ nhàng hơn', 'đổi ngày 2 sang khu Bãi Sau').",
+	"Nếu CHƯA có lịch trình đang mở, KHÔNG trả edit_trip (dùng plan_request nếu họ muốn lập lịch mới, hoặc other và giải thích ngắn).",
+	"Khi kind là edit_trip, điền ops[] bám đúng số ngày và chỉ số [i] trong tóm tắt lịch:\n"
+	"  - remove: điền day, index (0-indexed) và place_name để đối chiếu.\n"
+	"  - move: điền day, index, to_day (tuỳ chọn time định dạng 24h HH:MM và place_name).\n"
+	"  - retime: điền day, index, time định dạng 24h HH:MM (tuỳ chọn place_name).\n"
+	"  - replace: điền day, index, query (từ khoá tìm địa điểm/quán mới tại điểm đến), category (food/cafe/sight) và place_name (tên điểm cũ).\n"
+	"  - add: điền day, query (tên hoặc loại địa điểm/quán cần thêm), category (food/cafe/sight) và time HH:MM nếu nêu rõ.\n"
+	"  - replan_day: điền day và instruction ngắn gọn (ví dụ 'nhẹ nhàng hơn', 'ở khu Bãi Sau').",
+	"Nếu yêu cầu chỉnh sửa mơ hồ (không rõ điểm nào hoặc ngày nào) hoặc bất khả thi (ví dụ ngày không tồn tại, điểm không có trong lịch), dùng kind='other', ops=[] và viết câu hỏi làm rõ/giải thích ngắn gọn trong reply.",
+	"Câu chào hỏi hoặc hỏi đáp chung -> other, viết câu trả lời ngắn gọn trong reply.",
 	"Không tự bịa địa điểm, giờ hoặc ngày không có trong tin nhắn/ảnh.",
+]
+
+PRICE_ESTIMATE_INSTRUCTIONS: list[str] = [
+	"Ước tính price_min, price_max (VND/người) theo giá thực tế hiện nay ở Việt Nam cho từng địa điểm trong danh sách.",
+	"Quán ăn/cà phê: chi phí 1 bữa hoặc 1 phần nước thông thường cho 1 người.",
+	"Điểm tham quan: giá vé vào cổng người lớn.",
+	"Đặt price_min=0, price_max=0 cho nơi miễn phí (bãi biển, công viên công cộng, hầu hết chùa/miếu, tượng đài ngoài trời).",
+	"Để null nếu không chắc chắn; không tự bịa giá vé cho nơi miễn phí.",
+	"Trả về đúng op_index khớp với từng dòng trong danh sách.",
 ]
 
 ADVICE_INSTRUCTIONS: list[str] = [
@@ -35,11 +55,20 @@ def trip_summary(request: TripRequest | None, itinerary: Itinerary | None) -> st
 		lines.append(f"Thành phố: {request.destination} · {request.num_days} ngày")
 	if itinerary is not None:
 		for day in itinerary.days:
-			lines.append(f"Ngày {day.day_number}:")
+			day_title = (day.title or "").strip()
+			if day_title and day_title.lower() != f"ngày {day.day_number}":
+				lines.append(f"Ngày {day.day_number} ({day_title}):")
+			else:
+				lines.append(f"Ngày {day.day_number}:")
 			for idx, act in enumerate(day.activities):
 				start = act.start_time.strftime("%H:%M") if act.start_time else "--:--"
-				name = act.location or act.title
-				lines.append(f"  [{idx}] {start} {name}")
+				title = (act.title or "").strip()
+				location = (act.location or "").strip()
+				if title and location and normalize_name(location) != normalize_name(title):
+					label = f"{title} — {location}"
+				else:
+					label = title or location
+				lines.append(f"  [{idx}] {start} {label}")
 	text = "\n".join(lines)
 	if len(text) <= MAX_TRIP_SUMMARY_CHARS:
 		return text
@@ -51,6 +80,8 @@ def build_intent_prompt(
 	trip_summary_text: str,
 	history: list[tuple[str, str]],
 	has_image: bool,
+	*,
+	has_open_trip: bool | None = None,
 ) -> str:
 	recent = history[-MAX_HISTORY_MESSAGES:]
 	history_block = (
@@ -63,11 +94,32 @@ def build_intent_prompt(
 		if has_image
 		else "Tin nhắn không có ảnh đính kèm."
 	)
+	if has_open_trip is True:
+		trip_state_line = "Trạng thái: Đang mở lịch trình (có thể dùng edit_trip khi người dùng muốn chỉnh sửa)."
+	elif has_open_trip is False:
+		trip_state_line = "Trạng thái: Chưa có lịch trình đang mở (KHÔNG dùng edit_trip)."
+	else:
+		trip_state_line = ""
+	state_block = f"{trip_state_line}\n\n" if trip_state_line else ""
 	return (
+		f"{state_block}"
 		f"Tóm tắt chuyến đi hiện tại:\n{trip_summary_text}\n\n"
 		f"Lịch sử chat gần nhất:\n{history_block}\n\n"
 		f"{image_note}\n\n"
 		f"Tin nhắn mới của người dùng:\n{message or '(chỉ gửi ảnh)'}"
+	)
+
+
+def build_price_estimate_prompt(destination: str, items: list[tuple[int, str, str]]) -> str:
+	lines = [
+		f"- op_index={op_idx}: {name} | loại: {category}"
+		for op_idx, name, category in items
+	]
+	body = "\n".join(lines)
+	return (
+		f"Điểm đến: {destination}\n\n"
+		f"Danh sách địa điểm cần ước tính giá (VND/người):\n{body}\n\n"
+		"Trả về price_min và price_max (0/0 nếu miễn phí, null nếu không rõ) cho từng op_index."
 	)
 
 

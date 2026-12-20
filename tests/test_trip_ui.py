@@ -43,6 +43,15 @@ def test_chat_state_css_controls_visibility_and_unread_badge():
 	assert "button::after" in closed_unread
 	assert "#e3912b" in closed_unread
 
+	docked_open = _chat_state_css(chat_open=True, chat_unread=False, has_trip=True)
+	assert "@media (min-width:1100px)" in docked_open
+	assert "width:calc(100% - 396px)" in docked_open
+	assert "width:380px" in docked_open
+
+	docked_closed = _chat_state_css(chat_open=False, chat_unread=False, has_trip=True)
+	assert "visibility:hidden" in docked_closed
+	assert "bottom:12px" in docked_closed
+
 
 def test_floating_chat_defaults_toggle_and_persists_across_day_switch(monkeypatch):
 	from datetime import date, time
