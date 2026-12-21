@@ -388,7 +388,7 @@ def test_optimize_routes_geocodes_only_activities_without_coords(monkeypatch):
 # ---------- AC8: UI helpers ----------
 
 def test_ui_step_label_and_rating_format():
-	assert STEP_LABELS["collect_places"] == "📍 Đã lấy danh sách địa điểm từ Google Maps"
+	assert STEP_LABELS["collect_places"] == "Đã lấy danh sách địa điểm từ Google Maps"
 	assert _format_rating(4.5, 1200) == "★ 4.5 (1.2k)"
 	assert _format_rating(4.8, 350) == "★ 4.8 (350)"
 	assert _format_rating(4.3, None) == "★ 4.3"

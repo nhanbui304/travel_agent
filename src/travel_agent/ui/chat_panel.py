@@ -70,11 +70,23 @@ def render_chat(
 	trip_id: str | None,
 	trip_store: TripStore,
 	routing_factory: Callable[[], RoutingService | None],
+	*,
+	on_close: Callable[[], None] | None = None,
 ) -> None:
-	st.markdown(
-		"<div class='chat-panel-header'>💬 Trợ lý chuyến đi</div>",
-		unsafe_allow_html=True,
-	)
+	with st.container(key="chat_header"):
+		title_col, close_col = st.columns([1, 0.22], vertical_alignment="center")
+		with title_col:
+			st.markdown(
+				"<div class='chat-panel-header'>Trợ lý chuyến đi</div>",
+				unsafe_allow_html=True,
+			)
+		with close_col:
+			st.button(
+				"✕",
+				key="chat_close_btn",
+				help="Đóng trợ lý",
+				on_click=on_close if on_close is not None else (lambda: st.session_state.__setitem__("chat_open", False)),
+			)
 	messages: list[dict] = st.session_state.get("messages", [])
 	with st.container(border=False, key="chat_messages"):
 		# Single inner wrapper lets column-reverse on chat_messages pin scroll to bottom

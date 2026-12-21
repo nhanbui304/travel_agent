@@ -17,7 +17,7 @@ from travel_agent.services.research_service import SourceSnippet
 from travel_agent.workflows import travel_graph
 from travel_agent.workflows.travel_graph import TravelGraph
 
-FALLBACK_NOTICE = "⚠️ Gemini Lite đã hết lượt, đang dùng Gemma (chậm hơn)"
+FALLBACK_NOTICE = "Gemini Lite đã hết lượt, đang dùng Gemma (chậm hơn)"
 
 
 class ScriptedLLM:

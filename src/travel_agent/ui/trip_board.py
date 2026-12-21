@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from datetime import date
 import html
 import re
+from typing import Any
 from urllib.parse import urlparse
 
 import streamlit as st
@@ -11,13 +12,25 @@ import streamlit as st
 from travel_agent.models.itinerary import (
 	Itinerary,
 	ItineraryActivity,
+	ItineraryDay,
 	ItineraryOption,
 	activity_price_kind,
 	format_day_total,
 	format_price,
 )
 from travel_agent.models.place import Place, normalize_name
-from travel_agent.services.maps_links import place_url
+from travel_agent.services.maps_links import day_directions_urls, place_url
+from travel_agent.services.place_details import (
+	MAX_FOOD_PHOTOS,
+	MAX_FOOD_REVIEWS,
+	MAX_SIGHT_PHOTOS,
+	MAX_SIGHT_REVIEWS,
+	PlaceDetails,
+	details_to_dict,
+	format_hours_summary,
+	is_food_place,
+	sized_photo_url,
+)
 from travel_agent.services.place_search import PlaceSearchResult
 from travel_agent.services.plan_builder import clean_day_title
 from travel_agent.services.trip_editor import pick_nearest_day
@@ -56,9 +69,18 @@ _PLACEHOLDER_SVG = (
 	"</svg>"
 )
 
+_SEARCH_SVG = (
+	'<svg viewBox="0 0 20 20" width="15" height="15" fill="none" '
+	'stroke="currentColor" stroke-width="1.9" stroke-linecap="round" '
+	'stroke-linejoin="round" aria-hidden="true">'
+	'<circle cx="9" cy="9" r="5.5"/>'
+	'<path d="m13.2 13.2 3.8 3.8"/>'
+	"</svg>"
+)
+
 
 def _esc(text: str) -> str:
-	return html.escape(text, quote=True)
+	return html.escape(str(text), quote=True)
 
 
 def _safe_http_url(url: str | None) -> str | None:
@@ -72,6 +94,15 @@ def _safe_http_url(url: str | None) -> str | None:
 	except ValueError:
 		return None
 	if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
+		return None
+	return cleaned
+
+
+def _safe_https_url(url: str | None) -> str | None:
+	cleaned = _safe_http_url(url)
+	if not cleaned:
+		return None
+	if urlparse(cleaned).scheme.lower() != "https":
 		return None
 	return cleaned
 
@@ -159,7 +190,7 @@ def _render_photo_html(thumbnail: str | None, alt: str, badge_html: str) -> str:
 
 def _render_title_html(title: str, query_name: str, destination: str) -> str:
 	raw_url = place_url(query_name, destination)
-	safe_url = _safe_http_url(raw_url)
+	safe_url = _safe_https_url(raw_url)
 	if safe_url:
 		return (
 			f'<a class="tb-title" href="{_esc(safe_url)}" '
@@ -227,6 +258,38 @@ def _price_line_text(activity: ItineraryActivity) -> str:
 	return f"{formatted} · ước tính"
 
 
+def _detail_data_attrs(
+	*,
+	source: str,
+	place_id: str | None,
+	name: str,
+	category: str | None,
+	is_meal: bool,
+	address: str,
+	rating: float | None,
+	reviews: int | None,
+	price_text: str,
+	thumbnail: str | None,
+	lat: float | None,
+	lon: float | None,
+) -> str:
+	safe_thumb = _safe_http_url(thumbnail) or ""
+	return (
+		f' data-source="{_esc(source)}"'
+		f' data-place-id="{_esc(place_id or "")}"'
+		f' data-place-name="{_esc(name)}"'
+		f' data-category="{_esc(category or "")}"'
+		f' data-is-meal="{"1" if is_meal else "0"}"'
+		f' data-address="{_esc(address or "")}"'
+		f' data-rating="{_esc("" if rating is None else f"{rating:.1f}")}"'
+		f' data-reviews="{_esc("" if reviews is None else str(reviews))}"'
+		f' data-price-text="{_esc(price_text or "")}"'
+		f' data-thumbnail="{_esc(safe_thumb)}"'
+		f' data-lat="{_esc("" if lat is None else str(lat))}"'
+		f' data-lon="{_esc("" if lon is None else str(lon))}"'
+	)
+
+
 def _render_activity_card(
 	card_id: str,
 	day_number: int,
@@ -263,11 +326,8 @@ def _render_activity_card(
 		"</div>"
 	)
 
-	title_html = _render_title_html(
-		activity.title,
-		activity.location or activity.title,
-		destination,
-	)
+	query_name = activity.location or activity.title
+	title_html = _render_title_html(activity.title, query_name, destination)
 
 	place_text = (activity.location or "").strip()
 	place_html = (
@@ -291,8 +351,22 @@ def _render_activity_card(
 	desc_html = f'<p class="tb-desc">{_esc(extra_desc)}</p>' if extra_desc else ""
 
 	no_pin_attr = ' data-has-coords="0"' if not has_coords else ' data-has-coords="1"'
+	detail_attrs = _detail_data_attrs(
+		source="itinerary",
+		place_id=activity.place_id,
+		name=query_name,
+		category=activity.category or ("food" if activity.is_meal else "sight"),
+		is_meal=activity.is_meal,
+		address=place_text,
+		rating=activity.rating,
+		reviews=activity.reviews,
+		price_text=price_text,
+		thumbnail=activity.thumbnail,
+		lat=activity.lat,
+		lon=activity.lon,
+	)
 	return (
-		f'<article class="tb-card" data-id="{_esc(card_id)}" tabindex="0"{no_pin_attr}>'
+		f'<article class="tb-card" data-id="{_esc(card_id)}" tabindex="0"{no_pin_attr}{detail_attrs}>'
 		f"{photo_html}"
 		'<div class="tb-body">'
 		f"{top_row_html}{title_html}{place_html}{info_html}{price_html}{desc_html}"
@@ -409,8 +483,22 @@ def _render_search_result_card(
 		"</div>"
 	)
 
+	detail_attrs = _detail_data_attrs(
+		source="search",
+		place_id=place.place_id,
+		name=place.name,
+		category=place.category,
+		is_meal=False,
+		address=addr,
+		rating=place.rating,
+		reviews=place.reviews,
+		price_text=place.price or "",
+		thumbnail=place.thumbnail,
+		lat=place.lat,
+		lon=place.lon,
+	)
 	return (
-		f'<article class="tb-card tb-card-search" data-id="{_esc(card_id)}" tabindex="0" data-has-coords="1">'
+		f'<article class="tb-card tb-card-search" data-id="{_esc(card_id)}" tabindex="0" data-has-coords="1"{detail_attrs}>'
 		f"{photo_html}"
 		'<div class="tb-body">'
 		f"{meta_html}{title_html}{info_html}{addr_html}{actions_html}"
@@ -487,6 +575,305 @@ def _render_search_panel(
 	return f"{header_html}{body_html}", markers
 
 
+def _render_day_actions_html(
+	day: ItineraryDay,
+	destination: str,
+	transport: str,
+) -> str:
+	parts: list[str] = []
+	for warning in day.warnings:
+		parts.append(f'<div class="tb-warn">{_esc(warning)}</div>')
+
+	day_locations = [a.location or a.title for a in day.activities]
+	day_urls = day_directions_urls(day_locations, destination, transport)
+	link_items: list[str] = []
+	for part_idx, url in enumerate(day_urls, start=1):
+		safe_url = _safe_https_url(url)
+		if not safe_url:
+			continue
+		label = (
+			f"Mở lộ trình ngày {day.day_number} trên Google Maps"
+			if len(day_urls) == 1
+			else f"Mở lộ trình ngày {day.day_number} trên Google Maps (chặng {part_idx}/{len(day_urls)})"
+		)
+		link_items.append(
+			f'<a class="tb-btn tb-btn-ghost tb-action-link" href="{_esc(safe_url)}" '
+			f'target="_blank" rel="noopener noreferrer">{_esc(label)}</a>'
+		)
+	if link_items:
+		parts.append(f'<div class="tb-day-links">{"".join(link_items)}</div>')
+
+	if day.suggestion:
+		sugg_lines: list[str] = []
+		for new_pos, old_idx in enumerate(day.suggestion.order):
+			if not (0 <= old_idx < len(day.activities)):
+				continue
+			slot_time = day.activities[new_pos].start_time if new_pos < len(day.activities) else None
+			time_str = slot_time.strftime("%H:%M") if slot_time else "—"
+			sugg_lines.append(
+				f'<li><span class="tb-time">{_esc(time_str)}</span> {_esc(day.activities[old_idx].title)}</li>'
+			)
+		suggested_locations = [
+			day.activities[old_idx].location or day.activities[old_idx].title
+			for old_idx in day.suggestion.order
+			if 0 <= old_idx < len(day.activities)
+		]
+		suggested_urls = day_directions_urls(suggested_locations, destination, transport)
+		sugg_links: list[str] = []
+		for part_idx, url in enumerate(suggested_urls, start=1):
+			safe_url = _safe_https_url(url)
+			if not safe_url:
+				continue
+			label = (
+				"Xem lộ trình đề xuất trên Google Maps"
+				if len(suggested_urls) == 1
+				else f"Xem lộ trình đề xuất (chặng {part_idx}/{len(suggested_urls)})"
+			)
+			sugg_links.append(
+				f'<a class="tb-btn tb-btn-ghost tb-action-link" href="{_esc(safe_url)}" '
+				f'target="_blank" rel="noopener noreferrer">{_esc(label)}</a>'
+			)
+		parts.append(
+			'<div class="tb-suggestion">'
+			f'<div class="tb-suggestion-title">Đổi thứ tự này tiết kiệm ~{int(day.suggestion.saved_minutes)} phút</div>'
+			f'<ul class="tb-suggestion-list">{"".join(sugg_lines)}</ul>'
+			'<div class="tb-actions">'
+			f'<button type="button" class="tb-btn tb-btn-primary" '
+			f'data-action="apply-route-suggestion" data-day="{day.day_number}">Áp dụng</button>'
+			f'{"".join(sugg_links)}'
+			"</div></div>"
+		)
+
+	return f'<div class="tb-day-actions">{"".join(parts)}</div>' if parts else ""
+
+
+def _render_day_cards_and_legs(
+	day: ItineraryDay,
+	destination: str,
+	color: str,
+) -> tuple[str, list[dict]]:
+	cards: list[str] = []
+	markers: list[dict] = []
+	for idx, activity in enumerate(day.activities):
+		card_id = f"d{day.day_number}-{idx}"
+		number = idx + 1
+		cards.append(
+			_render_activity_card(
+				card_id,
+				day.day_number,
+				idx,
+				number,
+				color,
+				activity,
+				destination,
+			)
+		)
+		if activity.lat is not None and activity.lon is not None:
+			pin_name = (activity.location or "").strip() or activity.title
+			markers.append(
+				{
+					"id": card_id,
+					"kind": "day",
+					"day": day.day_number,
+					"label": str(number),
+					"name": pin_name,
+					"lat": float(activity.lat),
+					"lon": float(activity.lon),
+					"color": color,
+					"single_color": SINGLE_DAY_COLOR,
+					"all_color": color,
+				}
+			)
+		if idx < len(day.legs) and day.legs[idx] is not None:
+			leg = day.legs[idx]
+			km_label = f"{leg.km:.1f}".replace(".", ",")
+			cards.append(f'<div class="tb-leg">↓ {leg.minutes} phút · {km_label} km</div>')
+	return "".join(cards), markers
+
+
+def render_place_detail_html(
+	details: PlaceDetails | dict[str, Any],
+	*,
+	is_food: bool,
+	price_text: str = "",
+) -> str:
+	"""Render safe, escaped HTML for the inline place detail accordion (no repeated card header)."""
+	d = details_to_dict(details) if isinstance(details, PlaceDetails) else dict(details or {})
+	name = str(d.get("name") or "")
+	address = str(d.get("address") or "")
+	price_level = str(d.get("price_level") or "")
+	description = str(d.get("description") or "").strip()
+	description_auto = bool(d.get("description_auto"))
+	hours_raw = d.get("hours") or []
+	hours = [str(h).strip() for h in hours_raw if str(h).strip()]
+	photos_raw = d.get("photos") or []
+	max_photos = MAX_FOOD_PHOTOS if is_food else MAX_SIGHT_PHOTOS
+	photos = [p for p in (_safe_http_url(u) for u in photos_raw) if p][:max_photos]
+	reviews_raw = d.get("reviews") or []
+	max_reviews = MAX_FOOD_REVIEWS if is_food else MAX_SIGHT_REVIEWS
+	reviews = [r for r in reviews_raw if isinstance(r, dict) and str(r.get("text") or "").strip()][:max_reviews]
+	menu_highlights_raw = d.get("menu_highlights") or []
+	menu_url = _safe_https_url(d.get("menu_url"))
+	maps_url = _safe_https_url(d.get("maps_url"))
+
+	parts: list[str] = []
+
+	if photos:
+		photo_btns = []
+		for idx, p_url in enumerate(photos):
+			thumb_url = sized_photo_url(p_url) or p_url
+			photo_btns.append(
+				f'<button type="button" class="tb-detail-photo-btn" data-action="open-lightbox" '
+				f'data-photo-idx="{idx}" data-full-src="{_esc(p_url)}" aria-label="Xem ảnh {idx + 1} của {_esc(name)}">'
+				f'<img class="tb-detail-photo" src="{_esc(thumb_url)}" alt="{_esc(name)}" '
+				'loading="lazy" referrerpolicy="no-referrer">'
+				"</button>"
+			)
+		parts.append(f'<div class="tb-detail-photos">{"".join(photo_btns)}</div>')
+
+	if is_food and price_level:
+		parts.append(f'<div class="tb-detail-price-lvl-row"><span class="tb-detail-price-lvl">Mức giá: {_esc(price_level)}</span></div>')
+
+	if description and (not is_food or not description_auto):
+		auto_tag = ' <span class="tb-detail-auto">(tóm tắt tự động)</span>' if (not is_food and description_auto) else ""
+		parts.append(f'<p class="tb-detail-desc">{_esc(description)}{auto_tag}</p>')
+
+	if address:
+		parts.append(f'<div class="tb-detail-row"><span class="tb-detail-label">Địa chỉ</span><span>{_esc(address)}</span></div>')
+
+	if hours:
+		hours_summary, cleaned_hours = format_hours_summary(hours)
+		if hours_summary:
+			if len(cleaned_hours) > 1:
+				hour_items = "".join(f"<li>{_esc(h)}</li>" for h in cleaned_hours[:7])
+				hours_html = (
+					f'<div class="tb-detail-hours-summary">{_esc(hours_summary)}</div>'
+					'<details class="tb-hours-details">'
+					'<summary class="tb-hours-toggle">Xem giờ từng ngày</summary>'
+					f'<ul class="tb-detail-hours">{hour_items}</ul>'
+					"</details>"
+				)
+			else:
+				hours_html = f'<div class="tb-detail-hours-summary">{_esc(hours_summary)}</div>'
+			parts.append(f'<div class="tb-detail-block"><div class="tb-detail-label">Giờ mở cửa</div>{hours_html}</div>')
+
+	if is_food:
+		menu_items = [m for m in menu_highlights_raw if isinstance(m, dict) and str(m.get("title") or "").strip()]
+		if menu_items:
+			cards = []
+			for m in menu_items[:8]:
+				m_title = _esc(str(m.get("title") or "").strip())
+				m_price = _esc(str(m.get("price") or "").strip())
+				m_thumb_raw = _safe_http_url(m.get("thumbnail"))
+				m_thumb = sized_photo_url(m_thumb_raw, width=120, height=120) if m_thumb_raw else ""
+				img_html = (
+					f'<img class="tb-menu-img" src="{_esc(m_thumb)}" alt="{m_title}" '
+					'loading="lazy" referrerpolicy="no-referrer">'
+					if m_thumb
+					else ""
+				)
+				price_html = f'<span class="tb-menu-price">{m_price}</span>' if m_price else ""
+				cards.append(
+					f'<div class="tb-menu-item">{img_html}<div class="tb-menu-meta"><span class="tb-menu-title">{m_title}</span>{price_html}</div></div>'
+				)
+			menu_link_html = (
+				f'<a class="tb-detail-ext-link" href="{_esc(menu_url)}" target="_blank" rel="noopener noreferrer">Xem menu</a>'
+				if menu_url
+				else ""
+			)
+			parts.append(
+				'<div class="tb-detail-block">'
+				f'<div class="tb-detail-label">Menu nổi bật</div>'
+				f'<div class="tb-menu-list">{"".join(cards)}</div>'
+				f"{menu_link_html}"
+				"</div>"
+			)
+		elif menu_url:
+			parts.append(
+				'<div class="tb-detail-block">'
+				'<div class="tb-detail-label">Menu</div>'
+				f'<a class="tb-btn tb-btn-ghost tb-action-link" href="{_esc(menu_url)}" '
+				'target="_blank" rel="noopener noreferrer">Xem menu</a>'
+				"</div>"
+			)
+
+	if reviews:
+		rev_cards = []
+		for r in reviews:
+			author = _esc(str(r.get("author_first_name") or "Khách"))
+			r_rating = r.get("rating")
+			r_star = f'★ {float(r_rating):.1f}'.replace(".0", "") if isinstance(r_rating, (int, float)) else ""
+			r_date = str(r.get("relative_date") or "").strip()
+			r_text = str(r.get("text") or "").strip()
+			meta_parts = [f'<span class="tb-rev-author">{author}</span>']
+			if r_star:
+				meta_parts.append(f'<span class="tb-rev-star">{_esc(r_star)}</span>')
+			if r_date:
+				meta_parts.append(f'<span class="tb-rev-date">{_esc(r_date)}</span>')
+			more_btn = '<button type="button" class="tb-rev-more" data-action="toggle-review" hidden>Xem thêm</button>'
+			rev_cards.append(
+				'<div class="tb-rev">'
+				f'<div class="tb-rev-head">{"".join(meta_parts)}</div>'
+				f'<p class="tb-rev-text">{_esc(r_text)}</p>'
+				f"{more_btn}"
+				"</div>"
+			)
+		parts.append(
+			'<div class="tb-detail-block">'
+			f'<div class="tb-detail-label">Đánh giá gần đây</div>'
+			f"{''.join(rev_cards)}"
+			"</div>"
+		)
+
+	if maps_url:
+		parts.append(
+			'<div class="tb-detail-footer">'
+			f'<a class="tb-btn tb-btn-primary tb-action-link" href="{_esc(maps_url)}" '
+			'target="_blank" rel="noopener noreferrer">Mở trên Google Maps</a>'
+			"</div>"
+		)
+
+	return f'<div class="tb-detail-content">{"".join(parts)}</div>'
+
+
+def render_place_detail_error_html() -> str:
+	return (
+		'<div class="tb-detail-error">'
+		'<p>Không tải được thông tin địa điểm này</p>'
+		'<button type="button" class="tb-btn tb-btn-ghost" data-action="retry-detail">Thử lại</button>'
+		"</div>"
+	)
+
+
+def _build_place_detail_payload(place_detail: dict | None) -> dict | None:
+	if not isinstance(place_detail, dict):
+		return None
+	status = str(place_detail.get("status") or "")
+	key = str(place_detail.get("request_key") or "")
+	if status == "error":
+		return {
+			"request_key": key,
+			"status": "error",
+			"html": render_place_detail_error_html(),
+			"photos": [],
+		}
+	if status == "ready" and place_detail.get("details") is not None:
+		details = place_detail["details"]
+		is_food = bool(place_detail.get("is_food"))
+		price_text = str(place_detail.get("price_text") or "")
+		d_dict = details_to_dict(details) if isinstance(details, PlaceDetails) else dict(details)
+		max_photos = MAX_FOOD_PHOTOS if is_food else MAX_SIGHT_PHOTOS
+		safe_photos = [p for p in (_safe_http_url(u) for u in (d_dict.get("photos") or [])) if p][:max_photos]
+		return {
+			"request_key": key,
+			"status": "ready",
+			"html": render_place_detail_html(d_dict, is_food=is_food, price_text=price_text),
+			"photos": safe_photos,
+			"place_id": str(d_dict.get("place_id") or ""),
+		}
+	return None
+
+
 def build_catalog_payload(catalog: Sequence[Place]) -> list[dict]:
 	items: list[dict] = []
 	seen: set[str] = set()
@@ -519,80 +906,80 @@ def build_trip_board_payload(
 	start_date: date | None = None,
 	catalog: Sequence[Place] = (),
 	search_result: PlaceSearchResult | None = None,
+	transport: str = "motorbike",
+	trip_key: str = "",
+	selected_day_seq: int = 0,
+	place_detail: dict | None = None,
 ) -> dict:
 	"""Build JSON-serializable payload for the st.components.v2 trip board."""
 	is_all = selected_day == "all"
 	day_numbers = [d.day_number for d in itinerary.days]
-	if is_all:
-		days_to_show = list(itinerary.days)
-	else:
-		days_to_show = [d for d in itinerary.days if d.day_number == selected_day]
+	days_payload: list[dict] = []
+	all_markers: list[dict] = []
+	selected_sections_html: list[str] = []
+	selected_markers: list[dict] = []
 
-	sections_html: list[str] = []
-	markers: list[dict] = []
-
-	for day_idx, day in enumerate(days_to_show):
-		color = _day_color(day_idx, is_all)
+	for day_idx, day in enumerate(itinerary.days):
+		all_color = _day_color(day_idx, True)
+		cleaned_title = clean_day_title(day.title)
+		title_suffix = f" · {cleaned_title}" if cleaned_title else ""
+		heading = f"Ngày {day.day_number}{title_suffix}"
 		day_total_text = format_day_total(day.activities)
 		day_total_html = (
 			f'<div class="tb-day-total">{_esc(day_total_text)}</div>'
 			if day_total_text
 			else ""
 		)
-		header_html = ""
-		if is_all or day_total_html:
-			cleaned_title = clean_day_title(day.title)
-			title_suffix = f" · {cleaned_title}" if cleaned_title else ""
-			heading = f"Ngày {day.day_number}{title_suffix}"
-			warn_html = (
-				"".join(f'<div class="tb-warn">⚠️ {_esc(w)}</div>' for w in day.warnings)
-				if is_all
-				else ""
-			)
-			header_html = (
-				'<div class="tb-sec-head">'
-				f'<div class="tb-sec-title"><span class="tb-dot" style="background:{_esc(color)}"></span>'
-				f"{_esc(heading)}</div>"
-				f"{day_total_html}"
-				f"{warn_html}"
-				"</div>"
-			)
+		warn_html = "".join(f'<div class="tb-warn">{_esc(w)}</div>' for w in day.warnings)
+		all_header_html = (
+			'<div class="tb-sec-head">'
+			f'<div class="tb-sec-title"><span class="tb-dot" style="background:{_esc(all_color)}"></span>'
+			f"{_esc(heading)}</div>"
+			f"{day_total_html}"
+			f"{warn_html}"
+			"</div>"
+		)
+		all_cards_html, day_all_markers = _render_day_cards_and_legs(day, destination, all_color)
+		all_section_html = f'<section class="tb-section" data-day="{day.day_number}">{all_header_html}{all_cards_html}</section>'
 
-		cards: list[str] = []
-		for idx, activity in enumerate(day.activities):
-			card_id = f"d{day.day_number}-{idx}"
-			number = idx + 1
-			cards.append(
-				_render_activity_card(
-					card_id,
-					day.day_number,
-					idx,
-					number,
-					color,
-					activity,
-					destination,
-				)
-			)
-			if activity.lat is not None and activity.lon is not None:
-				pin_name = (activity.location or "").strip() or activity.title
-				markers.append(
-					{
-						"id": card_id,
-						"kind": "day",
-						"label": str(number),
-						"name": pin_name,
-						"lat": float(activity.lat),
-						"lon": float(activity.lon),
-						"color": color,
-					}
-				)
-			if idx < len(day.legs) and day.legs[idx] is not None:
-				leg = day.legs[idx]
-				km_label = f"{leg.km:.1f}".replace(".", ",")
-				cards.append(f'<div class="tb-leg">↓ {leg.minutes} phút · {km_label} km</div>')
+		single_header_html = (
+			'<div class="tb-sec-head">'
+			f'<div class="tb-sec-title"><span class="tb-dot" style="background:{_esc(SINGLE_DAY_COLOR)}"></span>'
+			f"{_esc(heading)}</div>"
+			f"{day_total_html}"
+			"</div>"
+		)
+		single_cards_html, _ = _render_day_cards_and_legs(day, destination, SINGLE_DAY_COLOR)
+		day_actions_html = _render_day_actions_html(day, destination, transport)
+		single_section_html = (
+			f'<section class="tb-section" data-day="{day.day_number}">'
+			f"{single_header_html}{single_cards_html}{day_actions_html}"
+			"</section>"
+		)
 
-		sections_html.append(f'<section class="tb-section">{header_html}{"".join(cards)}</section>')
+		days_payload.append(
+			{
+				"day_number": day.day_number,
+				"label": f"Ngày {day.day_number}",
+				"title": cleaned_title,
+				"color": all_color,
+				"all_html": all_section_html,
+				"single_html": single_section_html,
+				"markers": day_all_markers,
+			}
+		)
+		all_markers.extend(day_all_markers)
 
+		if is_all:
+			selected_sections_html.append(all_section_html)
+			selected_markers.extend(day_all_markers)
+		elif day.day_number == selected_day:
+			selected_sections_html.append(single_section_html)
+			for m in day_all_markers:
+				selected_markers.append({**m, "color": SINGLE_DAY_COLOR})
+
+	options_html = ""
+	option_markers: list[dict] = []
 	if itinerary.options:
 		opt_cards: list[str] = []
 		for idx, option in enumerate(itinerary.options):
@@ -611,18 +998,21 @@ def build_trip_board_payload(
 				)
 			)
 			if option.lat is not None and option.lon is not None:
-				markers.append(
-					{
-						"id": card_id,
-						"kind": "option",
-						"label": letter,
-						"name": option.name,
-						"lat": float(option.lat),
-						"lon": float(option.lon),
-						"color": "#d97706",
-					}
-				)
-		sections_html.append(
+				opt_marker = {
+					"id": card_id,
+					"kind": "option",
+					"day": None,
+					"label": letter,
+					"name": option.name,
+					"lat": float(option.lat),
+					"lon": float(option.lon),
+					"color": "#d97706",
+					"single_color": "#d97706",
+					"all_color": "#d97706",
+				}
+				option_markers.append(opt_marker)
+				selected_markers.append(opt_marker)
+		options_html = (
 			'<section class="tb-section tb-section-opt">'
 			'<div class="tb-sec-head">'
 			'<div class="tb-sec-title"><span class="tb-dot tb-dot-opt"></span>Gợi ý thêm</div>'
@@ -630,13 +1020,14 @@ def build_trip_board_payload(
 			f'{"".join(opt_cards)}'
 			"</section>"
 		)
+		selected_sections_html.append(options_html)
 
 	empty_card_html = (
 		'<div class="tb-empty">Chưa có hoạt động nào để hiển thị.</div>'
-		if not sections_html
+		if not selected_sections_html
 		else ""
 	)
-	list_html = "".join(sections_html) + empty_card_html
+	list_html = "".join(selected_sections_html) + empty_card_html
 
 	search_payload = None
 	if search_result is not None:
@@ -655,8 +1046,10 @@ def build_trip_board_payload(
 		}
 		view_key = f"search:{search_result.query}:{len(search_markers)}"
 	else:
-		day_marker_sig = ",".join(m["id"] for m in markers if m["kind"] == "day")
+		day_marker_sig = ",".join(m["id"] for m in selected_markers if m["kind"] == "day")
 		view_key = f"day:{selected_day}:{day_marker_sig}"
+
+	resolved_trip_key = trip_key or f"{normalize_name(destination)}:{start_date or ''}:{len(itinerary.days)}"
 
 	return {
 		"style_url": MAP_STYLE_URL,
@@ -664,44 +1057,66 @@ def build_trip_board_payload(
 		"maplibre_js_sri": MAPLIBRE_JS_SRI,
 		"webgl_fallback_text": WEBGL_FALLBACK_TEXT,
 		"destination": destination,
+		"trip_key": resolved_trip_key,
+		"day_options": ["all", *day_numbers],
 		"selected_day": selected_day,
+		"selected_day_seq": int(selected_day_seq),
 		"view_key": view_key,
+		"days": days_payload,
+		"options_html": options_html,
+		"option_markers": option_markers,
+		"all_markers": all_markers + option_markers,
 		"list_html": list_html,
-		"markers": markers,
+		"markers": selected_markers,
 		"search": search_payload,
 		"catalog": build_catalog_payload(catalog),
+		"place_detail": _build_place_detail_payload(place_detail),
 	}
 
 
 TRIP_BOARD_HTML = f"""
 <link rel="stylesheet" href="{MAPLIBRE_CSS_URL}" integrity="{MAPLIBRE_CSS_SRI}" crossorigin="">
-<div class="tb-wrap">
-	<div class="tb-list" id="tb-list"></div>
-	<div class="tb-map-col">
-		<div class="tb-map-box">
-			<div class="tb-search-wrap" id="tb-search-wrap">
-				<div class="tb-search-bar">
-					<span class="tb-search-icon" aria-hidden="true">🔍</span>
-					<input
-						type="text"
-						class="tb-search-input"
-						id="tb-search-input"
-						placeholder="Tìm quán, điểm tham quan…"
-						autocomplete="off"
-						aria-label="Tìm quán, điểm tham quan"
-					>
-					<button type="button" class="tb-search-clear" id="tb-search-clear" hidden aria-label="Xóa tìm kiếm">✕</button>
+<div class="tb-root">
+	<div class="tb-tabs-bar">
+		<div class="tb-tabs" id="tb-tabs" role="tablist" aria-label="Chọn ngày">
+			<div class="tb-tab-indicator" id="tb-tab-indicator" aria-hidden="true"></div>
+		</div>
+	</div>
+	<div class="tb-wrap">
+		<div class="tb-list" id="tb-list"></div>
+		<div class="tb-map-col">
+			<div class="tb-map-box">
+				<div class="tb-search-wrap" id="tb-search-wrap">
+					<div class="tb-search-bar">
+						<span class="tb-search-icon" aria-hidden="true">{_SEARCH_SVG}</span>
+						<input
+							type="text"
+							class="tb-search-input"
+							id="tb-search-input"
+							placeholder="Tìm quán, điểm tham quan…"
+							autocomplete="off"
+							aria-label="Tìm quán, điểm tham quan"
+						>
+						<button type="button" class="tb-search-clear" id="tb-search-clear" hidden aria-label="Xóa tìm kiếm">✕</button>
+					</div>
+					<div class="tb-suggest" id="tb-suggest" hidden role="listbox"></div>
 				</div>
-				<div class="tb-suggest" id="tb-suggest" hidden role="listbox"></div>
+				<div id="tb-map"></div>
+				<div class="tb-map-empty" id="tb-map-empty">Chưa có tọa độ để vẽ bản đồ.</div>
 			</div>
-			<div id="tb-map"></div>
-			<div class="tb-map-empty" id="tb-map-empty">Chưa có tọa độ để vẽ bản đồ.</div>
+			<div class="tb-legend">
+				<span class="tb-legend-item"><span class="tb-legend-pin">1</span>Điểm trong lịch</span>
+				<span class="tb-legend-item"><span class="tb-legend-pin tb-legend-pin-opt">A</span>Gợi ý thêm (chưa có trong lịch)</span>
+				<span class="tb-legend-item" id="tb-legend-search" hidden><span class="tb-legend-pin tb-legend-pin-search">1</span>Kết quả tìm</span>
+			</div>
 		</div>
-		<div class="tb-legend">
-			<span class="tb-legend-item"><span class="tb-legend-pin">1</span>Điểm trong lịch</span>
-			<span class="tb-legend-item"><span class="tb-legend-pin tb-legend-pin-opt">A</span>Gợi ý thêm (chưa có trong lịch)</span>
-			<span class="tb-legend-item" id="tb-legend-search" hidden><span class="tb-legend-pin tb-legend-pin-search">1</span>Kết quả tìm</span>
-		</div>
+	</div>
+	<div class="tb-lightbox" id="tb-lightbox" hidden role="dialog" aria-modal="true" aria-label="Xem ảnh địa điểm">
+		<button type="button" class="tb-lb-close" id="tb-lb-close" aria-label="Đóng ảnh">✕</button>
+		<button type="button" class="tb-lb-nav tb-lb-prev" id="tb-lb-prev" aria-label="Ảnh trước">‹</button>
+		<img class="tb-lb-img" id="tb-lb-img" alt="Ảnh địa điểm" referrerpolicy="no-referrer">
+		<button type="button" class="tb-lb-nav tb-lb-next" id="tb-lb-next" aria-label="Ảnh tiếp theo">›</button>
+		<div class="tb-lb-count" id="tb-lb-count"></div>
 	</div>
 </div>
 """
@@ -714,6 +1129,70 @@ TRIP_BOARD_CSS = """
 	font-family: "Be Vietnam Pro", system-ui, -apple-system, sans-serif;
 }
 * { box-sizing: border-box; }
+.tb-root {
+	width: 100%;
+	color: #16302a;
+	font-family: "Be Vietnam Pro", system-ui, -apple-system, sans-serif;
+}
+/* Day tabs with sliding indicator */
+.tb-tabs-bar {
+	margin: 0 0 10px;
+}
+.tb-tabs {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	max-width: 100%;
+	overflow-x: auto;
+	padding: 4px;
+	border-radius: 11px;
+	background: #eef4f1;
+	border: 1px solid #d6e3dc;
+	scrollbar-width: none;
+}
+.tb-tabs::-webkit-scrollbar { display: none; }
+.tb-tab-indicator {
+	position: absolute;
+	top: 4px;
+	bottom: 4px;
+	left: 0;
+	border-radius: 8px;
+	background: #ffffff;
+	border: 1px solid #c2d4cb;
+	box-shadow: 0 1px 3px rgba(22, 48, 42, 0.08);
+	pointer-events: none;
+	transform: translateX(4px);
+	width: 0;
+	transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), width 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+	z-index: 0;
+}
+.tb-tab {
+	position: relative;
+	z-index: 1;
+	flex: 0 0 auto;
+	border: none;
+	background: transparent;
+	color: #4f6660;
+	font-family: inherit;
+	font-size: 13px;
+	font-weight: 500;
+	line-height: 1.3;
+	padding: 6px 12px;
+	border-radius: 8px;
+	cursor: pointer;
+	white-space: nowrap;
+	transition: color 0.16s ease;
+}
+.tb-tab:hover { color: #16302a; }
+.tb-tab:focus-visible {
+	outline: 2px solid #1f6f5c;
+	outline-offset: -2px;
+}
+.tb-tab.is-active {
+	color: #1f6f5c;
+	font-weight: 700;
+}
 .tb-wrap {
 	container-type: inline-size;
 	container-name: tb;
@@ -732,13 +1211,358 @@ TRIP_BOARD_CSS = """
 	height: 636px;
 	overflow-y: auto;
 	padding-right: 8px;
+	padding-bottom: 72px;
 	scrollbar-gutter: stable;
 	scrollbar-width: thin;
 	scrollbar-color: #c2d4cb transparent;
+	opacity: 1;
+	transform: translateY(0);
+}
+.tb-list.is-leaving {
+	opacity: 0;
+	transform: translateY(8px);
+	transition: opacity 150ms ease, transform 150ms ease;
+}
+.tb-list.is-entering {
+	opacity: 0;
+	transform: translateY(8px);
+	transition: none;
+}
+.tb-list.is-entered {
+	opacity: 1;
+	transform: translateY(0);
+	transition: opacity 250ms ease, transform 250ms ease;
 }
 .tb-list::-webkit-scrollbar { width: 6px; }
 .tb-list::-webkit-scrollbar-thumb { background: #c2d4cb; border-radius: 999px; }
 .tb-list::-webkit-scrollbar-track { background: transparent; }
+
+/* Inline accordion panel directly under the clicked card (height transition ~250ms) */
+.tb-card.is-expanded {
+	border-color: #1f6f5c;
+	background: #f4f9f7;
+	border-bottom-left-radius: 0;
+	border-bottom-right-radius: 0;
+	border-bottom-color: #d6e3dc;
+}
+.tb-accordion {
+	display: grid;
+	grid-template-rows: 0fr;
+	opacity: 0;
+	margin: 0;
+	transition: grid-template-rows 250ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease;
+}
+.tb-accordion.is-open {
+	grid-template-rows: 1fr;
+	opacity: 1;
+}
+.tb-accordion-inner {
+	overflow: hidden;
+	min-height: 0;
+}
+.tb-accordion-body {
+	background: #fbfcfb;
+	border: 1px solid #1f6f5c;
+	border-top: none;
+	border-radius: 0 0 12px 12px;
+	padding: 12px;
+	box-shadow: 0 4px 12px rgba(22, 48, 42, 0.08);
+}
+.tb-accordion + .tb-card { margin-top: 8px; }
+.tb-accordion + .tb-leg { margin-top: 4px; }
+.tb-detail-content {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+.tb-detail-meta { display: flex; gap: 6px; align-items: center; }
+.tb-detail-title {
+	margin: 0;
+	font-size: 17px;
+	font-weight: 700;
+	color: #16302a;
+	line-height: 1.3;
+}
+.tb-detail-sub {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 8px;
+	font-size: 13px;
+	color: #35524b;
+}
+.tb-detail-price-lvl-row { display: flex; align-items: center; }
+.tb-detail-price-lvl {
+	padding: 2px 8px;
+	border-radius: 6px;
+	background: #eef4f1;
+	color: #35524b;
+	font-size: 12px;
+	font-weight: 500;
+}
+.tb-detail-price {
+	font-size: 13px;
+	font-weight: 600;
+	color: #1f6f5c;
+	font-variant-numeric: tabular-nums;
+}
+.tb-detail-photos {
+	display: flex;
+	gap: 8px;
+	overflow-x: auto;
+	padding-bottom: 4px;
+	scrollbar-width: thin;
+}
+.tb-detail-photo-btn {
+	flex: 0 0 160px;
+	height: 112px;
+	padding: 0;
+	border: 1px solid #d6e3dc;
+	border-radius: 10px;
+	overflow: hidden;
+	background: #eef4f1;
+	cursor: zoom-in;
+}
+.tb-detail-photo-btn:focus-visible {
+	outline: 2px solid #1f6f5c;
+	outline-offset: 2px;
+}
+.tb-detail-photo {
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+	display: block;
+}
+.tb-detail-desc {
+	margin: 0;
+	font-size: 13.5px;
+	line-height: 1.5;
+	color: #16302a;
+}
+.tb-detail-auto {
+	font-size: 11.5px;
+	color: #6b7f79;
+	font-style: italic;
+}
+.tb-detail-row {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	font-size: 13px;
+	line-height: 1.45;
+	color: #35524b;
+}
+.tb-detail-block {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	padding-top: 8px;
+	border-top: 1px solid #e5eeea;
+}
+.tb-detail-label {
+	font-size: 12.5px;
+	font-weight: 600;
+	color: #35524b;
+}
+.tb-detail-hours-summary {
+	font-size: 12.5px;
+	line-height: 1.45;
+	color: #16302a;
+}
+.tb-hours-details {
+	margin-top: 2px;
+}
+.tb-hours-toggle {
+	cursor: pointer;
+	font-size: 12px;
+	font-weight: 600;
+	color: #1f6f5c;
+	list-style: none;
+	display: inline-block;
+}
+.tb-hours-toggle::-webkit-details-marker { display: none; }
+.tb-hours-toggle:hover { text-decoration: underline; }
+.tb-detail-hours {
+	margin: 4px 0 0;
+	padding-left: 16px;
+	font-size: 12.5px;
+	line-height: 1.45;
+	color: #35524b;
+}
+.tb-menu-list {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+	gap: 8px;
+}
+.tb-menu-item {
+	display: flex;
+	gap: 8px;
+	align-items: center;
+	padding: 6px;
+	background: #ffffff;
+	border: 1px solid #d6e3dc;
+	border-radius: 9px;
+}
+.tb-menu-img {
+	width: 44px;
+	height: 44px;
+	border-radius: 6px;
+	object-fit: cover;
+	flex-shrink: 0;
+}
+.tb-menu-meta {
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+.tb-menu-title {
+	font-size: 12.5px;
+	font-weight: 600;
+	color: #16302a;
+	overflow-wrap: break-word;
+}
+.tb-menu-price {
+	font-size: 11.5px;
+	color: #1f6f5c;
+	font-variant-numeric: tabular-nums;
+}
+.tb-detail-ext-link {
+	align-self: flex-start;
+	font-size: 12.5px;
+	font-weight: 600;
+	color: #1f6f5c;
+	text-decoration: none;
+}
+.tb-detail-ext-link:hover { text-decoration: underline; }
+.tb-rev {
+	padding: 8px 10px;
+	background: #ffffff;
+	border: 1px solid #d6e3dc;
+	border-radius: 10px;
+}
+.tb-rev-head {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin-bottom: 4px;
+	font-size: 12px;
+}
+.tb-rev-author { font-weight: 700; color: #16302a; }
+.tb-rev-star { color: #35524b; font-weight: 600; }
+.tb-rev-date { color: #6b7f79; }
+.tb-rev-text {
+	margin: 0;
+	font-size: 12.5px;
+	line-height: 1.45;
+	color: #35524b;
+	display: -webkit-box;
+	-webkit-line-clamp: 4;
+	-webkit-box-orient: vertical;
+	overflow: hidden;
+}
+.tb-rev-text.is-expanded {
+	display: block;
+	-webkit-line-clamp: unset;
+}
+.tb-rev-more {
+	margin-top: 4px;
+	padding: 0;
+	border: none;
+	background: transparent;
+	color: #1f6f5c;
+	font-family: inherit;
+	font-size: 12px;
+	font-weight: 600;
+	cursor: pointer;
+}
+.tb-rev-more:hover { text-decoration: underline; }
+.tb-detail-footer { padding-top: 6px; }
+.tb-detail-error {
+	padding: 18px 14px;
+	border-radius: 10px;
+	background: #fef2f2;
+	border: 1px solid #fecaca;
+	color: #991b1b;
+	font-size: 13px;
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	align-items: flex-start;
+}
+.tb-detail-error p { margin: 0; }
+.tb-skel-wrap { display: flex; flex-direction: column; gap: 10px; padding: 4px 0; }
+.tb-skel {
+	border-radius: 8px;
+	background: linear-gradient(90deg, #e7efeb 25%, #f2f7f4 50%, #e7efeb 75%);
+	background-size: 200% 100%;
+	animation: tb-shimmer 1.2s ease-in-out infinite;
+}
+.tb-skel-title { height: 22px; width: 70%; }
+.tb-skel-sub { height: 14px; width: 42%; }
+.tb-skel-photos { display: flex; gap: 8px; }
+.tb-skel-photo { height: 108px; flex: 1 1 0; border-radius: 10px; }
+.tb-skel-line { height: 13px; width: 100%; }
+.tb-skel-line.short { width: 65%; }
+@keyframes tb-shimmer {
+	0% { background-position: 200% 0; }
+	100% { background-position: -200% 0; }
+}
+
+/* Lightbox */
+.tb-lightbox {
+	position: fixed;
+	inset: 0;
+	z-index: 999999;
+	background: rgba(15, 29, 25, 0.9);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: 24px;
+}
+.tb-lightbox[hidden] { display: none; }
+.tb-lb-img {
+	max-width: min(92vw, 1080px);
+	max-height: 84vh;
+	border-radius: 10px;
+	object-fit: contain;
+	box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+}
+.tb-lb-close,
+.tb-lb-nav {
+	position: absolute;
+	border: 1px solid rgba(255, 255, 255, 0.25);
+	background: rgba(22, 48, 42, 0.72);
+	color: #ffffff;
+	width: 42px;
+	height: 42px;
+	border-radius: 999px;
+	font-size: 20px;
+	line-height: 1;
+	cursor: pointer;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+}
+.tb-lb-close:hover,
+.tb-lb-nav:hover { background: rgba(31, 111, 92, 0.95); }
+.tb-lb-close { top: 18px; right: 18px; font-size: 16px; }
+.tb-lb-prev { left: 18px; top: 50%; transform: translateY(-50%); }
+.tb-lb-next { right: 18px; top: 50%; transform: translateY(-50%); }
+.tb-lb-count {
+	position: absolute;
+	bottom: 18px;
+	left: 50%;
+	transform: translateX(-50%);
+	color: #ffffff;
+	font-size: 13px;
+	font-weight: 500;
+	background: rgba(22, 48, 42, 0.72);
+	padding: 4px 12px;
+	border-radius: 999px;
+}
+
 .tb-map-col {
 	flex: 1 1 55%;
 	min-width: 0;
@@ -774,13 +1598,13 @@ TRIP_BOARD_CSS = """
 	font-size: 13px;
 	background: #eef4f1;
 }
-/* Search overlay on top of map */
+/* Search overlay on top of map; leave top-right clear for zoom controls */
 .tb-search-wrap {
 	position: absolute;
 	top: 10px;
 	left: 10px;
-	right: 10px;
-	max-width: 390px;
+	right: 54px;
+	max-width: min(390px, calc(100% - 64px));
 	z-index: 12;
 }
 .tb-search-bar {
@@ -798,10 +1622,12 @@ TRIP_BOARD_CSS = """
 	box-shadow: 0 0 0 2px rgba(31, 111, 92, 0.18), 0 3px 12px rgba(22, 48, 42, 0.16);
 }
 .tb-search-icon {
-	font-size: 14px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	color: #4f6660;
 	line-height: 1;
 	flex-shrink: 0;
-	opacity: 0.75;
 }
 .tb-search-input {
 	flex: 1 1 auto;
@@ -905,6 +1731,7 @@ TRIP_BOARD_CSS = """
 	cursor: pointer;
 }
 .tb-back-btn:hover { background: #eef4f1; border-color: #1f6f5c; color: #1f6f5c; }
+.tb-back-btn:focus-visible { outline: 2px solid #1f6f5c; outline-offset: 2px; }
 .tb-search-head-title {
 	display: flex;
 	align-items: baseline;
@@ -1011,14 +1838,50 @@ TRIP_BOARD_CSS = """
 }
 .tb-warn {
 	margin-top: 4px;
-	padding: 4px 8px;
-	border-radius: 6px;
+	padding: 6px 10px;
+	border-radius: 8px;
 	background: #fffbeb;
 	border: 1px solid #f59e0b66;
 	color: #92400e;
 	font-size: 12px;
-	line-height: 1.35;
+	line-height: 1.4;
 }
+.tb-day-actions {
+	margin-top: 12px;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+.tb-day-links {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+.tb-action-link {
+	display: inline-flex;
+	align-items: center;
+	text-decoration: none;
+}
+.tb-suggestion {
+	padding: 10px 12px;
+	border-radius: 10px;
+	background: #eef4f1;
+	border: 1px solid #c2d4cb;
+	color: #16302a;
+	font-size: 12.5px;
+	line-height: 1.45;
+}
+.tb-suggestion-title {
+	font-weight: 700;
+	margin-bottom: 4px;
+}
+.tb-suggestion-list {
+	margin: 0 0 8px 16px;
+	padding: 0;
+	font-size: 12px;
+	color: #35524b;
+}
+.tb-suggestion-list li { margin-bottom: 2px; }
 .tb-card {
 	display: flex;
 	gap: 12px;
@@ -1317,8 +2180,18 @@ a.tb-title:focus-visible {
 	font-weight: 700;
 	border: 2px solid #ffffff;
 	box-shadow: 0 2px 6px rgba(22, 48, 42, 0.32);
-	transition: transform 0.14s ease, background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+	opacity: 1;
+	transition: opacity 0.18s ease, transform 0.14s ease, background-color 0.18s ease, color 0.14s ease, border-color 0.14s ease;
 	font-variant-numeric: tabular-nums;
+}
+.tb-pin-wrap.is-dimmed {
+	pointer-events: none;
+}
+.tb-pin-wrap.is-dimmed .tb-pin {
+	opacity: 0;
+}
+.tb-pin-wrap.is-soft-dimmed .tb-pin {
+	opacity: 0.35;
 }
 .tb-pin-opt {
 	background: #fffbeb;
@@ -1333,6 +2206,7 @@ a.tb-title:focus-visible {
 }
 .tb-pin-wrap.is-active .tb-pin {
 	transform: scale(1.32);
+	opacity: 1 !important;
 	background: #ffffff !important;
 	color: #16302a !important;
 	border: 2.5px solid #16302a !important;
@@ -1403,6 +2277,7 @@ a.tb-title:focus-visible {
 		max-height: none;
 		overflow-y: visible;
 		padding-right: 0;
+		padding-bottom: 72px;
 	}
 	.tb-map-col {
 		flex: none;
@@ -1415,6 +2290,7 @@ a.tb-title:focus-visible {
 		max-height: 440px;
 	}
 	.tb-search-wrap {
+		right: 54px;
 		max-width: none;
 	}
 	.tb-search-input {
@@ -1430,7 +2306,18 @@ a.tb-title:focus-visible {
 	}
 }
 @media (prefers-reduced-motion: reduce) {
-	.tb-card, .tb-pin, .tb-btn { transition: none; }
+	.tb-card,
+	.tb-pin,
+	.tb-btn,
+	.tb-tab,
+	.tb-tab-indicator,
+	.tb-accordion,
+	.tb-list.is-leaving,
+	.tb-list.is-entering,
+	.tb-list.is-entered {
+		transition: none !important;
+	}
+	.tb-skel { animation: none !important; }
 }
 """
 
@@ -1460,6 +2347,15 @@ function loadMapLibre(url, sri) {
 	return window.__tbMapLibrePromise;
 }
 
+function shortHash(str) {
+	var h = 5381;
+	var s = String(str || "");
+	for (var i = 0; i < s.length; i++) {
+		h = ((h << 5) + h) ^ s.charCodeAt(i);
+	}
+	return (h >>> 0).toString(36);
+}
+
 function normVi(text) {
 	return String(text || "")
 		.toLowerCase()
@@ -1468,6 +2364,16 @@ function normVi(text) {
 		.replace(/[\u0300-\u036f]/g, "")
 		.replace(/[^a-z0-9]+/g, " ")
 		.trim();
+}
+
+function escText(str) {
+	var d = document.createElement("div");
+	d.textContent = String(str || "");
+	return d.innerHTML;
+}
+
+function easeInOutCubic(t) {
+	return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 }
 
 function hasWebGL() {
@@ -1480,65 +2386,148 @@ function hasWebGL() {
 	}
 }
 
+function storageKey(tripKey) {
+	return "tb_selected_day:" + String(tripKey || "default");
+}
+
+function readStoredDay(tripKey, expectedSeq) {
+	try {
+		var raw = window.sessionStorage.getItem(storageKey(tripKey));
+		if (!raw) return null;
+		var parsed = JSON.parse(raw);
+		if (parsed && parsed.seq === expectedSeq) return parsed.day;
+	} catch (e) {}
+	return null;
+}
+
+function writeStoredDay(tripKey, day, seq) {
+	try {
+		window.sessionStorage.setItem(storageKey(tripKey), JSON.stringify({ day: day, seq: seq }));
+	} catch (e) {}
+}
+
+function formatDaySkeletonHtml() {
+	return (
+		'<div class="tb-detail-content">' +
+		'<div class="tb-skel-wrap" aria-busy="true" aria-label="Đang tải thông tin địa điểm">' +
+		'<div class="tb-skel-photos"><div class="tb-skel tb-skel-photo"></div><div class="tb-skel tb-skel-photo"></div></div>' +
+		'<div class="tb-skel tb-skel-line"></div>' +
+		'<div class="tb-skel tb-skel-line"></div>' +
+		'<div class="tb-skel tb-skel-line short"></div>' +
+		"</div></div>"
+	);
+}
+
+function prefersReducedMotion() {
+	return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+}
+
 export default function(component) {
 	var data = component.data || {};
 	var root = component.parentElement;
 	if (!root) return;
 
 	var state = root.__tbState;
-	var reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+	function resolveDayValue(candidate, dayOptions) {
+		if (candidate === "all") return "all";
+		var num = parseInt(String(candidate), 10);
+		if (!isNaN(num) && dayOptions.indexOf(num) !== -1) return num;
+		if (dayOptions.indexOf("all") !== -1 && dayOptions.length > 1) return dayOptions[1];
+		return dayOptions.length ? dayOptions[0] : "all";
+	}
 
 	if (!state) {
 		state = {
 			seq: 0,
+			animGen: 0,
+			animTimers: [],
+			listAnimGen: 0,
+			listAnimTimer: 0,
 			map: null,
 			mapInitialized: false,
 			mapInitPending: false,
 			markers: [],
 			markerById: {},
+			markerMetaById: {},
 			wrapById: {},
 			tipById: {},
 			baseZById: {},
 			cardById: {},
 			activeId: null,
 			lastViewKey: null,
+			lastTripKey: null,
+			lastDaySeq: -1,
+			lastTabsSig: "",
+			lastListSig: "",
 			lastSearchOpen: false,
 			lastSearchQuery: "",
+			selectedDay: "all",
 			catalog: [],
 			suggestions: [],
 			hiIndex: -1,
+			openCardId: null,
+			openCardIdentity: null,
+			detailReqKey: "",
+			detailReqPayload: null,
+			lastRenderedDetailKey: "",
+			detailBodyHtml: "",
+			detailPhotos: [],
+			accGen: 0,
+			accRemoveTimer: 0,
+			lightboxIdx: 0,
 			setTriggerValue: component.setTriggerValue,
 			data: data,
 		};
 		root.__tbState = state;
 
-		var listEl = root.querySelector("#tb-list");
-		var mapEl = root.querySelector("#tb-map");
-		var emptyEl = root.querySelector("#tb-map-empty");
-		var searchWrap = root.querySelector("#tb-search-wrap");
-		var searchInput = root.querySelector("#tb-search-input");
-		var searchClear = root.querySelector("#tb-search-clear");
-		var suggestEl = root.querySelector("#tb-suggest");
-		var legendSearchEl = root.querySelector("#tb-legend-search");
-
 		state.els = {
-			listEl: listEl,
-			mapEl: mapEl,
-			emptyEl: emptyEl,
-			searchWrap: searchWrap,
-			searchInput: searchInput,
-			searchClear: searchClear,
-			suggestEl: suggestEl,
-			legendSearchEl: legendSearchEl,
+			tabsEl: root.querySelector("#tb-tabs"),
+			tabIndicatorEl: root.querySelector("#tb-tab-indicator"),
+			listEl: root.querySelector("#tb-list"),
+			mapEl: root.querySelector("#tb-map"),
+			emptyEl: root.querySelector("#tb-map-empty"),
+			searchWrap: root.querySelector("#tb-search-wrap"),
+			searchInput: root.querySelector("#tb-search-input"),
+			searchClear: root.querySelector("#tb-search-clear"),
+			suggestEl: root.querySelector("#tb-suggest"),
+			legendSearchEl: root.querySelector("#tb-legend-search"),
+			lightboxEl: root.querySelector("#tb-lightbox"),
+			lbImgEl: root.querySelector("#tb-lb-img"),
+			lbCountEl: root.querySelector("#tb-lb-count"),
+			lbCloseEl: root.querySelector("#tb-lb-close"),
+			lbPrevEl: root.querySelector("#tb-lb-prev"),
+			lbNextEl: root.querySelector("#tb-lb-next"),
 		};
+
+		var els0 = state.els;
 
 		state.emit = function(type, extra) {
 			state.seq += 1;
 			var evId = Date.now().toString(36) + "-" + state.seq + "-" + Math.random().toString(36).slice(2, 7);
-			var payload = Object.assign({ id: evId, type: type }, extra || {});
+			var payload = Object.assign({ id: evId, type: type, selected_day: state.selectedDay }, extra || {});
 			if (state.setTriggerValue) {
 				state.setTriggerValue("action", payload);
 			}
+		};
+
+		state.cancelMapAnim = function() {
+			state.animGen += 1;
+			for (var i = 0; i < state.animTimers.length; i++) {
+				clearTimeout(state.animTimers[i]);
+			}
+			state.animTimers = [];
+			if (state.map && state.map.stop) {
+				try { state.map.stop(); } catch (e) {}
+			}
+		};
+
+		state.scheduleAnim = function(gen, ms, fn) {
+			var tid = setTimeout(function() {
+				if (gen !== state.animGen || !root.isConnected) return;
+				fn();
+			}, ms);
+			state.animTimers.push(tid);
 		};
 
 		state.isComfortablyInView = function(ll) {
@@ -1570,10 +2559,10 @@ export default function(component) {
 			var card = state.cardById[state.activeId];
 			if (card) {
 				card.classList.add("is-active");
-				if (opts.scrollCard && listEl) {
+				if (opts.scrollCard && els0.listEl) {
 					card.scrollIntoView({
 						block: "nearest",
-						behavior: reduceMotion ? "auto" : "smooth",
+						behavior: prefersReducedMotion() ? "auto" : "smooth",
 					});
 				}
 			}
@@ -1587,92 +2576,638 @@ export default function(component) {
 				if (opts.panMap && state.map) {
 					var ll = marker.getLngLat();
 					if (!state.isComfortablyInView(ll)) {
-						state.map.panTo(ll, { duration: reduceMotion ? 0 : 250 });
+						state.map.panTo(ll, { duration: prefersReducedMotion() ? 0 : 250 });
 					}
 				}
 			}
 		};
 
-		// Card hover/focus delegation (no Streamlit rerun on hover).
-		listEl.addEventListener("mouseover", function(ev) {
+		state.updateTabIndicator = function() {
+			var tabsEl = els0.tabsEl;
+			var ind = els0.tabIndicatorEl;
+			if (!tabsEl || !ind) return;
+			var activeBtn = tabsEl.querySelector(".tb-tab.is-active");
+			if (!activeBtn) {
+				ind.style.width = "0px";
+				return;
+			}
+			ind.style.width = activeBtn.offsetWidth + "px";
+			ind.style.transform = "translateX(" + activeBtn.offsetLeft + "px)";
+		};
+
+		state.updateReviewClampButtons = function() {
+			els0.listEl.querySelectorAll(".tb-rev").forEach(function(rev) {
+				var textEl = rev.querySelector(".tb-rev-text");
+				var btnEl = rev.querySelector(".tb-rev-more");
+				if (!textEl || !btnEl) return;
+				if (textEl.classList.contains("is-expanded")) {
+					btnEl.hidden = false;
+					btnEl.textContent = "Thu gọn";
+					return;
+				}
+				var clamped = textEl.scrollHeight > textEl.clientHeight + 2;
+				btnEl.hidden = !clamped;
+				btnEl.textContent = "Xem thêm";
+			});
+		};
+
+		state.matchesOpenIdentity = function(cardEl) {
+			if (!cardEl || !state.openCardIdentity) return false;
+			var cidPid = cardEl.getAttribute("data-place-id") || "";
+			var cidName = cardEl.getAttribute("data-place-name") || "";
+			return cidPid === (state.openCardIdentity.place_id || "") && cidName === (state.openCardIdentity.name || "");
+		};
+
+		state.bindListImagesAndCards = function() {
+			function showPlaceholder(img) {
+				img.style.display = "none";
+				var next = img.nextElementSibling;
+				if (next && next.classList.contains("tb-placeholder")) next.hidden = false;
+			}
+			els0.listEl.querySelectorAll(".tb-img").forEach(function(img) {
+				img.addEventListener("error", function() { showPlaceholder(img); });
+				if (img.complete && img.naturalWidth === 0) showPlaceholder(img);
+			});
+			state.cardById = {};
+			els0.listEl.querySelectorAll(".tb-card[data-id]").forEach(function(card) {
+				var cid = card.getAttribute("data-id");
+				state.cardById[cid] = card;
+				card.setAttribute("aria-expanded", "false");
+			});
+			// Re-attach open accordion only if positional card_id still refers to the same place.
+			if (state.openCardId && state.detailBodyHtml) {
+				var targetCard = state.cardById[state.openCardId];
+				if (targetCard && state.matchesOpenIdentity(targetCard)) {
+					state.mountAccordionAfterCard(targetCard, state.detailBodyHtml, false);
+					if (state.markerById[state.openCardId]) {
+						state.setActive(state.openCardId, { panMap: false });
+					}
+				} else {
+					state.openCardId = null;
+					state.openCardIdentity = null;
+					state.detailReqKey = "";
+					state.detailReqPayload = null;
+					state.lastRenderedDetailKey = "";
+					state.detailBodyHtml = "";
+					state.detailPhotos = [];
+				}
+			}
+		};
+
+		state.buildListHtmlForDay = function(dayVal, d) {
+			if (d.search) return d.search.results_html || "";
+			var days = Array.isArray(d.days) ? d.days : [];
+			var out = [];
+			if (dayVal === "all") {
+				for (var i = 0; i < days.length; i++) out.push(days[i].all_html || "");
+			} else {
+				for (var j = 0; j < days.length; j++) {
+					if (days[j].day_number === dayVal) {
+						out.push(days[j].single_html || "");
+						break;
+					}
+				}
+			}
+			if (d.options_html) out.push(d.options_html);
+			var htmlStr = out.join("");
+			return htmlStr || '<div class="tb-empty">Chưa có hoạt động nào để hiển thị.</div>';
+		};
+
+		state.getMarkersForDay = function(dayVal, d) {
+			var all = Array.isArray(d.all_markers) ? d.all_markers : [];
+			var filtered = [];
+			for (var i = 0; i < all.length; i++) {
+				var m = all[i];
+				if (m.kind === "option") {
+					filtered.push(m);
+				} else if (dayVal === "all" || m.day === dayVal) {
+					filtered.push(m);
+				}
+			}
+			return filtered;
+		};
+
+		state.applyMarkerVisibilityForDay = function(dayVal) {
+			Object.keys(state.markerMetaById).forEach(function(id) {
+				var m = state.markerMetaById[id];
+				var wrap = state.wrapById[id];
+				if (!wrap) return;
+				var pin = wrap.querySelector(".tb-pin");
+				if (m.kind === "search" || m.kind === "option") {
+					wrap.classList.remove("is-dimmed", "is-soft-dimmed");
+					return;
+				}
+				var visible = dayVal === "all" || m.day === dayVal;
+				wrap.classList.toggle("is-dimmed", !visible);
+				wrap.classList.remove("is-soft-dimmed");
+				if (pin) {
+					pin.style.background = dayVal === "all" ? (m.all_color || m.color) : (m.single_color || "#1f6f5c");
+				}
+			});
+		};
+
+		state.fitListInstant = function(fitList) {
+			if (!state.map || !fitList || !fitList.length) return;
+			if (fitList.length === 1) {
+				state.map.jumpTo({ center: [fitList[0].lon, fitList[0].lat], zoom: 14, pitch: 0 });
+				return;
+			}
+			var bounds = new window.maplibregl.LngLatBounds();
+			fitList.forEach(function(m) { bounds.extend([m.lon, m.lat]); });
+			state.map.fitBounds(bounds, {
+				padding: { top: 72, bottom: 44, left: 44, right: 44 },
+				maxZoom: 15,
+				pitch: 0,
+				duration: 0,
+			});
+		};
+
+		state.runGtaDayTransition = function(prevDay, nextDay) {
+			var d = state.data || {};
+			var nextAll = state.getMarkersForDay(nextDay, d);
+			var nextDayOnly = nextAll.filter(function(m) { return m.kind !== "option"; });
+			var targetList = nextDayOnly.length ? nextDayOnly : nextAll;
+			state.currentFitList = targetList;
+
+			// Always cancel in-flight animations and update pin visibility even if target day has no pins.
+			state.cancelMapAnim();
+			state.applyMarkerVisibilityForDay(nextDay);
+			if (!state.map || !targetList.length) return;
+			if (!els0.mapEl || els0.mapEl.clientWidth === 0 || els0.mapEl.clientHeight === 0) return;
+
+			// Ensure canvas dimensions match container before animating (avoids blank tile rectangles).
+			state.map.resize();
+			var myGen = state.animGen;
+
+			if (prefersReducedMotion()) {
+				state.fitListInstant(targetList);
+				return;
+			}
+
+			// Restore previous day pins briefly during pull-out so fade transition reads clearly.
+			state.applyMarkerVisibilityForDay(prevDay);
+
+			var prevAll = state.getMarkersForDay(prevDay, d);
+			var prevDayOnly = prevAll.filter(function(m) { return m.kind !== "option"; });
+			var unionList = prevDayOnly.concat(targetList);
+			if (!unionList.length) unionList = Array.isArray(d.all_markers) ? d.all_markers : targetList;
+
+			// 1. Pull out wide (pitch 0, slightly lower zoom kept close so tiles stay loaded, ~650ms ease-in-out).
+			var unionBounds = new window.maplibregl.LngLatBounds();
+			unionList.forEach(function(m) { unionBounds.extend([m.lon, m.lat]); });
+			var wideCam = state.map.cameraForBounds
+				? state.map.cameraForBounds(unionBounds, { padding: { top: 72, bottom: 44, left: 44, right: 44 }, maxZoom: 14 })
+				: null;
+			if (wideCam) {
+				state.map.easeTo({
+					center: wideCam.center,
+					zoom: Math.max(1, (typeof wideCam.zoom === "number" ? wideCam.zoom : 12) - 0.35),
+					pitch: 0,
+					duration: 650,
+					easing: easeInOutCubic,
+					essential: true,
+				});
+			} else {
+				state.map.fitBounds(unionBounds, {
+					padding: { top: 72, bottom: 44, left: 44, right: 44 },
+					maxZoom: 13.5,
+					pitch: 0,
+					duration: 650,
+					easing: easeInOutCubic,
+				});
+			}
+
+			// 2. Hold ~150ms while old-day markers fade out and new-day markers fade in.
+			state.scheduleAnim(myGen, 650, function() {
+				state.applyMarkerVisibilityForDay(nextDay);
+			});
+
+			// 3. Dive in (~900ms) with subtle pitch (35-45 deg), then settle pitch to 0 (~400ms).
+			state.scheduleAnim(myGen, 800, function() {
+				var targetPitch = nextDay === "all" ? 35 : 38;
+				if (targetList.length === 1) {
+					state.map.flyTo({
+						center: [targetList[0].lon, targetList[0].lat],
+						zoom: 15,
+						pitch: targetPitch,
+						duration: 900,
+						essential: true,
+					});
+				} else {
+					var targetBounds = new window.maplibregl.LngLatBounds();
+					targetList.forEach(function(m) { targetBounds.extend([m.lon, m.lat]); });
+					var destCam = state.map.cameraForBounds
+						? state.map.cameraForBounds(targetBounds, { padding: { top: 72, bottom: 44, left: 44, right: 44 }, maxZoom: 15 })
+						: null;
+					if (destCam) {
+						state.map.flyTo({
+							center: destCam.center,
+							zoom: destCam.zoom,
+							pitch: targetPitch,
+							duration: 900,
+							essential: true,
+						});
+					} else {
+						state.map.fitBounds(targetBounds, {
+							padding: { top: 72, bottom: 44, left: 44, right: 44 },
+							maxZoom: 15,
+							pitch: targetPitch,
+							duration: 900,
+						});
+					}
+				}
+			});
+
+			state.scheduleAnim(myGen, 1700, function() {
+				state.map.easeTo({ pitch: 0, duration: 400, essential: true });
+			});
+		};
+
+		state.swapListWithTransition = function(htmlStr, animate) {
+			state.listAnimGen += 1;
+			var myGen = state.listAnimGen;
+			clearTimeout(state.listAnimTimer);
+			els0.listEl.classList.remove("is-leaving", "is-entering", "is-entered");
+			state.activeId = null;
+
+			if (!animate || prefersReducedMotion()) {
+				els0.listEl.innerHTML = htmlStr;
+				els0.listEl.scrollTop = 0;
+				state.bindListImagesAndCards();
+				return;
+			}
+
+			els0.listEl.classList.add("is-leaving");
+			state.listAnimTimer = setTimeout(function() {
+				if (myGen !== state.listAnimGen || !root.isConnected) return;
+				els0.listEl.innerHTML = htmlStr;
+				els0.listEl.scrollTop = 0;
+				state.bindListImagesAndCards();
+				els0.listEl.classList.remove("is-leaving");
+				els0.listEl.classList.add("is-entering");
+				void els0.listEl.offsetWidth;
+				els0.listEl.classList.remove("is-entering");
+				els0.listEl.classList.add("is-entered");
+				state.listAnimTimer = setTimeout(function() {
+					if (myGen === state.listAnimGen) {
+						els0.listEl.classList.remove("is-entered");
+					}
+				}, 260);
+			}, 150);
+		};
+
+		state.switchDay = function(nextDay) {
+			var d = state.data || {};
+			var dayOpts = Array.isArray(d.day_options) ? d.day_options : ["all"];
+			var target = resolveDayValue(nextDay, dayOpts);
+			if (target === state.selectedDay && !d.search) return;
+
+			var prevDay = state.selectedDay;
+			state.selectedDay = target;
+			writeStoredDay(d.trip_key, target, d.selected_day_seq || 0);
+
+			if (state.openCardId) state.collapseAccordion(false);
+
+			// Update tab buttons and slide indicator.
+			if (els0.tabsEl) {
+				els0.tabsEl.querySelectorAll(".tb-tab").forEach(function(btn) {
+					var isAct = btn.getAttribute("data-day") === String(target);
+					btn.classList.toggle("is-active", isAct);
+					btn.setAttribute("aria-selected", isAct ? "true" : "false");
+				});
+				state.updateTabIndicator();
+			}
+
+			if (d.search) {
+				// Clicking a day tab while search results are open closes search and returns to that day.
+				state.emit("close_search", { selected_day: target });
+				return;
+			}
+
+			var nextHtml = state.buildListHtmlForDay(target, d);
+			state.lastListSig = "day:" + String(target) + ":" + shortHash(nextHtml);
+			state.swapListWithTransition(nextHtml, true);
+			state.runGtaDayTransition(prevDay, target);
+			if (state.lastMarkerSig) {
+				state.lastViewKey = "day:" + String(target) + ":" + state.lastMarkerSig;
+			}
+		};
+
+		// Inline accordion helpers (one open card at a time, height transition ~250ms).
+		state.ensureCardInView = function(cardEl) {
+			if (!cardEl || !cardEl.scrollIntoView) return;
+			cardEl.scrollIntoView({
+				block: "nearest",
+				behavior: prefersReducedMotion() ? "auto" : "smooth",
+			});
+		};
+
+		state.removeExistingAccordions = function(animate) {
+			state.accGen += 1;
+			var myGen = state.accGen;
+			clearTimeout(state.accRemoveTimer);
+			els0.listEl.querySelectorAll(".tb-card.is-expanded").forEach(function(c) {
+				c.classList.remove("is-expanded");
+				c.setAttribute("aria-expanded", "false");
+			});
+			var existing = els0.listEl.querySelectorAll(".tb-accordion");
+			if (!existing.length) return;
+			if (!animate || prefersReducedMotion()) {
+				existing.forEach(function(el) { el.remove(); });
+				return;
+			}
+			existing.forEach(function(el) { el.classList.remove("is-open"); });
+			state.accRemoveTimer = setTimeout(function() {
+				if (myGen !== state.accGen) return;
+				existing.forEach(function(el) { if (el.parentNode && !el.classList.contains("is-open")) el.remove(); });
+			}, 260);
+		};
+
+		state.mountAccordionAfterCard = function(cardEl, bodyHtml, animate) {
+			if (!cardEl) return null;
+			var cardId = cardEl.getAttribute("data-id") || "";
+			var current = cardEl.nextElementSibling;
+			if (current && current.classList.contains("tb-accordion") && current.getAttribute("data-for") === cardId) {
+				var curBody = current.querySelector(".tb-accordion-body");
+				if (curBody) curBody.innerHTML = bodyHtml;
+				cardEl.classList.add("is-expanded");
+				cardEl.setAttribute("aria-expanded", "true");
+				if (!current.classList.contains("is-open")) {
+					if (animate && !prefersReducedMotion()) void current.offsetHeight;
+					current.classList.add("is-open");
+				}
+				requestAnimationFrame(function() { state.updateReviewClampButtons(); });
+				return current;
+			}
+			var acc = document.createElement("div");
+			acc.className = "tb-accordion";
+			acc.setAttribute("data-for", cardId);
+			acc.setAttribute("role", "region");
+			acc.setAttribute("aria-label", "Chi tiết địa điểm");
+			var inner = document.createElement("div");
+			inner.className = "tb-accordion-inner";
+			var body = document.createElement("div");
+			body.className = "tb-accordion-body";
+			body.innerHTML = bodyHtml;
+			inner.appendChild(body);
+			acc.appendChild(inner);
+			cardEl.insertAdjacentElement("afterend", acc);
+			cardEl.classList.add("is-expanded");
+			cardEl.setAttribute("aria-expanded", "true");
+			if (animate && !prefersReducedMotion()) {
+				void acc.offsetHeight;
+			}
+			acc.classList.add("is-open");
+			requestAnimationFrame(function() { state.updateReviewClampButtons(); });
+			return acc;
+		};
+
+		state.openAccordionLoading = function(cardEl, req) {
+			state.closeLightbox();
+			state.removeExistingAccordions(true);
+			state.openCardId = req.card_id;
+			state.openCardIdentity = { place_id: req.place_id || "", name: req.name || "" };
+			state.detailReqKey = req.request_key;
+			state.detailReqPayload = req;
+			state.lastRenderedDetailKey = "";
+			state.detailPhotos = [];
+			state.detailBodyHtml = formatDaySkeletonHtml();
+			state.mountAccordionAfterCard(cardEl, state.detailBodyHtml, true);
+			state.ensureCardInView(cardEl);
+			if (!prefersReducedMotion()) {
+				var openGen = state.accGen;
+				setTimeout(function() {
+					if (openGen === state.accGen && state.openCardId === req.card_id && cardEl.isConnected) {
+						state.ensureCardInView(cardEl);
+					}
+				}, 270);
+			}
+			if (req.card_id) state.setActive(req.card_id, { panMap: true });
+		};
+
+		state.collapseAccordion = function(emitClose) {
+			state.closeLightbox();
+			var prevOpenId = state.openCardId;
+			state.openCardId = null;
+			state.openCardIdentity = null;
+			state.detailReqKey = "";
+			state.detailReqPayload = null;
+			state.lastRenderedDetailKey = "";
+			state.detailBodyHtml = "";
+			state.detailPhotos = [];
+			state.removeExistingAccordions(true);
+			if (prevOpenId && state.activeId === prevOpenId) state.setActive(null);
+			if (emitClose) state.emit("close_place_detail", {});
+		};
+
+		state.renderLightbox = function() {
+			if (!state.detailPhotos.length) return;
+			var idx = ((state.lightboxIdx % state.detailPhotos.length) + state.detailPhotos.length) % state.detailPhotos.length;
+			state.lightboxIdx = idx;
+			els0.lbImgEl.src = state.detailPhotos[idx];
+			els0.lbCountEl.textContent = (idx + 1) + " / " + state.detailPhotos.length;
+			var single = state.detailPhotos.length <= 1;
+			els0.lbPrevEl.hidden = single;
+			els0.lbNextEl.hidden = single;
+			els0.lightboxEl.hidden = false;
+		};
+
+		state.closeLightbox = function() {
+			els0.lightboxEl.hidden = true;
+			els0.lbImgEl.removeAttribute("src");
+		};
+
+		els0.lbCloseEl.addEventListener("click", state.closeLightbox);
+		els0.lbPrevEl.addEventListener("click", function() { state.lightboxIdx -= 1; state.renderLightbox(); });
+		els0.lbNextEl.addEventListener("click", function() { state.lightboxIdx += 1; state.renderLightbox(); });
+		els0.lightboxEl.addEventListener("click", function(ev) {
+			if (ev.target === els0.lightboxEl) state.closeLightbox();
+		});
+
+		// Day tab click delegation (client-side only, zero Streamlit rerun).
+		els0.tabsEl.addEventListener("click", function(ev) {
+			var btn = ev.target && ev.target.closest ? ev.target.closest(".tb-tab[data-day]") : null;
+			if (!btn) return;
+			state.switchDay(btn.getAttribute("data-day"));
+		});
+
+		// Card hover/focus delegation.
+		els0.listEl.addEventListener("mouseover", function(ev) {
 			var card = ev.target && ev.target.closest ? ev.target.closest(".tb-card[data-id]") : null;
 			if (card) state.setActive(card.getAttribute("data-id"), { panMap: true });
 		});
-		listEl.addEventListener("mouseout", function(ev) {
+		els0.listEl.addEventListener("mouseout", function(ev) {
 			var card = ev.target && ev.target.closest ? ev.target.closest(".tb-card[data-id]") : null;
 			if (!card) return;
 			var rel = ev.relatedTarget;
 			if (rel && card.contains(rel)) return;
-			if (state.activeId === card.getAttribute("data-id")) state.setActive(null);
+			if (state.activeId === card.getAttribute("data-id")) {
+				state.setActive(state.openCardId || null);
+			}
 		});
-		listEl.addEventListener("focusin", function(ev) {
+		els0.listEl.addEventListener("focusin", function(ev) {
 			var card = ev.target && ev.target.closest ? ev.target.closest(".tb-card[data-id]") : null;
 			if (card) state.setActive(card.getAttribute("data-id"), { panMap: true });
 		});
-		listEl.addEventListener("focusout", function(ev) {
+		els0.listEl.addEventListener("focusout", function(ev) {
 			var card = ev.target && ev.target.closest ? ev.target.closest(".tb-card[data-id]") : null;
 			if (!card) return;
 			if (!card.contains(ev.relatedTarget) && state.activeId === card.getAttribute("data-id")) {
-				state.setActive(null);
+				state.setActive(state.openCardId || null);
 			}
 		});
 
-		// Action button delegation inside cards & results panel.
-		listEl.addEventListener("click", function(ev) {
+		// Action button, accordion controls & card click delegation inside list.
+		els0.listEl.addEventListener("click", function(ev) {
+			// Handle interactions inside the expanded accordion without collapsing the card.
+			var insideAcc = ev.target && ev.target.closest ? ev.target.closest(".tb-accordion") : null;
+			if (insideAcc) {
+				var photoBtn = ev.target.closest('[data-action="open-lightbox"]');
+				if (photoBtn) {
+					state.lightboxIdx = parseInt(photoBtn.getAttribute("data-photo-idx") || "0", 10) || 0;
+					state.renderLightbox();
+					return;
+				}
+				var revBtn = ev.target.closest('[data-action="toggle-review"]');
+				if (revBtn) {
+					var revText = revBtn.previousElementSibling;
+					if (revText && revText.classList.contains("tb-rev-text")) {
+						var exp = revText.classList.toggle("is-expanded");
+						revBtn.textContent = exp ? "Thu gọn" : "Xem thêm";
+					}
+					return;
+				}
+				var retryBtn = ev.target.closest('[data-action="retry-detail"]');
+				if (retryBtn && state.detailReqPayload) {
+					var retryKey = Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 7);
+					var retryPayload = Object.assign({}, state.detailReqPayload, { request_key: retryKey, retry: true });
+					state.detailReqKey = retryKey;
+					state.detailReqPayload = retryPayload;
+					state.detailBodyHtml = formatDaySkeletonHtml();
+					state.lastRenderedDetailKey = "";
+					var accBody = insideAcc.querySelector(".tb-accordion-body");
+					if (accBody) accBody.innerHTML = state.detailBodyHtml;
+					state.emit("open_place_detail", retryPayload);
+				}
+				return;
+			}
+
 			var btn = ev.target && ev.target.closest ? ev.target.closest("[data-action]") : null;
-			if (!btn) return;
-			ev.stopPropagation();
-			var action = btn.getAttribute("data-action");
-			if (action === "close-search") {
-				state.emit("close_search", {});
+			if (btn) {
+				ev.stopPropagation();
+				var action = btn.getAttribute("data-action");
+				if (action === "close-search") {
+					state.emit("close_search", {});
+					return;
+				}
+				if (action === "add-search") {
+					var card = btn.closest(".tb-card");
+					var sel = card ? card.querySelector(".tb-day-select") : null;
+					var dayNum = sel ? parseInt(sel.value, 10) : 1;
+					state.emit("add_search_place", {
+						place_id: btn.getAttribute("data-place-id") || "",
+						day: dayNum,
+					});
+					return;
+				}
+				if (action === "ask-assistant") {
+					state.emit("ask_assistant", {
+						place_id: btn.getAttribute("data-place-id") || "",
+						name: btn.getAttribute("data-name") || "",
+					});
+					return;
+				}
+				if (action === "add-option") {
+					var optCard = btn.closest(".tb-card");
+					var optSel = optCard ? optCard.querySelector(".tb-day-select") : null;
+					var optDay = optSel ? parseInt(optSel.value, 10) : 1;
+					state.emit("add_option", {
+						option_index: parseInt(btn.getAttribute("data-index") || "0", 10),
+						day: optDay,
+					});
+					return;
+				}
+				if (action === "remove-activity") {
+					state.emit("remove_activity", {
+						day: parseInt(btn.getAttribute("data-day") || "1", 10),
+						activity_index: parseInt(btn.getAttribute("data-index") || "0", 10),
+					});
+					return;
+				}
+				if (action === "apply-route-suggestion") {
+					state.emit("apply_route_suggestion", {
+						day: parseInt(btn.getAttribute("data-day") || "1", 10),
+					});
+					return;
+				}
+			}
+
+			// Ignore clicks on links, form controls, or buttons inside cards.
+			if (ev.target && ev.target.closest && ev.target.closest("a, button, select, input, label")) {
 				return;
 			}
-			if (action === "add-search") {
-				var card = btn.closest(".tb-card");
-				var sel = card ? card.querySelector(".tb-day-select") : null;
-				var dayNum = sel ? parseInt(sel.value, 10) : 1;
-				state.emit("add_search_place", {
-					place_id: btn.getAttribute("data-place-id") || "",
-					day: dayNum,
-				});
+			var clickedCard = ev.target && ev.target.closest ? ev.target.closest(".tb-card[data-place-name]") : null;
+			if (!clickedCard) return;
+			var cid = clickedCard.getAttribute("data-id") || "";
+			if (cid && cid === state.openCardId) {
+				state.collapseAccordion(true);
 				return;
 			}
-			if (action === "ask-assistant") {
-				state.emit("ask_assistant", {
-					place_id: btn.getAttribute("data-place-id") || "",
-					name: btn.getAttribute("data-name") || "",
-				});
-				return;
-			}
-			if (action === "add-option") {
-				var optCard = btn.closest(".tb-card");
-				var optSel = optCard ? optCard.querySelector(".tb-day-select") : null;
-				var optDay = optSel ? parseInt(optSel.value, 10) : 1;
-				state.emit("add_option", {
-					option_index: parseInt(btn.getAttribute("data-index") || "0", 10),
-					day: optDay,
-				});
-				return;
-			}
-			if (action === "remove-activity") {
-				state.emit("remove_activity", {
-					day: parseInt(btn.getAttribute("data-day") || "1", 10),
-					activity_index: parseInt(btn.getAttribute("data-index") || "0", 10),
-				});
-			}
+			var pid = clickedCard.getAttribute("data-place-id") || "";
+			var pName = clickedCard.getAttribute("data-place-name") || "";
+			var reqKey = Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 7);
+			var reqPayload = {
+				request_key: reqKey,
+				place_id: pid,
+				name: pName,
+				category: clickedCard.getAttribute("data-category") || "",
+				is_meal: clickedCard.getAttribute("data-is-meal") === "1",
+				address: clickedCard.getAttribute("data-address") || "",
+				rating: clickedCard.getAttribute("data-rating") || "",
+				reviews: clickedCard.getAttribute("data-reviews") || "",
+				price_text: clickedCard.getAttribute("data-price-text") || "",
+				thumbnail: clickedCard.getAttribute("data-thumbnail") || "",
+				card_id: cid,
+				source: clickedCard.getAttribute("data-source") || "itinerary",
+			};
+			state.openAccordionLoading(clickedCard, reqPayload);
+			state.emit("open_place_detail", reqPayload);
 		});
+
+		// Global Escape / Arrow handling for lightbox and open accordion.
+		state.onKeydown = function(ev) {
+			if (!root.isConnected) return;
+			if (!els0.lightboxEl.hidden) {
+				if (ev.key === "Escape") {
+					ev.preventDefault();
+					state.closeLightbox();
+				} else if (ev.key === "ArrowLeft") {
+					ev.preventDefault();
+					state.lightboxIdx -= 1;
+					state.renderLightbox();
+				} else if (ev.key === "ArrowRight") {
+					ev.preventDefault();
+					state.lightboxIdx += 1;
+					state.renderLightbox();
+				}
+				return;
+			}
+			if (ev.key === "Escape" && state.openCardId) {
+				ev.preventDefault();
+				state.collapseAccordion(true);
+			}
+		};
+		window.addEventListener("keydown", state.onKeydown);
 
 		// Client-side catalog autocomplete (no server call per keystroke).
 		function hideSuggest() {
-			suggestEl.hidden = true;
+			els0.suggestEl.hidden = true;
 			state.suggestions = [];
 			state.hiIndex = -1;
 		}
-
 		function updateClearBtn() {
-			searchClear.hidden = !(searchInput.value && searchInput.value.length > 0);
+			els0.searchClear.hidden = !(els0.searchInput.value && els0.searchInput.value.length > 0);
 		}
-
 		function filterCatalog(rawQuery) {
 			var q = normVi(rawQuery);
 			if (q.length < 2) return [];
@@ -1683,10 +3218,7 @@ export default function(component) {
 				var haystack = (item.norm_name || "") + " " + (item.norm_cat || "");
 				var ok = true;
 				for (var t = 0; t < tokens.length; t++) {
-					if (haystack.indexOf(tokens[t]) === -1) {
-						ok = false;
-						break;
-					}
+					if (haystack.indexOf(tokens[t]) === -1) { ok = false; break; }
 				}
 				if (!ok) continue;
 				var prefix = (item.norm_name || "").indexOf(q) === 0 ? 1 : 0;
@@ -1699,18 +3231,14 @@ export default function(component) {
 			});
 			return scored.slice(0, 8).map(function(s) { return s.item; });
 		}
-
 		function renderSuggestions() {
-			var raw = (searchInput.value || "").trim();
+			var raw = (els0.searchInput.value || "").trim();
 			updateClearBtn();
-			if (raw.length < 2) {
-				hideSuggest();
-				return;
-			}
+			if (raw.length < 2) { hideSuggest(); return; }
 			var matches = filterCatalog(raw);
 			state.suggestions = matches;
 			state.hiIndex = -1;
-			suggestEl.textContent = "";
+			els0.suggestEl.textContent = "";
 
 			matches.forEach(function(item, idx) {
 				var btn = document.createElement("button");
@@ -1734,7 +3262,7 @@ export default function(component) {
 				btn.appendChild(metaSpan);
 				btn.addEventListener("mousedown", function(ev) {
 					ev.preventDefault();
-					searchInput.value = item.name || raw;
+					els0.searchInput.value = item.name || raw;
 					updateClearBtn();
 					hideSuggest();
 					state.emit("pick_catalog", {
@@ -1742,7 +3270,7 @@ export default function(component) {
 						query: item.name || raw,
 					});
 				});
-				suggestEl.appendChild(btn);
+				els0.suggestEl.appendChild(btn);
 			});
 
 			var mapsBtn = document.createElement("button");
@@ -1750,53 +3278,43 @@ export default function(component) {
 			mapsBtn.className = "tb-suggest-item tb-suggest-maps";
 			mapsBtn.setAttribute("role", "option");
 			mapsBtn.dataset.suggestIdx = String(matches.length);
-			mapsBtn.textContent = "🔍 Tìm trên Google Maps: " + raw;
+			mapsBtn.textContent = "Tìm trên Google Maps: " + raw;
 			mapsBtn.addEventListener("mousedown", function(ev) {
 				ev.preventDefault();
 				hideSuggest();
 				state.emit("search", { query: raw });
 			});
-			suggestEl.appendChild(mapsBtn);
-			suggestEl.hidden = false;
+			els0.suggestEl.appendChild(mapsBtn);
+			els0.suggestEl.hidden = false;
 		}
-
 		function highlightSuggest(nextIdx) {
-			var items = suggestEl.querySelectorAll(".tb-suggest-item");
+			var items = els0.suggestEl.querySelectorAll(".tb-suggest-item");
 			if (!items.length) return;
 			if (nextIdx < 0) nextIdx = items.length - 1;
 			if (nextIdx >= items.length) nextIdx = 0;
 			state.hiIndex = nextIdx;
-			items.forEach(function(el, i) {
-				el.classList.toggle("is-hi", i === nextIdx);
-			});
+			items.forEach(function(el, i) { el.classList.toggle("is-hi", i === nextIdx); });
 		}
 
-		searchInput.addEventListener("input", renderSuggestions);
-		searchInput.addEventListener("focus", function() {
-			if ((searchInput.value || "").trim().length >= 2) renderSuggestions();
+		els0.searchInput.addEventListener("input", renderSuggestions);
+		els0.searchInput.addEventListener("focus", function() {
+			if ((els0.searchInput.value || "").trim().length >= 2) renderSuggestions();
 		});
-		searchInput.addEventListener("keydown", function(ev) {
-			var raw = (searchInput.value || "").trim();
-			if (ev.key === "ArrowDown" && !suggestEl.hidden) {
-				ev.preventDefault();
-				highlightSuggest(state.hiIndex + 1);
-				return;
+		els0.searchInput.addEventListener("keydown", function(ev) {
+			var raw = (els0.searchInput.value || "").trim();
+			if (ev.key === "ArrowDown" && !els0.suggestEl.hidden) {
+				ev.preventDefault(); highlightSuggest(state.hiIndex + 1); return;
 			}
-			if (ev.key === "ArrowUp" && !suggestEl.hidden) {
-				ev.preventDefault();
-				highlightSuggest(state.hiIndex - 1);
-				return;
+			if (ev.key === "ArrowUp" && !els0.suggestEl.hidden) {
+				ev.preventDefault(); highlightSuggest(state.hiIndex - 1); return;
 			}
-			if (ev.key === "Escape") {
-				hideSuggest();
-				return;
-			}
+			if (ev.key === "Escape") { hideSuggest(); return; }
 			if (ev.key === "Enter") {
 				ev.preventDefault();
 				if (!raw) return;
-				if (!suggestEl.hidden && state.hiIndex >= 0 && state.hiIndex < state.suggestions.length) {
+				if (!els0.suggestEl.hidden && state.hiIndex >= 0 && state.hiIndex < state.suggestions.length) {
 					var picked = state.suggestions[state.hiIndex];
-					searchInput.value = picked.name || raw;
+					els0.searchInput.value = picked.name || raw;
 					updateClearBtn();
 					hideSuggest();
 					state.emit("pick_catalog", {
@@ -1809,22 +3327,24 @@ export default function(component) {
 				state.emit("search", { query: raw });
 			}
 		});
-		searchClear.addEventListener("click", function() {
-			searchInput.value = "";
+		els0.searchClear.addEventListener("click", function() {
+			els0.searchInput.value = "";
 			updateClearBtn();
 			hideSuggest();
-			searchInput.focus();
+			els0.searchInput.focus();
 		});
 		root.addEventListener("mousedown", function(ev) {
-			if (searchWrap && !searchWrap.contains(ev.target)) {
+			if (els0.searchWrap && !els0.searchWrap.contains(ev.target)) {
 				hideSuggest();
 			}
 		});
 
-		if (window.ResizeObserver && mapEl) {
-			state.lastMapWidth = mapEl.clientWidth || 0;
+		if (window.ResizeObserver && els0.mapEl) {
+			state.lastMapWidth = els0.mapEl.clientWidth || 0;
 			state.resizeObserver = new ResizeObserver(function() {
-				var w = mapEl.clientWidth || 0;
+				state.updateTabIndicator();
+				state.updateReviewClampButtons();
+				var w = els0.mapEl.clientWidth || 0;
 				if (state.map) {
 					state.map.resize();
 					if (w > 0 && state.lastMapWidth > 0 && Math.abs(w - state.lastMapWidth) > 40) {
@@ -1833,13 +3353,7 @@ export default function(component) {
 						state.resizeFitTimer = setTimeout(function() {
 							if (state.map && state.currentFitList && state.currentFitList.length) {
 								state.map.resize();
-								if (state.currentFitList.length === 1) {
-									state.map.jumpTo({ center: [state.currentFitList[0].lon, state.currentFitList[0].lat], zoom: 14 });
-								} else {
-									var b = new window.maplibregl.LngLatBounds();
-									state.currentFitList.forEach(function(m) { b.extend([m.lon, m.lat]); });
-									state.map.fitBounds(b, { padding: { top: 72, bottom: 44, left: 44, right: 44 }, maxZoom: 15, duration: 0 });
-								}
+								state.fitListInstant(state.currentFitList);
 							}
 						}, 80);
 					} else if (w > 0) {
@@ -1850,7 +3364,12 @@ export default function(component) {
 					state.syncMap();
 				}
 			});
-			state.resizeObserver.observe(mapEl);
+			state.resizeObserver.observe(els0.mapEl);
+		}
+		if (document.fonts && document.fonts.ready) {
+			document.fonts.ready.then(function() {
+				if (root.isConnected) state.updateTabIndicator();
+			});
 		}
 	}
 
@@ -1860,6 +3379,57 @@ export default function(component) {
 	state.catalog = Array.isArray(data.catalog) ? data.catalog : [];
 
 	var els = state.els;
+	var dayOptions = Array.isArray(data.day_options) ? data.day_options : ["all"];
+	var tripKey = String(data.trip_key || "");
+	var daySeq = typeof data.selected_day_seq === "number" ? data.selected_day_seq : 0;
+
+	if (tripKey !== state.lastTripKey) {
+		var stored = readStoredDay(tripKey, daySeq);
+		state.selectedDay = resolveDayValue(stored !== null ? stored : data.selected_day, dayOptions);
+		state.lastTripKey = tripKey;
+		state.lastDaySeq = daySeq;
+		state.lastListSig = "";
+		if (state.openCardId) state.collapseAccordion(false);
+	} else if (daySeq !== state.lastDaySeq) {
+		state.selectedDay = resolveDayValue(data.selected_day, dayOptions);
+		state.lastDaySeq = daySeq;
+		writeStoredDay(tripKey, state.selectedDay, daySeq);
+		if (state.openCardId) state.collapseAccordion(false);
+	} else {
+		state.selectedDay = resolveDayValue(state.selectedDay, dayOptions);
+	}
+
+	// Rebuild day tabs only when day options change.
+	var daysArr = Array.isArray(data.days) ? data.days : [];
+	var tabsSig = dayOptions.join(",");
+	if (tabsSig !== state.lastTabsSig) {
+		state.lastTabsSig = tabsSig;
+		els.tabsEl.querySelectorAll(".tb-tab").forEach(function(n) { n.remove(); });
+		var allBtn = document.createElement("button");
+		allBtn.type = "button";
+		allBtn.className = "tb-tab";
+		allBtn.setAttribute("role", "tab");
+		allBtn.setAttribute("data-day", "all");
+		allBtn.textContent = "Tất cả ngày";
+		els.tabsEl.appendChild(allBtn);
+		daysArr.forEach(function(day) {
+			var b = document.createElement("button");
+			b.type = "button";
+			b.className = "tb-tab";
+			b.setAttribute("role", "tab");
+			b.setAttribute("data-day", String(day.day_number));
+			b.textContent = day.label || ("Ngày " + day.day_number);
+			els.tabsEl.appendChild(b);
+		});
+	}
+	els.tabsEl.querySelectorAll(".tb-tab").forEach(function(btn) {
+		var isAct = btn.getAttribute("data-day") === String(state.selectedDay);
+		btn.classList.toggle("is-active", isAct);
+		btn.setAttribute("aria-selected", isAct ? "true" : "false");
+	});
+	requestAnimationFrame(function() { state.updateTabIndicator(); });
+
+	// Sync search input state.
 	var isSearchOpen = !!(data.search);
 	var searchQuery = isSearchOpen ? String(data.search.query || "") : "";
 	if (isSearchOpen !== state.lastSearchOpen || searchQuery !== state.lastSearchQuery) {
@@ -1873,30 +3443,32 @@ export default function(component) {
 		state.lastSearchQuery = searchQuery;
 	}
 
-	// Render list HTML (either itinerary or search results panel).
-	state.activeId = null;
-	els.listEl.innerHTML = isSearchOpen ? (data.search.results_html || "") : (data.list_html || "");
-	els.listEl.scrollTop = 0;
-
-	// Image error fallbacks.
-	function showPlaceholder(img) {
-		img.style.display = "none";
-		var next = img.nextElementSibling;
-		if (next && next.classList.contains("tb-placeholder")) next.hidden = false;
+	// Render list HTML (initial or updated data).
+	var desiredHtml = state.buildListHtmlForDay(state.selectedDay, data);
+	var listSig = (isSearchOpen ? "search:" + searchQuery + ":" : "day:" + String(state.selectedDay) + ":") + shortHash(desiredHtml);
+	if (listSig !== state.lastListSig) {
+		state.lastListSig = listSig;
+		state.swapListWithTransition(desiredHtml, false);
 	}
-	els.listEl.querySelectorAll(".tb-img").forEach(function(img) {
-		img.addEventListener("error", function() { showPlaceholder(img); });
-		if (img.complete && img.naturalWidth === 0) showPlaceholder(img);
-	});
 
-	state.cardById = {};
-	els.listEl.querySelectorAll(".tb-card[data-id]").forEach(function(card) {
-		state.cardById[card.getAttribute("data-id")] = card;
-	});
+	// Sync place detail payload from Python into the open card's inline accordion.
+	var detailData = data.place_detail || null;
+	if (detailData && detailData.request_key && detailData.request_key === state.detailReqKey && state.openCardId) {
+		if (detailData.request_key !== state.lastRenderedDetailKey) {
+			state.lastRenderedDetailKey = detailData.request_key;
+			state.detailPhotos = Array.isArray(detailData.photos) ? detailData.photos : [];
+			state.detailBodyHtml = detailData.html || "";
+			var openCardEl = state.cardById[state.openCardId];
+			if (openCardEl && state.matchesOpenIdentity(openCardEl)) {
+				state.mountAccordionAfterCard(openCardEl, state.detailBodyHtml, false);
+				requestAnimationFrame(function() { state.ensureCardInView(openCardEl); });
+			}
+		}
+	}
 
-	var baseMarkers = Array.isArray(data.markers) ? data.markers : [];
+	var baseAllMarkers = Array.isArray(data.all_markers) ? data.all_markers : (Array.isArray(data.markers) ? data.markers : []);
 	var searchMarkers = (isSearchOpen && Array.isArray(data.search.markers)) ? data.search.markers : [];
-	var allMarkers = baseMarkers.concat(searchMarkers);
+	var mountedMarkers = baseAllMarkers.concat(searchMarkers);
 	if (els.legendSearchEl) {
 		els.legendSearchEl.hidden = searchMarkers.length === 0;
 	}
@@ -1907,36 +3479,20 @@ export default function(component) {
 			els.emptyEl.style.display = "flex";
 		}
 	}
-
 	function hideMapFallback() {
 		if (els.emptyEl) els.emptyEl.style.display = "none";
 	}
 
-	function fitMarkersOnMap(fitList) {
-		if (!state.map || !fitList || !fitList.length) return;
-		if (fitList.length === 1) {
-			state.map.jumpTo({ center: [fitList[0].lon, fitList[0].lat], zoom: 14 });
-			return;
-		}
-		var bounds = new window.maplibregl.LngLatBounds();
-		fitList.forEach(function(m) { bounds.extend([m.lon, m.lat]); });
-		state.map.fitBounds(bounds, {
-			padding: { top: 72, bottom: 44, left: 44, right: 44 },
-			maxZoom: 15,
-			duration: 0,
-		});
-	}
-
-	var dayMarkers = baseMarkers.filter(function(m) { return m.kind !== "option"; });
-	var activeFitList = (isSearchOpen && searchMarkers.length > 0)
+	var activeMarkers = isSearchOpen && searchMarkers.length > 0
 		? searchMarkers
-		: (dayMarkers.length > 0 ? dayMarkers : baseMarkers);
-	state.currentFitList = activeFitList;
+		: state.getMarkersForDay(state.selectedDay, data).filter(function(m) { return m.kind !== "option"; });
+	var fallbackFit = state.getMarkersForDay(state.selectedDay, data);
+	state.currentFitList = activeMarkers.length > 0 ? activeMarkers : (fallbackFit.length > 0 ? fallbackFit : mountedMarkers);
 
 	function resizeAndFit() {
 		if (!state.map || !root.isConnected) return;
 		state.map.resize();
-		fitMarkersOnMap(state.currentFitList);
+		state.fitListInstant(state.currentFitList);
 	}
 
 	function scheduleResizeAndFit() {
@@ -1954,17 +3510,18 @@ export default function(component) {
 		}, 120);
 	}
 
-	function renderMarkersAndFit() {
+	function renderAllMarkers() {
 		if (!state.map) return;
 		state.markers.forEach(function(mk) { mk.remove(); });
 		state.markers = [];
 		state.markerById = {};
+		state.markerMetaById = {};
 		state.wrapById = {};
 		state.tipById = {};
 		state.baseZById = {};
 
 		var rank = { option: 0, day: 1, search: 2 };
-		var ordered = allMarkers.slice().sort(function(a, b) {
+		var ordered = mountedMarkers.slice().sort(function(a, b) {
 			return (rank[a.kind] || 0) - (rank[b.kind] || 0);
 		});
 
@@ -1979,7 +3536,9 @@ export default function(component) {
 
 			var pin = document.createElement("div");
 			pin.className = isSearch ? "tb-pin tb-pin-search" : (isOpt ? "tb-pin tb-pin-opt" : "tb-pin");
-			if (!isOpt && !isSearch && m.color) pin.style.background = m.color;
+			if (!isOpt && !isSearch) {
+				pin.style.background = state.selectedDay === "all" ? (m.all_color || m.color) : (m.single_color || "#1f6f5c");
+			}
 			pin.textContent = String(m.label || "");
 
 			var tip = document.createElement("div");
@@ -1996,6 +3555,7 @@ export default function(component) {
 
 			state.markers.push(marker);
 			state.markerById[m.id] = marker;
+			state.markerMetaById[m.id] = m;
 			state.wrapById[m.id] = wrap;
 			state.tipById[m.id] = tip;
 			state.baseZById[m.id] = baseZ;
@@ -2012,19 +3572,38 @@ export default function(component) {
 			});
 		});
 
-		state.lastViewKey = data.view_key || "";
-		resizeAndFit();
-		scheduleResizeAndFit();
+		state.applyMarkerVisibilityForDay(state.selectedDay);
+		if (state.openCardId && state.markerById[state.openCardId]) {
+			state.setActive(state.openCardId, { panMap: false });
+		}
 	}
 
+	var markerSig = mountedMarkers.map(function(m) {
+		return m.id + ":" + m.lat + ":" + m.lon + ":" + m.kind + ":" + (m.label || "");
+	}).join("|");
+
 	state.syncMap = function() {
-		if (!allMarkers.length) {
+		if (!mountedMarkers.length) {
 			showMapFallback("Chưa có tọa độ để vẽ bản đồ.");
 			return;
 		}
 		hideMapFallback();
 		if (state.mapInitialized && state.map) {
-			renderMarkersAndFit();
+			var nextViewKey = String(isSearchOpen ? "search:" + searchQuery : "day:" + state.selectedDay) + ":" + markerSig;
+			if (markerSig !== state.lastMarkerSig) {
+				state.lastMarkerSig = markerSig;
+				renderAllMarkers();
+				state.lastViewKey = nextViewKey;
+				resizeAndFit();
+				scheduleResizeAndFit();
+			} else if (nextViewKey !== state.lastViewKey) {
+				state.lastViewKey = nextViewKey;
+				state.applyMarkerVisibilityForDay(state.selectedDay);
+				if (state.openCardId && state.markerById[state.openCardId]) {
+					state.setActive(state.openCardId, { panMap: false });
+				}
+				resizeAndFit();
+			}
 			return;
 		}
 		if (state.mapInitPending) return;
@@ -2042,15 +3621,16 @@ export default function(component) {
 				state.mapInitPending = false;
 				if (!maplibregl || !root.isConnected) return;
 				if (state.mapInitialized && state.map) {
-					renderMarkersAndFit();
+					state.syncMap();
 					return;
 				}
 				try {
-					var initList = state.currentFitList && state.currentFitList.length ? state.currentFitList : allMarkers;
+					var initList = state.currentFitList && state.currentFitList.length ? state.currentFitList : mountedMarkers;
 					var mapOpts = {
 						container: els.mapEl,
 						style: data.style_url,
 						attributionControl: false,
+						maxTileCacheSize: 200,
 					};
 					if (initList.length === 1) {
 						mapOpts.center = [initList[0].lon, initList[0].lat];
@@ -2070,12 +3650,17 @@ export default function(component) {
 					return;
 				}
 				state.mapInitialized = true;
-				state.map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "bottom-left");
+				// Zoom control top-right so mobile bottom-left launcher never covers +/- buttons.
+				state.map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
 				state.map.addControl(new maplibregl.AttributionControl({ compact: false }), "bottom-right");
 				state.map.on("click", function() { state.setActive(null); });
 				state.map.on("load", function() { resizeAndFit(); });
 				state.map.once("idle", function() { if (state.map) state.map.resize(); });
-				renderMarkersAndFit();
+				state.lastMarkerSig = markerSig;
+				state.lastViewKey = String(isSearchOpen ? "search:" + searchQuery : "day:" + state.selectedDay) + ":" + markerSig;
+				renderAllMarkers();
+				resizeAndFit();
+				scheduleResizeAndFit();
 			})
 			.catch(function() {
 				state.mapInitPending = false;
@@ -2088,9 +3673,15 @@ export default function(component) {
 	return function() {
 		setTimeout(function() {
 			if (!root.isConnected) {
+				state.cancelMapAnim();
+				clearTimeout(state.accRemoveTimer);
+				clearTimeout(state.listAnimTimer);
 				if (state.fitRaf) cancelAnimationFrame(state.fitRaf);
 				if (state.fitTimer) clearTimeout(state.fitTimer);
 				if (state.resizeFitTimer) clearTimeout(state.resizeFitTimer);
+				if (state.onKeydown) {
+					window.removeEventListener("keydown", state.onKeydown);
+				}
 				if (state.resizeObserver) {
 					state.resizeObserver.disconnect();
 					state.resizeObserver = null;
@@ -2123,6 +3714,10 @@ def render_trip_board(
 	start_date: date | None = None,
 	catalog: Sequence[Place] = (),
 	search_result: PlaceSearchResult | None = None,
+	transport: str = "motorbike",
+	trip_key: str = "",
+	selected_day_seq: int = 0,
+	place_detail: dict | None = None,
 ) -> dict | None:
 	"""Mount the v2 trip board component and return the triggered action event, if any."""
 	payload = build_trip_board_payload(
@@ -2132,6 +3727,10 @@ def render_trip_board(
 		start_date=start_date,
 		catalog=catalog,
 		search_result=search_result,
+		transport=transport,
+		trip_key=trip_key,
+		selected_day_seq=selected_day_seq,
+		place_detail=place_detail,
 	)
 	result = _trip_board_component(
 		key="trip_board",

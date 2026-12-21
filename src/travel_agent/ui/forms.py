@@ -8,8 +8,8 @@ from travel_agent.models.trip_request import TripRequest
 __all__ = ["PACE_OPTIONS", "TRANSPORT_OPTIONS", "TripRequest", "apply_pending_prefill", "prefill_form", "render_trip_form"]
 
 
-PACE_OPTIONS = {"relaxed": "🌿 Chill", "balanced": "🚶 Vừa phải", "packed": "⚡ Đi nhiều"}
-TRANSPORT_OPTIONS = {"motorbike": "🛵 Xe máy", "car": "🚗 Ô tô", "walk": "🚶 Đi bộ"}
+PACE_OPTIONS = {"relaxed": "Chill", "balanced": "Vừa phải", "packed": "Đi nhiều"}
+TRANSPORT_OPTIONS = {"motorbike": "Xe máy", "car": "Ô tô", "walk": "Đi bộ"}
 
 
 def prefill_form(fill: PlanFill) -> None:
@@ -112,7 +112,7 @@ def render_trip_form(enable_experimental: bool) -> TripRequest | None:
 				adults = st.number_input("Số người", min_value=1, max_value=10, value=2)
 
 		submitted = st.form_submit_button(
-			"✈️ Lập kế hoạch", type="primary", use_container_width=True
+			"Lập kế hoạch", type="primary", use_container_width=True
 		)
 
 	if not submitted:

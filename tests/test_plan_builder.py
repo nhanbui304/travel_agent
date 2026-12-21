@@ -110,7 +110,7 @@ def test_format_candidates_line():
 	)
 	assert (
 		format_candidates([cand])
-		== "P3 | Bánh Khọt Gốc Vú Sữa | food | ⭐3.3 (1800) | nhắc 2 | bữa: sáng | món: bánh khọt | Ngon nổi tiếng"
+		== "P3 | Bánh Khọt Gốc Vú Sữa | food | ★ 3.3 (1.8k) | nhắc 2 | bữa: sáng | món: bánh khọt | Ngon nổi tiếng"
 	)
 
 

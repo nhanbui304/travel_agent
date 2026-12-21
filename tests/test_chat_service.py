@@ -141,7 +141,7 @@ def test_place_question_with_trip_returns_advice_and_payload():
 	)
 
 	assert "Phở Bát Đàn" in res.reply
-	assert "⭐ 4.5 (1200)" in res.reply
+	assert "★ 4.5 (1.2k)" in res.reply
 	assert "cách Hồ Hoàn Kiếm" in res.reply
 	assert "Hợp: Rất gần Hồ Hoàn Kiếm và hợp ăn trưa." in res.reply
 	assert res.payload == {
@@ -189,7 +189,7 @@ def test_place_question_without_trip_has_no_payload():
 	)
 
 	assert res.payload is None
-	assert res.reply == "Phở Bát Đàn ⭐ 4.5 (1200) · 49 Bát Đàn, Hoàn Kiếm"
+	assert res.reply == "Phở Bát Đàn ★ 4.5 (1.2k) · 49 Bát Đàn, Hoàn Kiếm"
 	assert len(llm.calls) == 1
 
 
@@ -314,7 +314,7 @@ def test_image_passed_and_uses_fallback_deadline():
 def test_llm_error_returns_friendly_reply():
 	llm = ScriptedLLM([RuntimeError("HTTP 503: UNAVAILABLE overloaded")])
 	res = _service(llm).handle("xin chào", None, ChatContext(None, None, []))
-	assert res.reply.startswith("⚠️ ")
+	assert not res.reply.startswith("⚠️ ")
 	assert "quá tải" in res.reply
 
 
@@ -347,7 +347,7 @@ def test_plan_request_when_trip_open_replies_new_trip_button():
 	req, it = _sample_trip()
 	res = _service(llm).handle("Đi Huế 2 ngày", None, ChatContext(req, it, []))
 	assert res.form_fill == fill
-	assert res.reply == "Mình đã điền sẵn form, bấm “🆕 Chuyến mới” để xem và lập lịch nhé."
+	assert res.reply == "Mình đã điền sẵn form, bấm “Chuyến mới” để xem và lập lịch nhé."
 
 
 def test_tour_schedule_without_city_asks_city():
@@ -375,7 +375,7 @@ def test_handle_catches_unexpected_internal_error(monkeypatch):
 
 	monkeypatch.setattr(chat_service, "trip_summary", boom)
 	res = _service(ScriptedLLM([])).handle("xin chào", None, ChatContext(None, None, []))
-	assert res.reply.startswith("⚠️ ")
+	assert not res.reply.startswith("⚠️ ")
 	assert "unexpected internal bug" in res.reply
 
 
@@ -455,8 +455,8 @@ def test_edit_trip_routes_to_preview_payload_without_mutating():
 	assert res.payload["status"] == "pending"
 	assert res.payload["applied"] is False
 	assert res.payload["labels"] == [
-		"− Bỏ Hồ Gươm (ngày 1)",
-		"⇄ Thay Ăn trưa bằng Hải Sản Bờ Biển (ngày 1, 12:00)",
+		"Bỏ Hồ Gươm (ngày 1)",
+		"Thay Ăn trưa bằng Hải Sản Bờ Biển (ngày 1, 12:00)",
 	]
 	assert (res.payload["ops"][1]["price_min"], res.payload["ops"][1]["price_max"]) == (150_000, 220_000)
 	# Trip is NOT modified until user clicks Áp dụng.

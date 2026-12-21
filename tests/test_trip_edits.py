@@ -286,7 +286,7 @@ def test_replace_uses_stub_search_nearest_to_neighbours_and_prices():
 		price_fn=lambda dest, items: {items[0][0]: (250_000, 180_000)},
 	)
 	assert err is None
-	assert payload["labels"] == ["⇄ Thay Ăn tối Lẩu cá đuối bằng Hải Sản Bờ Biển (ngày 1, 18:30)"]
+	assert payload["labels"] == ["Thay Ăn tối Lẩu cá đuối bằng Hải Sản Bờ Biển (ngày 1, 18:30)"]
 	assert seen_queries[0][1] == "Vũng Tàu"
 	# Original itinerary untouched before Áp dụng.
 	assert it.days[0].activities[2].place_id == "p-lcd"
@@ -311,7 +311,7 @@ def test_add_with_stub_search_and_price_estimate():
 		price_fn=lambda dest, items: {items[0][0]: (40_000, 65_000)},
 	)
 	assert err is None
-	assert payload["labels"] == ["＋ Thêm Cà Phê Biển (ngày 3, 10:30)"]
+	assert payload["labels"] == ["Thêm Cà Phê Biển (ngày 3, 10:30)"]
 
 	res = apply_edit_payload(it, req, payload, routing_factory=lambda: None)
 	assert res.ok is True
@@ -339,7 +339,7 @@ def test_replan_day_with_stub_planner_and_single_day_llm():
 		replan_fn=lambda day_num, instr, r, snap: deepcopy(new_d3),
 	)
 	assert err is None
-	assert payload["labels"] == ["⟳ Làm lại ngày 3 (nhẹ nhàng hơn): Bãi Sau thư giãn"]
+	assert payload["labels"] == ["Làm lại ngày 3 (nhẹ nhàng hơn): Bãi Sau thư giãn"]
 	assert len(payload["ops"][0]["preview_stops"]) == 2
 
 	res = apply_edit_payload(it, req, payload, routing_factory=lambda: None)

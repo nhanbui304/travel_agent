@@ -15,6 +15,11 @@ from travel_agent.services.chat_service import ChatContext, ChatResult, ChatServ
 from travel_agent.services.day_routing import refresh_day_routes
 from travel_agent.services.maps_links import day_directions_urls
 from travel_agent.services.maps_search_service import MapsSearchService
+from travel_agent.services.place_details import (
+	PlaceDetailsError,
+	fetch_place_details,
+	is_food_place,
+)
 from travel_agent.services.place_search import (
 	PlaceSearchResult,
 	load_catalog_places,
@@ -56,12 +61,12 @@ from travel_agent.workflows.travel_workflow import TravelWorkflow
 logger = logging.getLogger(__name__)
 
 STEP_LABELS = {
-	"research": "🔎 Đã tìm hiểu điểm đến",
-	"search_flights": "🛫 Đã tìm chuyến bay",
-	"search_hotels": "🏨 Đã tìm khách sạn",
-	"collect_places": "📍 Đã lấy danh sách địa điểm từ Google Maps",
-	"plan_itinerary": "🗓️ Đã lên lịch trình",
-	"optimize_routes": "🧭 Đã tính lộ trình di chuyển",
+	"research": "Đã tìm hiểu điểm đến",
+	"search_flights": "Đã tìm chuyến bay",
+	"search_hotels": "Đã tìm khách sạn",
+	"collect_places": "Đã lấy danh sách địa điểm từ Google Maps",
+	"plan_itinerary": "Đã lên lịch trình",
+	"optimize_routes": "Đã tính lộ trình di chuyển",
 }
 
 CSS = """
@@ -151,15 +156,16 @@ footer {display: none !important;}
 	font-size: 0.84rem;
 }
 
-/* Floating chat panel + bottom-right round toggle button (lifted clear of host badges) */
+/* Floating chat panel + bottom-left pill launcher (bottom-right kept completely clear) */
 .st-key-chat_panel {
 	position: fixed;
-	right: 20px;
-	bottom: 152px;
+	left: 20px;
+	right: auto;
+	bottom: 76px;
 	z-index: 999995;
 	width: 380px;
 	max-width: calc(100vw - 32px);
-	height: min(calc(100vh - 176px), 580px);
+	height: min(calc(100vh - 108px), 580px);
 	background: #ffffff;
 	border: 1px solid #d6e3dc;
 	border-radius: 16px;
@@ -171,12 +177,15 @@ footer {display: none !important;}
 	padding: 0 !important;
 	opacity: 1;
 	visibility: visible;
-	transform: translateY(0) scale(1);
-	transition: opacity 0.18s ease-out, transform 0.18s ease-out, visibility 0.18s ease-out;
+	transform: translateY(0);
+	transition: opacity 200ms ease-out, transform 200ms ease-out, visibility 200ms ease-out;
 }
 .st-key-chat_panel > [data-testid="stElementContainer"] {
 	flex: 0 0 auto;
 	min-height: 44px;
+}
+.st-key-chat_panel > [data-testid="stLayoutWrapper"]:has(.st-key-chat_header) {
+	flex: 0 0 auto;
 }
 .st-key-chat_panel > [data-testid="stLayoutWrapper"]:has(.st-key-chat_messages) {
 	flex: 1 1 auto;
@@ -195,14 +204,45 @@ footer {display: none !important;}
 	height: 100%;
 	gap: 0 !important;
 }
-.chat-panel-header {
-	padding: 0.7rem 1rem;
+.st-key-chat_header {
+	background: #eef4f1;
+	border-bottom: 1px solid #d6e3dc;
+	padding: 0.35rem 0.65rem 0.35rem 1rem;
 	min-height: 44px;
+	flex: 0 0 auto;
+}
+.st-key-chat_header [data-testid="stHorizontalBlock"] {
+	flex-wrap: nowrap !important;
+	gap: 0.4rem !important;
+	align-items: center !important;
+}
+.st-key-chat_header [data-testid="stColumn"]:last-child {
+	display: flex;
+	justify-content: flex-end;
+	flex: 0 0 auto !important;
+	width: auto !important;
+}
+.st-key-chat_header button {
+	min-height: 30px !important;
+	height: 30px !important;
+	width: 30px !important;
+	padding: 0 !important;
+	border-radius: 999px !important;
+	border: 1px solid transparent !important;
+	background: transparent !important;
+	color: #35524b !important;
+	font-size: 0.9rem !important;
+	line-height: 1 !important;
+}
+.st-key-chat_header button:hover {
+	background: #d6e3dc !important;
+	color: #16302a !important;
+}
+.chat-panel-header {
+	padding: 0.25rem 0;
 	margin: 0;
 	display: flex;
 	align-items: center;
-	background: #eef4f1;
-	border-bottom: 1px solid #d6e3dc;
 	color: #16302a;
 	font-size: 0.94rem;
 	font-weight: 600;
@@ -330,32 +370,37 @@ footer {display: none !important;}
 }
 .chat-edit-stops li {margin-bottom: 0.1rem;}
 
-/* Round floating toggle button at bottom: 88px so it never covers host corner badges */
+/* Pill launcher button at bottom-left on every page and width */
 .st-key-chat_toggle {
 	position: fixed;
-	right: 20px;
-	bottom: 88px;
+	left: 20px;
+	right: auto;
+	bottom: 20px;
 	z-index: 999996;
 	width: auto !important;
+	transition: opacity 180ms ease-out, visibility 180ms ease-out;
 }
 .st-key-chat_toggle .stButton,
 .st-key-chat_toggle .stElementContainer {width: auto !important;}
 .st-key-chat_toggle button {
 	position: relative;
-	width: 54px !important;
-	height: 54px !important;
-	min-height: 54px !important;
-	padding: 0 !important;
+	width: auto !important;
+	min-width: 44px !important;
+	height: 44px !important;
+	min-height: 44px !important;
+	padding: 0 18px !important;
 	border-radius: 999px !important;
 	background: #1f6f5c !important;
 	color: #ffffff !important;
 	border: 1px solid #185a4a !important;
 	box-shadow: 0 6px 20px rgba(22, 48, 42, 0.24) !important;
-	font-size: 1.3rem !important;
+	font-size: 0.92rem !important;
+	font-weight: 600 !important;
 	line-height: 1 !important;
 	display: inline-flex !important;
 	align-items: center;
 	justify-content: center;
+	white-space: nowrap !important;
 	overflow: visible !important;
 	transition: background 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
 }
@@ -365,7 +410,7 @@ footer {display: none !important;}
 	box-shadow: 0 8px 24px rgba(22, 48, 42, 0.3) !important;
 }
 .st-key-chat_toggle button:active {transform: translateY(0);}
-.st-key-chat_toggle button p {margin: 0; line-height: 1; font-size: 1.25rem; color: #ffffff;}
+.st-key-chat_toggle button p {margin: 0; line-height: 1; font-size: 0.92rem; font-weight: 600; color: #ffffff;}
 
 /* Clear keyboard focus on custom-styled controls */
 .st-key-chat_toggle button:focus-visible {
@@ -392,25 +437,19 @@ footer {display: none !important;}
 	}
 }
 
-/* Phone viewport: full-width floating chat lifted above bottom badge area */
+/* Phone viewport: floating chat opens above bottom-left launcher and clears bottom-right 90x90 corner */
 @media (max-width: 639px) {
 	.st-key-chat_panel {
 		left: 8px;
 		right: 8px;
-		bottom: 146px;
+		bottom: 92px;
 		width: auto;
 		max-width: none;
-		height: calc(100vh - 166px);
-		height: calc(100dvh - 166px);
+		height: calc(100vh - 112px);
+		height: calc(100dvh - 112px);
 		border-radius: 16px;
 	}
-	.st-key-chat_toggle {right: 14px; bottom: 88px;}
-	.st-key-chat_toggle button {
-		width: 48px !important;
-		height: 48px !important;
-		min-height: 48px !important;
-	}
-	.st-key-chat_toggle button p {font-size: 1.15rem;}
+	.st-key-chat_toggle {left: 20px; right: auto; bottom: 20px;}
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -513,10 +552,12 @@ def apply_pending_selected_day() -> None:
 	pending = st.session_state.pop("pending_selected_day", None)
 	if pending is not None:
 		st.session_state.selected_day = pending
+		st.session_state.selected_day_seq = int(st.session_state.get("selected_day_seq", 0)) + 1
 
 
 def _clear_board_transient_state() -> None:
 	st.session_state.board_search_result = None
+	st.session_state.board_place_detail = None
 	st.session_state.undo_snapshot = None
 	st.session_state.pending_chat_place = None
 	st.session_state.chat_edit_errors = {}
@@ -540,6 +581,10 @@ def reset_current_trip() -> None:
 		del st.query_params["trip"]
 
 
+def _close_chat() -> None:
+	st.session_state.chat_open = False
+
+
 def _toggle_chat() -> None:
 	opening = not st.session_state.get("chat_open", False)
 	st.session_state.chat_open = opening
@@ -556,8 +601,8 @@ def _chat_state_css(chat_open: bool, chat_unread: bool, *, has_trip: bool = Fals
 	rules: list[str] = []
 	if chat_open:
 		if has_trip:
-			# On desktop trip pages (>= 1100px), dock chat as a sticky right column so the
-			# list + map shrink beside it with zero overlap; smaller screens keep floating mode.
+			# On desktop trip pages (>= 1100px), dock chat on the right ending 96px above
+			# the viewport bottom so right:0-90px, bottom:0-90px stays completely clear.
 			rules.append(
 				"@media (min-width:1100px){"
 				"[data-testid='stHeader']{height:1.9rem;}"
@@ -567,38 +612,34 @@ def _chat_state_css(chat_open: bool, chat_unread: bool, *, has_trip: bool = Fals
 				"max-width:calc(100% - 396px) !important;min-width:0 !important;}"
 				".st-key-trip_header button,.st-key-trip_header a{padding-inline:0.5rem;font-size:0.84rem;}"
 				".st-key-chat_panel{"
-				"top:48px;right:16px;bottom:80px;width:380px;max-width:380px;"
+				"top:48px;left:auto;right:16px;bottom:96px;width:380px;max-width:380px;"
 				"height:auto;max-height:none;border-radius:14px;"
 				"box-shadow:0 2px 10px rgba(22,48,42,0.06);z-index:50;}"
-				".st-key-chat_toggle{right:16px;bottom:14px;z-index:51;}"
-				".st-key-chat_toggle button{width:48px !important;height:48px !important;min-height:48px !important;}"
+				".st-key-chat_toggle{opacity:0;visibility:hidden;pointer-events:none;}"
 				"}"
 			)
 		else:
 			rules.append(
-				"@media (min-width:1180px){.st-key-start_shell{margin-right:412px;}}"
+				"@media (min-width:1180px){.st-key-start_shell{margin-left:412px;margin-right:auto;}}"
 			)
 	else:
 		rules.append(
 			".st-key-chat_panel{"
 			"opacity:0;visibility:hidden;pointer-events:none;"
-			"transform:translateY(12px) scale(0.98);}"
+			"transform:translateY(12px);}"
 		)
 		if has_trip:
-			# Keep closed toggle cleanly below the map's bottom-right attribution on desktop.
 			rules.append(
 				"@media (min-width:1100px){"
 				"[data-testid='stHeader']{height:1.9rem;}"
 				".block-container{padding-top:0.5rem;padding-bottom:5rem;}"
 				".hero{margin:0 0 0.45rem;padding-bottom:0.35rem;}"
-				".st-key-chat_toggle{right:20px;bottom:12px;}"
-				".st-key-chat_toggle button{width:48px !important;height:48px !important;min-height:48px !important;}"
 				"}"
 			)
 	if chat_unread and not chat_open:
 		rules.append(
 			".st-key-chat_toggle button::after{"
-			"content:'';position:absolute;top:2px;right:2px;"
+			"content:'';position:absolute;top:-3px;right:-3px;"
 			"width:12px;height:12px;border-radius:999px;"
 			"background:#e3912b;border:2px solid #fbfcfb;}"
 		)
@@ -799,7 +840,7 @@ def _handle_chat_submission(
 	if uploaded_file is not None:
 		validated = validate_image(uploaded_file.name, uploaded_file.getvalue())
 		if isinstance(validated, str):
-			warn_msg = {"id": None, "role": "assistant", "content": f"⚠️ {validated}", "payload": None}
+			warn_msg = {"id": None, "role": "assistant", "content": validated, "payload": None}
 			st.session_state.messages.append(warn_msg)
 			_persist_message(st.session_state.trip_id, warn_msg)
 			_mark_unread_if_closed()
@@ -810,9 +851,9 @@ def _handle_chat_submission(
 	if not user_text and image_tuple is None:
 		return
 
-	display_text = user_text or "📷 (đã gửi ảnh)"
+	display_text = user_text or "(đã gửi ảnh)"
 	if user_text and image_tuple is not None:
-		display_text = f"📷 {user_text}"
+		display_text = user_text
 	user_msg = {"id": None, "role": "user", "content": display_text, "payload": None}
 
 	if run_settings is None:
@@ -862,7 +903,7 @@ def _handle_chat_submission(
 		except Exception as exc:
 			logger.warning("chat submission failed: %s", type(exc).__name__)
 			message = friendly_llm_error(str(exc)) or "Đã có lỗi khi xử lý tin nhắn."
-			result = ChatResult(reply=f"⚠️ {message}")
+			result = ChatResult(reply=message)
 
 	assistant_msg = {
 		"id": None,
@@ -1000,9 +1041,9 @@ def _render_single_day_actions(itinerary: Itinerary, request: TripRequest, day: 
 		day_urls = day_directions_urls(day_locations, request.destination, request.transport)
 		for part_idx, url in enumerate(day_urls, start=1):
 			label = (
-				f"🗺️ Mở lộ trình ngày {day.day_number} trên Google Maps"
+				f"Mở lộ trình ngày {day.day_number} trên Google Maps"
 				if len(day_urls) == 1
-				else f"🗺️ Mở lộ trình ngày {day.day_number} trên Google Maps (chặng {part_idx}/{len(day_urls)})"
+				else f"Mở lộ trình ngày {day.day_number} trên Google Maps (chặng {part_idx}/{len(day_urls)})"
 			)
 			st.link_button(label, url)
 
@@ -1013,7 +1054,7 @@ def _render_single_day_actions(itinerary: Itinerary, request: TripRequest, day: 
 				time_str = slot_time.strftime("%H:%M") if slot_time else "—"
 				suggested_lines.append(f"- **{time_str}** {day.activities[old_idx].title}")
 			st.info(
-				f"💡 Đổi thứ tự này tiết kiệm ~{day.suggestion.saved_minutes} phút\n\n"
+				f"Đổi thứ tự này tiết kiệm ~{day.suggestion.saved_minutes} phút\n\n"
 				+ "\n".join(suggested_lines)
 			)
 			suggested_locations = [
@@ -1037,9 +1078,9 @@ def _render_single_day_actions(itinerary: Itinerary, request: TripRequest, day: 
 			with col_map:
 				for part_idx, url in enumerate(suggested_urls, start=1):
 					label = (
-						"🗺️ Xem lộ trình đề xuất trên Google Maps"
+						"Xem lộ trình đề xuất trên Google Maps"
 						if len(suggested_urls) == 1
-						else f"🗺️ Xem lộ trình đề xuất (chặng {part_idx}/{len(suggested_urls)})"
+						else f"Xem lộ trình đề xuất (chặng {part_idx}/{len(suggested_urls)})"
 					)
 					st.link_button(label, url)
 
@@ -1236,8 +1277,82 @@ def handle_board_event(
 
 	ev_type = str(event.get("type") or "")
 
+	# Keep Python's selected_day aligned with the client-side day tabs whenever an event fires.
+	day_options = ["all", *(d.day_number for d in itinerary.days)]
+	ev_selected_day = event.get("selected_day")
+	if ev_selected_day in day_options:
+		st.session_state.selected_day = ev_selected_day
+
+	if ev_type == "close_place_detail":
+		st.session_state.board_place_detail = None
+		return True
+
+	if ev_type == "open_place_detail":
+		req_key = str(event.get("request_key") or "").strip()
+		place_id = str(event.get("place_id") or "").strip()
+		name = str(event.get("name") or "").strip()
+		category = str(event.get("category") or "").strip()
+		is_meal = bool(event.get("is_meal"))
+		price_text = str(event.get("price_text") or "").strip()
+		food = is_food_place(category, is_meal=is_meal)
+		maps = (
+			MapsSearchService(run_settings.serpapi_api_key)
+			if run_settings is not None and run_settings.serpapi_api_key
+			else None
+		)
+		llm = (
+			StructuredLLM(run_settings)
+			if (not food and run_settings is not None and run_settings.llm_api_key)
+			else None
+		)
+		try:
+			details = fetch_place_details(
+				place_id,
+				name=name,
+				category=category,
+				destination=request.destination,
+				is_meal=is_meal,
+				maps=maps,
+				llm=llm,
+				llm_timeout=run_settings.llm_extract_timeout if run_settings is not None else 30.0,
+			)
+			st.session_state.board_place_detail = {
+				"request_key": req_key,
+				"status": "ready",
+				"details": details,
+				"is_food": food,
+				"price_text": price_text,
+			}
+		except (PlaceDetailsError, Exception) as exc:
+			logger.warning("open_place_detail failed: %s", type(exc).__name__)
+			st.session_state.board_place_detail = {
+				"request_key": req_key,
+				"status": "error",
+			}
+		return True
+
+	if ev_type == "apply_route_suggestion":
+		try:
+			day_num = int(event.get("day"))
+		except (TypeError, ValueError):
+			return False
+		target_day = next((d for d in itinerary.days if d.day_number == day_num), None)
+		if target_day is None or not target_day.suggestion:
+			return False
+		apply_order(target_day, target_day.suggestion.order)
+		st.session_state.undo_snapshot = None
+		st.session_state.board_place_detail = None
+		st.session_state.pending_selected_day = day_num
+		if trip_id:
+			try:
+				trip_store.update_itinerary(trip_id, itinerary)
+			except Exception:
+				st.toast("Chưa lưu được thay đổi")
+		return True
+
 	if ev_type == "close_search":
 		st.session_state.board_search_result = None
+		st.session_state.board_place_detail = None
 		return True
 
 	if ev_type == "pick_catalog":
@@ -1310,6 +1425,7 @@ def handle_board_event(
 			"selected_day": prev_day,
 		}
 		st.session_state.board_search_result = None
+		st.session_state.board_place_detail = None
 		st.session_state.pending_selected_day = day_num
 		return True
 
@@ -1365,6 +1481,7 @@ def handle_board_event(
 				"itinerary": prev_itinerary,
 				"selected_day": prev_day,
 			}
+			st.session_state.board_place_detail = None
 			st.session_state.pending_selected_day = day_num
 			return True
 		return False
@@ -1399,6 +1516,7 @@ def handle_board_event(
 				"itinerary": prev_itinerary,
 				"selected_day": prev_day,
 			}
+			st.session_state.board_place_detail = None
 			return True
 		return False
 
@@ -1442,10 +1560,10 @@ def _render_itinerary_header(itinerary: Itinerary, request: TripRequest) -> None
 	with st.container(key="trip_header"):
 		head_col, ics_col, btn_col = st.columns([2.0, 1.45, 1.2], vertical_alignment="center")
 		with head_col:
-			st.markdown(f"#### 🧳 {request.destination} · {request.num_days} ngày")
+			st.markdown(f"#### {request.destination} · {request.num_days} ngày")
 		with ics_col:
 			st.download_button(
-				label="📅 Tải lịch trình (.ics)",
+				label="Tải lịch trình (.ics)",
 				help="Tải file .ics để thêm vào Google/Apple Calendar",
 				data=generate_ics_content(itinerary, destination=request.destination),
 				file_name="travel_itinerary.ics",
@@ -1453,14 +1571,14 @@ def _render_itinerary_header(itinerary: Itinerary, request: TripRequest) -> None
 				use_container_width=True,
 			)
 		with btn_col:
-			if st.button("🆕 Chuyến mới", key="new_trip_btn", help="Lập một chuyến đi mới", use_container_width=True):
+			if st.button("Chuyến mới", key="new_trip_btn", help="Lập một chuyến đi mới", use_container_width=True):
 				reset_current_trip()
 				st.rerun()
 		if _cfg().enable_experimental:
 			_render_google_calendar_button(itinerary, request)
 	trip_id = st.session_state.trip_id
 	if trip_id:
-		with st.expander("🔗 Link trip (bấm biểu tượng copy để sao chép)", expanded=False):
+		with st.expander("Link trip (bấm biểu tượng copy để sao chép)", expanded=False):
 			st.code(trip_link(st.context.url, trip_id), language=None)
 	elif st.session_state.get("trip_save_warning"):
 		st.warning("Chưa lưu được trip, link chưa sẵn sàng")
@@ -1480,7 +1598,7 @@ def _render_itinerary_header(itinerary: Itinerary, request: TripRequest) -> None
 			for h in itinerary.hotel_results:
 				parts = [h["name"]]
 				if h.get("rating"):
-					parts.append(f"⭐ {h['rating']}")
+					parts.append(f"★ {h['rating']}")
 				if h.get("price_per_night"):
 					parts.append(f"{h['price_per_night']}/đêm")
 				st.write(" · ".join(parts))
@@ -1536,6 +1654,7 @@ def _load_trip_from_query() -> None:
 	st.session_state.selected_day = (
 		found_itinerary.days[0].day_number if found_itinerary.days else 1
 	)
+	st.session_state.selected_day_seq = int(st.session_state.get("selected_day_seq", 0)) + 1
 	st.session_state.generation_error = None
 	st.session_state.trip_save_warning = False
 	st.session_state.chat_open = False
@@ -1565,7 +1684,7 @@ def _render_start_screen(
 ) -> None:
 	st.markdown("<div class='start-title'>Bạn muốn đi đâu?</div>", unsafe_allow_html=True)
 	st.markdown(
-		"<div class='start-sub'>Chọn nhanh gợi ý, mở trợ lý ở góc phải dưới hoặc điền form bên dưới.</div>",
+		"<div class='start-sub'>Chọn nhanh gợi ý, mở trợ lý ở góc trái dưới hoặc điền form bên dưới.</div>",
 		unsafe_allow_html=True,
 	)
 	c1, c2, c3 = st.columns(3)
@@ -1579,14 +1698,14 @@ def _render_start_screen(
 		st.session_state.chat_open = True
 		st.session_state.chat_unread = False
 		st.rerun()
-	if c3.button("📷 Tải lịch tour", use_container_width=True):
+	if c3.button("Tải lịch tour", use_container_width=True):
 		st.session_state.show_tour_hint = True
 		st.session_state.chat_open = True
 		st.session_state.chat_unread = False
 		st.rerun()
 
 	if st.session_state.get("show_tour_hint"):
-		st.info("Bấm biểu tượng đính kèm (📎) trong khung chat (nút 💬 góc phải dưới) để gửi ảnh lịch tour (png/jpg/webp ≤ 5 MB) hoặc dán trực tiếp lịch tour bằng chữ.")
+		st.info("Bấm biểu tượng đính kèm trong khung chat (nút Trợ lý ở góc trái dưới) để gửi ảnh lịch tour (png/jpg/webp ≤ 5 MB) hoặc dán trực tiếp lịch tour bằng chữ.")
 
 	request = render_trip_form(_cfg().enable_experimental)
 	if request:
@@ -1622,13 +1741,17 @@ def run_app() -> None:
 	)
 	st.markdown(CSS, unsafe_allow_html=True)
 	st.markdown(
-		"<div class='hero'><h1>🧭 Đi đây đi đó</h1>"
+		"<div class='hero'><h1>Đi đây đi đó</h1>"
 		"<p>Lịch trình từng ngày, bản đồ lộ trình và trợ lý chuyến đi.</p></div>",
 		unsafe_allow_html=True,
 	)
 	initialize_session_state()
 	if "chat_unread" not in st.session_state:
 		st.session_state.chat_unread = False
+	if "selected_day_seq" not in st.session_state:
+		st.session_state.selected_day_seq = 0
+	if "board_place_detail" not in st.session_state:
+		st.session_state.board_place_detail = None
 	apply_pending_selected_day()
 	run_settings, trial_email, global_only = _render_sidebar()
 	_load_trip_from_query()
@@ -1658,15 +1781,7 @@ def run_app() -> None:
 			day_options = ["all", *day_numbers]
 			if st.session_state.get("selected_day") not in day_options:
 				st.session_state.selected_day = day_numbers[0]
-			selected_day_val = st.segmented_control(
-				"Chọn ngày",
-				options=day_options,
-				format_func=lambda v: "Tất cả ngày" if v == "all" else f"Ngày {v}",
-				key="selected_day",
-				label_visibility="collapsed",
-			)
-			if selected_day_val not in day_options:
-				selected_day_val = day_numbers[0]
+			selected_day_val = st.session_state.selected_day
 			_render_undo_banner(st.session_state.trip_id, _trip_store())
 			catalog = _get_destination_catalog(trip.destination, _places_store())
 			search_result = st.session_state.get("board_search_result")
@@ -1677,6 +1792,10 @@ def run_app() -> None:
 				start_date=trip.start_date,
 				catalog=catalog,
 				search_result=search_result,
+				transport=trip.transport,
+				trip_key=str(st.session_state.trip_id or ""),
+				selected_day_seq=int(st.session_state.get("selected_day_seq", 0)),
+				place_detail=st.session_state.get("board_place_detail"),
 			)
 			if board_event is not None:
 				should_rerun = handle_board_event(
@@ -1693,11 +1812,6 @@ def run_app() -> None:
 				)
 				if should_rerun:
 					st.rerun()
-			if selected_day_val != "all":
-				selected_day = next(
-					day for day in itinerary.days if day.day_number == selected_day_val
-				)
-				_render_single_day_actions(itinerary, trip, selected_day)
 	else:
 		with layout:
 			with st.container(key="start_shell"):
@@ -1711,12 +1825,13 @@ def run_app() -> None:
 			st.session_state.trip_id,
 			_trip_store(),
 			routing_factory,
+			on_close=_close_chat,
 		)
 		chat_slot = st.container(key="chat_input_slot")
 
 	with st.container(key="chat_toggle"):
 		st.button(
-			"✕" if chat_open else "💬",
+			"✕" if chat_open else "Trợ lý",
 			key="chat_toggle_btn",
 			help="Đóng trợ lý" if chat_open else "Mở trợ lý",
 			on_click=_toggle_chat,

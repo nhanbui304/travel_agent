@@ -40,10 +40,10 @@ from travel_agent.services.travel_search_service import TravelSearchService
 logger = logging.getLogger(__name__)
 
 RESEARCH_SKIPPED_NOTICE = (
-	"⚠️ Không đọc được các bài viết du lịch lúc này, lịch được lập từ danh sách địa điểm Google Maps."
+	"Không đọc được các bài viết du lịch lúc này, lịch được lập từ danh sách địa điểm Google Maps."
 )
 
-FALLBACK_NOTICE = "⚠️ Gemini Lite đã hết lượt, đang dùng Gemma (chậm hơn)"
+FALLBACK_NOTICE = "Gemini Lite đã hết lượt, đang dùng Gemma (chậm hơn)"
 _CAFE_WORDS = ("ca phe", "cafe", "coffee", "tra sua", "tea")
 _CATEGORY_QUERIES: tuple[tuple[str, str], ...] = (
 	("sight", "điểm tham quan nổi tiếng {city}"),

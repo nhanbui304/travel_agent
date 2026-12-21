@@ -24,12 +24,19 @@ def test_trip_link_without_base_url():
 
 
 def test_chat_state_css_controls_visibility_and_unread_badge():
-	from travel_agent.ui.streamlit_app import _chat_state_css
+	from travel_agent.ui.streamlit_app import CSS, _chat_state_css
+
+	# Launcher pill sits at bottom-left on every width; bottom-right 0-90px stays clear.
+	assert "left: 20px;" in CSS
+	assert "bottom: 20px;" in CSS
+	assert "bottom: 92px;" in CSS
+	assert "right: 20px;" not in CSS
+	assert "bottom: 88px;" not in CSS
 
 	open_css = _chat_state_css(chat_open=True, chat_unread=False)
 	assert "visibility:hidden" not in open_css
 	assert "button::after" not in open_css
-	assert "margin-right:412px" in open_css
+	assert "margin-left:412px" in open_css
 
 	open_unread_css = _chat_state_css(chat_open=True, chat_unread=True)
 	assert "button::after" not in open_unread_css
@@ -47,10 +54,13 @@ def test_chat_state_css_controls_visibility_and_unread_badge():
 	assert "@media (min-width:1100px)" in docked_open
 	assert "width:calc(100% - 396px)" in docked_open
 	assert "width:380px" in docked_open
+	assert "bottom:96px" in docked_open
+	assert ".st-key-chat_toggle{opacity:0;visibility:hidden;pointer-events:none;}" in docked_open
 
 	docked_closed = _chat_state_css(chat_open=False, chat_unread=False, has_trip=True)
 	assert "visibility:hidden" in docked_closed
-	assert "bottom:12px" in docked_closed
+	assert "right:20px" not in docked_closed
+	assert "bottom:12px" not in docked_closed
 
 
 def test_floating_chat_defaults_toggle_and_persists_across_day_switch(monkeypatch):
@@ -78,9 +88,25 @@ def test_floating_chat_defaults_toggle_and_persists_across_day_switch(monkeypatc
 	assert not at_start.exception
 	assert at_start.session_state["chat_open"] is False
 	toggle = next(b for b in at_start.button if b.key == "chat_toggle_btn")
-	assert toggle.label == "💬"
+	assert toggle.label == "Trợ lý"
 
-	# Loading ?trip=<id> defaults to closed and preserves chat_open on day switch.
+	# Tour hint text references bottom-left Trợ lý button with no decorative emojis.
+	tour_btn = next(b for b in at_start.button if b.label == "Tải lịch tour")
+	tour_btn.click().run()
+	assert not at_start.exception
+	assert at_start.session_state["chat_open"] is True
+	info_texts = [el.value for el in at_start.info]
+	assert any("góc trái dưới" in t and "Trợ lý" in t for t in info_texts)
+	assert all("💬" not in t and "📎" not in t and "góc phải dưới" not in t for t in info_texts)
+
+	# Panel header close control closes chat.
+	close_btn = next(b for b in at_start.button if b.key == "chat_close_btn")
+	assert close_btn.label == "✕"
+	close_btn.click().run()
+	assert not at_start.exception
+	assert at_start.session_state["chat_open"] is False
+
+	# Loading ?trip=<id> defaults to closed and has no st.segmented_control (day tabs moved into trip_board).
 	store = InMemoryTripStore()
 	req = TripRequest(destination="Vũng Tàu", num_days=2, start_date=date(2026, 12, 20))
 	it = Itinerary(
@@ -98,14 +124,15 @@ def test_floating_chat_defaults_toggle_and_persists_across_day_switch(monkeypatc
 	at_trip.run()
 	assert not at_trip.exception
 	assert at_trip.session_state["chat_open"] is False
+	assert len(at_trip.get("button_group")) == 0
 
 	toggle = next(b for b in at_trip.button if b.key == "chat_toggle_btn")
 	toggle.click().run()
 	assert at_trip.session_state["chat_open"] is True
 
-	# Switching day keeps chat_open intact.
-	day_ctrl = at_trip.get("button_group")[0]
-	day_ctrl.set_value(2).run()
+	# selected_day persists across chat toggles/reruns.
+	at_trip.session_state["selected_day"] = 2
+	at_trip.run()
 	assert not at_trip.exception
 	assert at_trip.session_state["selected_day"] == 2
 	assert at_trip.session_state["chat_open"] is True
@@ -207,13 +234,8 @@ def test_trip_query_restores_applied_state_and_map_toolbar_has_calendar_actions(
 	assert any(".ics" in getattr(b, "label", "") for b in all_btns)
 	assert any("Google Calendar" in b.label for b in at.button)
 	assert any(b.key == "new_trip_btn" for b in at.button)
-	# First option in day selector is "all" ("Tất cả ngày").
-	day_ctrl = at.get("button_group")[0]
-	assert day_ctrl.options[0] == "Tất cả ngày"
-	# Single-day actions appear only when a single day is selected.
-	day_ctrl.set_value("all").run()
-	assert not at.exception
-	assert not any(b.key == "apply_route_day_1" for b in at.button)
+	# st.segmented_control is removed; day tabs live inside the trip_board component.
+	assert len(at.get("button_group")) == 0
 
 
 def test_add_option_to_day_removes_option_updates_routes_and_saves(monkeypatch):
@@ -800,6 +822,114 @@ def test_advise_on_place_skips_maps_lookup_and_returns_add_place_payload():
 	assert res.payload["place"]["place_id"] == "pid-bb"
 	assert "Hải Sản Bờ Biển" in res.reply
 	assert "Hợp" in res.reply
+
+
+def test_selected_day_round_trips_and_route_suggestion_event(monkeypatch):
+	from datetime import date, time
+	from streamlit.util import AttributeDictionary
+	from travel_agent.config.settings import Settings
+	from travel_agent.models.itinerary import Itinerary, ItineraryActivity, ItineraryDay, RouteSuggestion
+	from travel_agent.models.trip_request import TripRequest
+	from travel_agent.services.places_store import InMemoryPlacesStore
+	from travel_agent.services.trip_store import InMemoryTripStore
+	from travel_agent.ui import streamlit_app
+
+	store = InMemoryTripStore()
+	places_store = InMemoryPlacesStore()
+	req = TripRequest(destination="Vũng Tàu", num_days=2, start_date=date(2026, 12, 20))
+	it = Itinerary(
+		start_date=date(2026, 12, 20),
+		days=[
+			ItineraryDay(1, title="D1", activities=[ItineraryActivity(1, "Bãi Sau", start_time=time(8, 0))]),
+			ItineraryDay(
+				2,
+				title="D2",
+				activities=[
+					ItineraryActivity(2, "Điểm A", start_time=time(8, 0)),
+					ItineraryActivity(2, "Điểm B", start_time=time(10, 0)),
+				],
+				suggestion=RouteSuggestion(order=[1, 0], saved_minutes=20),
+			),
+		],
+	)
+	trip_id = store.create(req, it)
+	fake_state = AttributeDictionary({"selected_day": 1, "selected_day_seq": 0})
+	monkeypatch.setattr(streamlit_app.st, "session_state", fake_state)
+
+	# selected_day from client-side tab click round-trips via board event.
+	rm_ev = {"id": "ev-sd-1", "type": "remove_activity", "day": 2, "activity_index": 1, "selected_day": 2}
+	assert streamlit_app.handle_board_event(
+		rm_ev,
+		it,
+		req,
+		catalog=[],
+		search_result=None,
+		run_settings=Settings(),
+		routing_factory=lambda: None,
+		trip_id=trip_id,
+		trip_store=store,
+		places_store=places_store,
+	) is True
+	assert fake_state["selected_day"] == 2
+	assert fake_state["undo_snapshot"]["selected_day"] == 2
+
+	# Restoring undo bumps selected_day_seq so JS syncs to the restored day.
+	fake_state["pending_selected_day"] = 1
+	streamlit_app.apply_pending_selected_day()
+	assert fake_state["selected_day"] == 1
+	assert fake_state["selected_day_seq"] == 1
+
+	# apply_route_suggestion event reorders the target day and clears suggestion.
+	it.days[1].activities.append(ItineraryActivity(2, "Điểm B", start_time=time(10, 0)))
+	it.days[1].suggestion = RouteSuggestion(order=[1, 0], saved_minutes=20)
+	sugg_ev = {"id": "ev-rs-1", "type": "apply_route_suggestion", "day": 2, "selected_day": 2}
+	assert streamlit_app.handle_board_event(
+		sugg_ev,
+		it,
+		req,
+		catalog=[],
+		search_result=None,
+		run_settings=Settings(),
+		routing_factory=lambda: None,
+		trip_id=trip_id,
+		trip_store=store,
+		places_store=places_store,
+	) is True
+	assert [a.title for a in it.days[1].activities] == ["Điểm B", "Điểm A"]
+	assert it.days[1].suggestion is None
+
+	# Accordion detail state resets on remove_activity / apply_route_suggestion / close_search.
+	fake_state["board_place_detail"] = {"request_key": "rk-old", "status": "ready"}
+	rm_ev2 = {"id": "ev-sd-2", "type": "remove_activity", "day": 2, "activity_index": 0, "selected_day": 2}
+	assert streamlit_app.handle_board_event(
+		rm_ev2,
+		it,
+		req,
+		catalog=[],
+		search_result=None,
+		run_settings=Settings(),
+		routing_factory=lambda: None,
+		trip_id=trip_id,
+		trip_store=store,
+		places_store=places_store,
+	) is True
+	assert fake_state["board_place_detail"] is None
+
+	fake_state["board_place_detail"] = {"request_key": "rk-old-2", "status": "ready"}
+	cs_ev = {"id": "ev-cs-1", "type": "close_search", "selected_day": 2}
+	assert streamlit_app.handle_board_event(
+		cs_ev,
+		it,
+		req,
+		catalog=[],
+		search_result=None,
+		run_settings=Settings(),
+		routing_factory=lambda: None,
+		trip_id=trip_id,
+		trip_store=store,
+		places_store=places_store,
+	) is True
+	assert fake_state["board_place_detail"] is None
 
 
 def test_quick_add_between_1400_and_1600_keeps_1600_and_rechecks_meal_after_timing_push():

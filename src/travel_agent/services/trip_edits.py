@@ -709,18 +709,18 @@ def format_op_label(op: dict | TripEditOp, old_act: ItineraryActivity | None = N
 	day = data.get("day")
 	if kind == "remove":
 		name = data.get("expected_title") or (_stop_label(old_act) if old_act else data.get("place_name") or "điểm dừng")
-		return f"− Bỏ {name} (ngày {day})"
+		return f"Bỏ {name} (ngày {day})"
 	if kind == "move":
 		name = data.get("expected_title") or (_stop_label(old_act) if old_act else data.get("place_name") or "điểm dừng")
 		to_day = data.get("to_day")
 		t_str = str(data.get("time") or "").strip()
 		suffix = f", {t_str}" if t_str else ""
-		return f"↪ Dời {name} (ngày {day}) → ngày {to_day}{suffix}"
+		return f"Dời {name} (ngày {day}) sang ngày {to_day}{suffix}"
 	if kind == "retime":
 		name = data.get("expected_title") or (_stop_label(old_act) if old_act else data.get("place_name") or "điểm dừng")
 		old_t = data.get("old_time") or (old_act.start_time.strftime("%H:%M") if old_act and old_act.start_time else "--:--")
 		new_t = str(data.get("time") or "").strip()
-		return f"↻ {name} ngày {day}: {old_t} → {new_t}"
+		return f"Đổi giờ {name} ngày {day}: {old_t} → {new_t}"
 	if kind == "replace":
 		old_name = data.get("expected_title") or (_stop_label(old_act) if old_act else data.get("place_name") or "điểm cũ")
 		place_data = data.get("place")
@@ -731,7 +731,7 @@ def format_op_label(op: dict | TripEditOp, old_act: ItineraryActivity | None = N
 		)
 		t_str = str(data.get("time") or (old_act.start_time.strftime("%H:%M") if old_act and old_act.start_time else "")).strip()
 		when = f"ngày {day}, {t_str}" if t_str else f"ngày {day}"
-		return f"⇄ Thay {old_name} bằng {new_name} ({when})"
+		return f"Thay {old_name} bằng {new_name} ({when})"
 	if kind == "add":
 		place_data = data.get("place")
 		new_name = (
@@ -741,12 +741,12 @@ def format_op_label(op: dict | TripEditOp, old_act: ItineraryActivity | None = N
 		)
 		t_str = str(data.get("time") or "").strip()
 		when = f"ngày {day}, {t_str}" if t_str else f"ngày {day}"
-		return f"＋ Thêm {new_name} ({when})"
+		return f"Thêm {new_name} ({when})"
 	if kind == "replan_day":
 		instruction = str(data.get("instruction") or "").strip()
 		planned = data.get("planned_day")
 		title = planned.get("title", "").strip() if isinstance(planned, dict) else ""
-		base = f"⟳ Làm lại ngày {day}"
+		base = f"Làm lại ngày {day}"
 		if instruction:
 			base += f" ({instruction})"
 		if title:

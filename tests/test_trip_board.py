@@ -375,8 +375,8 @@ def test_trip_board_strips_zone_prefix_for_old_trips_and_fits_day_markers():
 
 	assert "Ngày 1 · Bãi Trước và Bạch Dinh" in payload["list_html"]
 	assert "Khu A - " not in payload["list_html"]
-	assert 'var dayMarkers = baseMarkers.filter(function(m) { return m.kind !== "option"; });' in TRIP_BOARD_JS
-	assert "dayMarkers.length > 0 ? dayMarkers : baseMarkers" in TRIP_BOARD_JS
+	assert 'state.getMarkersForDay(state.selectedDay, data).filter(function(m) { return m.kind !== "option"; })' in TRIP_BOARD_JS
+	assert "activeMarkers.length > 0 ? activeMarkers : (fallbackFit.length > 0 ? fallbackFit : mountedMarkers)" in TRIP_BOARD_JS
 	assert "resizeAndFit();" in TRIP_BOARD_JS
 	assert "scheduleResizeAndFit();" in TRIP_BOARD_JS
 
@@ -549,3 +549,127 @@ def test_format_price_collapses_equal_rounded_bounds_and_promotes_999600():
 	assert format_price(999_600, 999_600, "food") == "~1tr/người"
 	assert format_price(999_600, 1_000_000, "sight") == "Vé ~1tr"
 	assert format_price(800_000, 999_600, "food") == "~800k–1tr/người"
+
+
+def test_trip_board_tabs_motion_svg_and_no_decorative_emojis():
+	from travel_agent.models.chat_schemas import TripEditOp
+	from travel_agent.models.itinerary import RouteSuggestion
+	from travel_agent.services.trip_edits import format_op_label
+	from travel_agent.ui.forms import PACE_OPTIONS, TRANSPORT_OPTIONS
+	from travel_agent.ui.streamlit_app import STEP_LABELS
+
+	it = _sample_itinerary()
+	it.days[0].suggestion = RouteSuggestion(order=[1, 0], saved_minutes=15)
+	payload = build_trip_board_payload(
+		it,
+		"Vũng Tàu",
+		1,
+		transport="motorbike",
+		trip_key="trip-123",
+		selected_day_seq=3,
+	)
+
+	# AC2: day tabs payload with per-day all/single HTML and single-day actions inside single_html.
+	assert payload["day_options"] == ["all", 1, 2]
+	assert payload["trip_key"] == "trip-123"
+	assert payload["selected_day_seq"] == 3
+	assert len(payload["days"]) == 2
+	d1_single = payload["days"][0]["single_html"]
+	assert "Ngày 1 · Bãi Trước" in d1_single
+	assert "Mở lộ trình ngày 1 trên Google Maps" in d1_single
+	assert "Đổi thứ tự này tiết kiệm ~15 phút" in d1_single
+	assert 'data-action="apply-route-suggestion"' in d1_single
+	assert "Buổi sáng chạy xe khoảng 1 giờ 30 phút" in payload["days"][1]["all_html"]
+	assert "Buổi sáng chạy xe khoảng 1 giờ 30 phút" in payload["days"][1]["single_html"]
+	assert "Ngày 2 · Núi Lớn + Bãi Dứa" in payload["days"][1]["single_html"]
+
+	# Lead check + review-1 assertions: no all-caps detail labels, list bottom padding,
+	# dynamic reduced motion, client-side accordion close on day switch, day: listSig prefix,
+	# cancel/visibility before empty-day early return, identity check, map.resize before animate.
+	assert "text-transform: uppercase" not in TRIP_BOARD_CSS
+	assert "padding-bottom: 72px;" in TRIP_BOARD_CSS
+	assert "prefersReducedMotion()" in TRIP_BOARD_JS
+	assert "collapseAccordion(false)" in TRIP_BOARD_JS
+	assert 'state.lastListSig = "day:" + String(target) + ":" + shortHash(nextHtml);' in TRIP_BOARD_JS
+	assert "matchesOpenIdentity" in TRIP_BOARD_JS
+	assert "updateReviewClampButtons" in TRIP_BOARD_JS
+	assert "maxTileCacheSize: 200" in TRIP_BOARD_JS
+	assert "state.map.resize();" in TRIP_BOARD_JS
+	cancel_pos = TRIP_BOARD_JS.index("state.cancelMapAnim();", TRIP_BOARD_JS.index("state.runGtaDayTransition"))
+	early_ret_pos = TRIP_BOARD_JS.index("if (!state.map || !targetList.length) return;", TRIP_BOARD_JS.index("state.runGtaDayTransition"))
+	assert cancel_pos < early_ret_pos
+
+	# AC1: map zoom control moved top-right so bottom-left launcher doesn't overlap it on mobile.
+	assert 'NavigationControl({ showCompass: false }), "top-right"' in TRIP_BOARD_JS
+
+	# AC3 + AC4: GTA switch transition, cancellation, reduced motion, tab indicator, list cross-fade.
+	for marker in (
+		"runGtaDayTransition",
+		"easeInOutCubic",
+		"650",
+		"800",
+		"900",
+		"1700",
+		"400",
+		"flyTo",
+		"pitch: 0",
+		"cancelMapAnim",
+		"animGen",
+		"prefers-reduced-motion: reduce",
+		"fitListInstant",
+		"is-leaving",
+		"is-entering",
+		"is-entered",
+		"tb-tab-indicator",
+		"scrollTop = 0",
+		"tb-accordion",
+		"grid-template-rows: 0fr",
+		"grid-template-rows: 1fr",
+		"openAccordionLoading",
+		"collapseAccordion",
+		"ensureCardInView",
+		"tb-lightbox",
+	):
+		assert marker in TRIP_BOARD_JS or marker in TRIP_BOARD_CSS or marker in TRIP_BOARD_HTML
+	# AC7: inline accordion only, no overlay/drawer.
+	for old_drawer in ("tb-detail-drawer", "tb-list-shell", "openDetailLoading"):
+		assert old_drawer not in TRIP_BOARD_HTML
+		assert old_drawer not in TRIP_BOARD_CSS
+		assert old_drawer not in TRIP_BOARD_JS
+
+	# AC5: inline SVG magnifier, no removed decorative emojis anywhere in rendered UI or strings.
+	assert "<svg" in TRIP_BOARD_HTML
+	removed_emojis = (
+		"💬", "🌿", "🚶", "⚡", "🛵", "🚗", "✈️", "🔎", "🛫", "🏨", "📍",
+		"🗓️", "🧭", "📷", "🗺️", "💡", "🧳", "📅", "🔗", "🔍", "⚠️", "⭐",
+		"↪", "↻", "⇄", "⟳", "🆕", "📎",
+	)
+	haystacks = [
+		TRIP_BOARD_HTML,
+		TRIP_BOARD_JS,
+		payload["list_html"],
+		payload["days"][0]["all_html"],
+		payload["days"][0]["single_html"],
+		payload["days"][1]["all_html"],
+		payload["days"][1]["single_html"],
+		*PACE_OPTIONS.values(),
+		*TRANSPORT_OPTIONS.values(),
+		*STEP_LABELS.values(),
+		format_op_label(TripEditOp(op="remove", day=1, place_name="A")),
+		format_op_label(TripEditOp(op="move", day=1, place_name="A", to_day=2, time="09:00")),
+		format_op_label(TripEditOp(op="retime", day=1, place_name="A", time="09:30")),
+		format_op_label(TripEditOp(op="replace", day=1, place_name="A", query="B")),
+		format_op_label(TripEditOp(op="add", day=1, query="C", time="10:00")),
+		format_op_label(TripEditOp(op="replan_day", day=2, instruction="nhẹ nhàng")),
+	]
+	for text in haystacks:
+		for emoji in removed_emojis:
+			assert emoji not in text, f"Unexpected decorative icon {emoji!r} in {text!r}"
+
+	# Word-led preview lines (also no leading − or ＋).
+	assert format_op_label(TripEditOp(op="remove", day=1, place_name="Hồ Mây")) == "Bỏ Hồ Mây (ngày 1)"
+	assert format_op_label(TripEditOp(op="move", day=1, place_name="Hồ Mây", to_day=2)) == "Dời Hồ Mây (ngày 1) sang ngày 2"
+	assert format_op_label(TripEditOp(op="retime", day=1, place_name="Hồ Mây", time="09:30")).startswith("Đổi giờ Hồ Mây ngày 1:")
+	assert format_op_label(TripEditOp(op="add", day=2, query="Quán C")) == "Thêm Quán C (ngày 2)"
+	assert format_op_label(TripEditOp(op="replan_day", day=2)) == "Làm lại ngày 2"
+

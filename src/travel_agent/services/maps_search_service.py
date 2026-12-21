@@ -64,6 +64,71 @@ class MapsSearchService:
 				return place
 		return None
 
+	def _run_serpapi(self, params: dict, *, op_name: str, raise_on_error: bool = True) -> dict:
+		if not self.api_key:
+			if raise_on_error:
+				raise RuntimeError("Missing SerpAPI key")
+			return {}
+		full_params = {**params, "api_key": self.api_key}
+		try:
+			results = GoogleSearch(full_params).get_dict()
+		except Exception as exc:
+			logger.warning("MapsSearchService.%s failed: %s", op_name, type(exc).__name__)
+			if raise_on_error:
+				raise
+			return {}
+		if not isinstance(results, dict):
+			if raise_on_error:
+				raise RuntimeError(f"Invalid {op_name} response")
+			return {}
+		if results.get("error"):
+			logger.warning("MapsSearchService.%s returned error response", op_name)
+			if raise_on_error:
+				raise RuntimeError(f"Google Maps {op_name} error")
+			return {}
+		return results
+
+	def get_place_details(self, place_id: str = "", *, data_id: str = "") -> dict:
+		"""Fetch Google Maps place details JSON via SerpAPI; raises on failure."""
+		params: dict[str, str] = {
+			"engine": "google_maps",
+			"type": "place",
+			"hl": "vi",
+			"gl": "vn",
+		}
+		if place_id:
+			params["place_id"] = place_id
+		elif data_id:
+			params["data_id"] = data_id
+		else:
+			raise ValueError("place_id or data_id is required")
+		return self._run_serpapi(params, op_name="get_place_details", raise_on_error=True)
+
+	def get_place_reviews(self, place_id: str = "", *, data_id: str = "") -> dict:
+		"""Fetch Google Maps reviews JSON via SerpAPI; raises on failure."""
+		params: dict[str, str] = {
+			"engine": "google_maps_reviews",
+			"hl": "vi",
+		}
+		if data_id:
+			params["data_id"] = data_id
+		elif place_id:
+			params["place_id"] = place_id
+		else:
+			raise ValueError("place_id or data_id is required")
+		return self._run_serpapi(params, op_name="get_place_reviews", raise_on_error=True)
+
+	def get_place_photos(self, data_id: str) -> dict:
+		"""Fetch Google Maps photos JSON via SerpAPI; raises on failure."""
+		if not data_id:
+			raise ValueError("data_id is required")
+		params = {
+			"engine": "google_maps_photos",
+			"data_id": data_id,
+			"hl": "vi",
+		}
+		return self._run_serpapi(params, op_name="get_place_photos", raise_on_error=True)
+
 
 def _parse_local_results(items: list[dict], city: str, category: str) -> list[Place]:
 	places: list[Place] = []

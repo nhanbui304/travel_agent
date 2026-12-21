@@ -425,9 +425,14 @@ def format_candidates(candidates: list[Candidate]) -> str:
 			parts.append(f"cách trung tâm {_format_km(cand.distance_km)} km")
 		if cand.rating is not None:
 			if cand.reviews is not None:
-				parts.append(f"⭐{cand.rating:.1f} ({cand.reviews})")
+				reviews_label = (
+					f"{cand.reviews / 1000:.1f}".rstrip("0").rstrip(".") + "k"
+					if cand.reviews >= 1000
+					else str(cand.reviews)
+				)
+				parts.append(f"★ {cand.rating:.1f} ({reviews_label})")
 			else:
-				parts.append(f"⭐{cand.rating:.1f}")
+				parts.append(f"★ {cand.rating:.1f}")
 		if cand.mentions > 0:
 			parts.append(f"nhắc {cand.mentions}")
 		if cand.meals:

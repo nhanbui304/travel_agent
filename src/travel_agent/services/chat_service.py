@@ -41,13 +41,13 @@ _INVALID_IMAGE_ERROR = "Chỉ nhận ảnh png, jpg, webp tối đa 5 MB."
 _MAPS_UNAVAILABLE_REPLY = "Chưa tra được Google Maps lúc này."
 _PLAN_REQUEST_REPLY = "Mình đã điền sẵn form bên phải, bạn kiểm tra rồi bấm Lập kế hoạch nhé."
 _PLAN_REQUEST_TRIP_OPEN_REPLY = (
-	"Mình đã điền sẵn form, bấm “🆕 Chuyến mới” để xem và lập lịch nhé."
+	"Mình đã điền sẵn form, bấm “Chuyến mới” để xem và lập lịch nhé."
 )
 _NO_TRIP_EDIT_REPLY = (
 	"Chưa có lịch trình nào đang mở để chỉnh sửa. Bạn nói điểm đến và số ngày để mình lập lịch trước nhé."
 )
 _EDIT_PREVIEW_REPLY = "Mình đề xuất thay đổi sau, bấm Áp dụng để cập nhật lịch:"
-_FALLBACK_NOTICE = "\n\n⚠️ Gemini Lite đã hết lượt, đang dùng Gemma (chậm hơn)"
+_FALLBACK_NOTICE = "\n\nGemini Lite đã hết lượt, đang dùng Gemma (chậm hơn)"
 _FIT_LABELS = {
 	"good": "Hợp",
 	"ok": "Tạm được",
@@ -118,8 +118,12 @@ def _format_rating(place: Place) -> str:
 	if place.rating is None:
 		return ""
 	if place.reviews is not None:
-		return f"⭐ {place.rating} ({place.reviews})"
-	return f"⭐ {place.rating}"
+		if place.reviews >= 1000:
+			reviews_label = f"{place.reviews / 1000:.1f}".rstrip("0").rstrip(".") + "k"
+		else:
+			reviews_label = str(place.reviews)
+		return f"★ {place.rating:.1f} ({reviews_label})"
+	return f"★ {place.rating:.1f}"
 
 
 def _with_fallback_notice(reply: str, llm: StructuredLLM) -> str:
@@ -163,7 +167,7 @@ class ChatService:
 		except Exception as exc:
 			logger.warning("chat handle failed: %s", type(exc).__name__)
 			message = friendly_llm_error(str(exc)) or "Đã có lỗi khi xử lý tin nhắn."
-			return ChatResult(reply=f"⚠️ {message}")
+			return ChatResult(reply=message)
 
 	def _handle_inner(
 		self,
@@ -266,7 +270,7 @@ class ChatService:
 		except Exception as exc:
 			logger.warning("chat advise_on_place failed: %s", type(exc).__name__)
 			message = friendly_llm_error(str(exc)) or "Đã có lỗi khi xử lý tin nhắn."
-			return ChatResult(reply=f"⚠️ {message}")
+			return ChatResult(reply=message)
 
 	def _handle_edit_trip(self, intent: ChatIntent, ctx: ChatContext) -> ChatResult:
 		if not intent.ops:
@@ -366,7 +370,7 @@ class ChatService:
 				instructions=ADVICE_INSTRUCTIONS,
 			)
 		except Exception as exc:
-			return ChatResult(reply=f"⚠️ {friendly_llm_error(str(exc))}")
+			return ChatResult(reply=friendly_llm_error(str(exc)))
 
 		valid_days = [day.day_number for day in ctx.itinerary.days]
 		day_num = advice.day if advice.day in valid_days else valid_days[0]
