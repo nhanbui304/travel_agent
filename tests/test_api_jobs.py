@@ -18,6 +18,7 @@ from travel_agent.models.chat_schemas import TourStop
 from travel_agent.models.itinerary import Itinerary, ItineraryActivity, ItineraryDay
 from travel_agent.models.llm_schemas import ResearchFindings, ResearchPlace
 from travel_agent.models.place import Place
+from travel_agent.services.destinations import Destination, UnknownDestination, UnsupportedCountry
 from travel_agent.services.places_store import InMemoryPlacesStore
 from travel_agent.services.plan_builder import Candidate
 from travel_agent.services.quota_service import InMemoryQuotaStore, QuotaService
@@ -38,6 +39,7 @@ class FakeSteps:
 
 	def __init__(self):
 		self.ran, self.plan, self.schedule, self.seen = [], {}, TourSchedule(), None
+		self.where, self.hint = Destination("Huế", "VN"), None
 
 	def run(self, step, state):
 		self.ran.append(step)
@@ -47,6 +49,12 @@ class FakeSteps:
 		if step in ("plan", "stops"):
 			return {**state, "itinerary": itinerary_to_dict(ITINERARY)}
 		return {**state, step: "ok"}
+
+	def resolve_destination(self, text, hint=None):
+		self.hint = hint
+		if isinstance(self.where, Exception):
+			raise self.where
+		return self.where
 
 	def read_tour(self, text, image):
 		self.seen = (text, image)
@@ -78,7 +86,8 @@ class Api:
 
 
 @pytest.fixture
-def api():
+def api(monkeypatch):
+	monkeypatch.setattr(jobs_api, "rate_to_vnd", lambda currency: None if currency == "VND" else (20000.0, "2027-01-01"))
 	made = Api()
 	app.dependency_overrides |= {
 		deps.get_job_store: lambda: made.jobs,
@@ -112,6 +121,50 @@ def test_a_trip_is_made_one_step_per_call(api):
 )
 def test_wrong_form_costs_nothing(api, wrong):
 	assert api.call("POST", "/jobs", {**FORM, **wrong}).status_code == 422
+	assert api.left() == 2
+
+
+def request_of(api, **changes):
+	form = {key: value for key, value in {**FORM, **changes}.items() if value is not ...}
+	answer = api.call("POST", "/jobs", form)
+	assert answer.status_code == 201, answer.text
+	return api.jobs.get(answer.json()["id"]).state["request"]
+
+
+@pytest.mark.parametrize("left_out", [..., None])
+def test_a_trip_abroad_gets_its_money_and_the_metro(api, left_out):
+	api.steps.where = Destination("Singapore", "SG")
+	made = request_of(api, destination="Singapore", transport=left_out, arrive_time="10:30", leave_time="15:00")
+	assert (made["country"], made["currency"], made["rate"], made["rate_date"]) == ("SG", "SGD", 20000.0, "2027-01-01")
+	assert (made["transport"], made["arrive_time"], made["leave_time"]) == ("transit", "10:30", "15:00")
+
+
+def test_a_trip_at_home_stays_as_it_was(api):
+	made = request_of(api, transport=..., country="VN")
+	assert (made["country"], made["currency"], made["rate"], made["transport"]) == ("VN", "VND", None, "motorbike")
+	assert api.steps.hint == "VN"
+
+
+def test_the_chosen_way_of_travelling_wins(api):
+	api.steps.where = Destination("Bali", "ID")
+	assert request_of(api, destination="Bali", transport="motorbike")["transport"] == "motorbike"
+
+
+def test_a_big_country_asks_for_a_city_and_costs_nothing(api):
+	api.steps.where = Destination("Nhật Bản", "JP", ("Tokyo", "Osaka"))
+	answer = api.call("POST", "/jobs", {**FORM, "destination": "Nhật Bản"})
+	assert answer.status_code == 200 and answer.json() == {"country": "Nhật Bản", "choose": ["Tokyo", "Osaka"]}
+	assert api.left() == 2 and api.call("GET", "/jobs").json()["jobs"] == []
+
+
+@pytest.mark.parametrize(
+	"error,status,says",
+	[(UnsupportedCountry(), 422, "chưa hỗ trợ"), (UnknownDestination(), 422, "tên nước"), (RuntimeError("HTTP 503: secret"), 503, "Gemini")],
+)
+def test_a_place_that_cannot_be_planned_costs_nothing(api, error, status, says):
+	api.steps.where = error
+	answer = api.call("POST", "/jobs", FORM)
+	assert answer.status_code == status and says in answer.json()["detail"] and "secret" not in answer.text
 	assert api.left() == 2
 
 
@@ -227,9 +280,17 @@ def test_a_tour_can_be_checked_for_another_way_of_travelling(api):
 	assert api.trips.load(done["trip_id"]).request.transport == "motorbike"
 
 
+@pytest.mark.parametrize("city,code,country", [("Singapore", "", "SG"), ("Tokyo", "jp", "JP"), ("Huế", "", "VN")])
+def test_a_tour_abroad_knows_its_country(api, city, code, country):
+	api.steps.schedule = TourSchedule(city=city, country_code=code, stops=[TourStop(name="A")])
+	made = api.jobs.get(send_tour(api, "x").json()["id"]).state["request"]
+	assert made["country"] == country and (made["rate"] is None) == (country == "VN")
+
+
 @pytest.mark.parametrize(
 	"text,image,schedule,says",
 	[
+		("x", None, TourSchedule(city="Thượng Hải", country_code="CN", stops=[TourStop(name="A")]), "chưa hỗ trợ"),
 		("", None, TourSchedule(), "chọn ảnh"),
 		("", b"GIF89a", TourSchedule(), "4 MB"),
 		("", PNG + b"0" * jobs_api.MAX_IMAGE_BYTES, TourSchedule(), "4 MB"),

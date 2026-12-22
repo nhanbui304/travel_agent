@@ -30,6 +30,7 @@ READ_INSTRUCTIONS = [
 
 class TourSchedule(BaseModel):
 	city: str = Field(default="", description="Thành phố hoặc tỉnh chính của tour, ví dụ Đà Nẵng.")
+	country_code: str = Field(default="", description="Mã ISO hai chữ cái của nước tour đi tới, ví dụ VN, SG, JP.")
 	stops: list[TourStop] = Field(default_factory=list)
 
 

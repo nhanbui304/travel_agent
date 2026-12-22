@@ -1,10 +1,11 @@
 """Make a trip from the home page form or a tour schedule, one short call at a time."""
 
-from datetime import date
+from datetime import date, time
 import logging
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from travel_agent.api.auth import User
@@ -21,7 +22,11 @@ from travel_agent.api.deps import (
 )
 from travel_agent.api.plan import MAX_DAYS, MAX_STOPS_PER_DAY, TOO_LONG
 from travel_agent.config.settings import OwnKeys, Settings
+from travel_agent.models.travel_preferences import Transport
 from travel_agent.models.trip_request import TripRequest
+from travel_agent.services.countries import COUNTRIES, find_country, get_country
+from travel_agent.services.destinations import UnknownDestination, UnsupportedCountry
+from travel_agent.services.exchange_rate import rate_to_vnd
 from travel_agent.services.places_store import PlacesStore
 from travel_agent.services.plan_edit import ensure_ids
 from travel_agent.services.quota_service import ConsumeResult, QuotaService
@@ -37,6 +42,8 @@ NEXT_STEP = {"research": "places", "places": "plan", "plan": "routes", "routes":
 MAX_TRIES = 3
 MAX_IMAGE_BYTES = 4 * 1024 * 1024
 MAX_TEXT = 20_000
+UNSUPPORTED_COUNTRY = "App chưa hỗ trợ nước này."
+UNKNOWN_PLACE = "Chưa rõ nơi này ở đâu. Bạn ghi thêm tên nước nhé, ví dụ Kyoto, Nhật Bản."
 BAD_IMAGE = "Chỉ nhận ảnh png, jpg, webp tối đa 4 MB."
 
 
@@ -69,7 +76,18 @@ class PlanRequest(BaseModel):
 	num_days: Annotated[int, Field(ge=1, le=14)]
 	start_date: date
 	pace: Literal["relaxed", "balanced", "packed"] = "balanced"
-	transport: Literal["motorbike", "car", "walk"] = "motorbike"
+	# Left out: whatever is usual in that country.
+	transport: Transport | None = None
+	# Sent when the page already knows where the city is.
+	country: Annotated[str | None, Field(max_length=2)] = None
+	arrive_time: time | None = None
+	leave_time: time | None = None
+
+
+def _money(country_code: str) -> dict:
+	currency = get_country(country_code).currency
+	rate, day = rate_to_vnd(currency) or (None, "")
+	return {"country": country_code, "currency": currency, "rate": rate, "rate_date": day}
 
 
 def _guard(message: str, action, *args):
@@ -117,14 +135,28 @@ def list_jobs(jobs: Jobs, user: SignedIn) -> dict:
 
 
 @router.post("/jobs", status_code=201)
-def start_plan(body: PlanRequest, jobs: Jobs, quota: Quota, user: SignedIn, keys: Keys) -> dict:
+def start_plan(body: PlanRequest, jobs: Jobs, steps: Steps, quota: Quota, user: SignedIn, keys: Keys):
+	"""Answers 200 with cities to choose from, and starts nothing, when a big country was typed."""
+	try:
+		place = steps().resolve_destination(body.destination, body.country)
+	except UnsupportedCountry as error:
+		raise HTTPException(422, UNSUPPORTED_COUNTRY) from error
+	except UnknownDestination as error:
+		raise HTTPException(422, UNKNOWN_PLACE) from error
+	except Exception as error:
+		logger.warning("destination lookup failed: %s", type(error).__name__)
+		raise HTTPException(503, friendly_ai_error(error, keys)) from error
+	if place.choose:
+		return JSONResponse({"country": get_country(place.country_code).name, "choose": list(place.choose)})
 	own = keys.complete
 	taken = None if own else _guard(PLANNING_UNAVAILABLE, quota.consume, user.email)
 	if taken is ConsumeResult.USER_LIMIT:
 		raise HTTPException(429, "Bạn đã dùng hết lượt miễn phí tuần này. Lượt mới có vào thứ Hai.")
 	if taken is ConsumeResult.GLOBAL_LIMIT:
 		raise HTTPException(429, "Hôm nay app đã hết lượt miễn phí chung. Bạn quay lại vào ngày mai nhé.")
-	request = TripRequest(**body.model_dump())
+	usual = "motorbike" if place.country_code == "VN" else "transit"
+	form = {**body.model_dump(), "transport": body.transport or usual, **_money(place.country_code)}
+	request = TripRequest(**form)
 	try:
 		state = {"kind": "plan", "request": request_to_dict(request), "own_keys": own}
 		job_id = jobs.create(user.email, "research", state)
@@ -145,7 +177,7 @@ def start_tour(
 	start_date: Annotated[date, Form()],
 	text: Annotated[str, Form(max_length=MAX_TEXT)] = "",
 	image: Annotated[UploadFile | None, File()] = None,
-	transport: Annotated[Literal["motorbike", "car", "walk"], Form()] = "car",
+	transport: Annotated[Transport, Form()] = "car",
 ) -> dict:
 	"""Reads the schedule right away, so the picture never has to be stored."""
 	picture = None
@@ -166,13 +198,17 @@ def start_tour(
 		raise HTTPException(422, "Chưa đọc được điểm dừng nào. Bạn thử ảnh rõ hơn, hoặc dán chữ của lịch tour.")
 	if not schedule.city:
 		raise HTTPException(422, "Chưa rõ tour này ở đâu. Bạn ghi thêm tên thành phố vào ô chữ rồi gửi lại nhé.")
+	named = find_country(schedule.city)
+	country_code = named.code if named else schedule.country_code.strip().upper() or "VN"
+	if country_code not in COUNTRIES:
+		raise HTTPException(422, UNSUPPORTED_COUNTRY)
 	per_day: dict[int, int] = {}
 	for stop in schedule.stops:
 		stop.day = max(1, stop.day)
 		per_day[stop.day] = per_day.get(stop.day, 0) + 1
 	if max(per_day) > MAX_DAYS or max(per_day.values()) > MAX_STOPS_PER_DAY:
 		raise HTTPException(422, TOO_LONG)
-	request = TripRequest(schedule.city[:100], max(per_day), start_date, transport=transport)
+	request = TripRequest(schedule.city[:100], max(per_day), start_date, transport=transport, **_money(country_code))
 	state = {
 		"kind": "tour",
 		"request": request_to_dict(request),

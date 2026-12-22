@@ -15,6 +15,7 @@ from travel_agent.models.llm_schemas import ResearchFindings
 from travel_agent.models.place import Place
 from travel_agent.models.travel_preferences import TravelPreferences
 from travel_agent.models.trip_request import TripRequest
+from travel_agent.services.destinations import Destination, resolve_destination
 from travel_agent.services.itinerary_service import match_place
 from travel_agent.services.maps_search_service import MapsSearchService
 from travel_agent.services.places_store import PlacesStore
@@ -34,6 +35,8 @@ logger = logging.getLogger(__name__)
 
 # A call may run for 300 seconds; the rest is for Google Maps lookups and saving.
 LLM_BUDGET = 220.0
+# Someone is waiting at the form for this one.
+FIND_BUDGET, FIND_DEADLINE = 100.0, 20.0
 _CATEGORIES = ("sight", "food", "cafe")
 
 
@@ -113,11 +116,15 @@ class TripSteps:
 			logger.warning("tour catalog failed: %s", type(error).__name__)
 			return []
 
+	def resolve_destination(self, text: str, hint: str | None = None) -> Destination:
+		llm = StructuredLLM(self.config, budget=FIND_BUDGET)
+		return resolve_destination(text, llm, deadline=FIND_DEADLINE, hint=hint)
+
 	def read_tour(self, text: str, image: tuple[bytes, str] | None) -> TourSchedule:
 		llm = StructuredLLM(self.config, budget=LLM_BUDGET)
 		schedule = read_tour(llm, text, image, deadline=self.config.llm_plan_timeout)
 		stops = [stop for stop in schedule.stops if stop.name.strip()]
-		return TourSchedule(city=schedule.city.strip(), stops=stops)
+		return TourSchedule(city=schedule.city.strip(), country_code=schedule.country_code, stops=stops)
 
 
 _GRAPH_STEPS = {
