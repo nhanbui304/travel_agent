@@ -69,7 +69,19 @@ class TripSteps:
 			# The model answered with a plan that cannot be used.
 			logger.warning("step %s gave no usable result: %s", step, error)
 			raise UnfinishedStep({**state, "used_fallback": graph.llm.used_fallback}) from error
+		if step == "routes" and found.get("itinerary") is not None:
+			self._check_hours(found["itinerary"])
 		return {**state, **_from_graph(found), "used_fallback": graph.llm.used_fallback}
+
+	def _check_hours(self, itinerary: Itinerary) -> None:
+		ids = [activity.place_id for day in itinerary.days for activity in day.activities if activity.place_id]
+		try:
+			known = self.places.get_many(ids)
+		except Exception as error:
+			# Opening hours are a bonus; the plan itself is fine without them.
+			logger.warning("opening hours failed: %s", type(error).__name__)
+			known = {}
+		check_days(itinerary, {place_id: place.hours for place_id, place in known.items() if place.hours})
 
 	def _stops(self, state: dict) -> dict:
 		request = request_from_dict(state["request"])

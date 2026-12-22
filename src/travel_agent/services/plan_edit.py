@@ -199,15 +199,15 @@ def _hours_problem(activity: ItineraryActivity, hours: dict | None, weekday: int
 		return None
 	start = _minutes(activity.start_time)
 	if not ranges:
-		return f"{activity.title} đóng cửa ngày này"
+		return f"{activity.location or activity.title} đóng cửa ngày này"
 	current = next(((opens, closes) for opens, closes in ranges if opens <= start < closes), None)
 	if current is None:
 		later = [opens for opens, _ in ranges if opens > start]
 		detail = f"tới {_text(later[0])} mới mở" if later else "đã hết giờ mở cửa"
-		return f"{activity.title} đóng cửa lúc {_text(start)}, {detail}"
+		return f"{activity.location or activity.title} đóng cửa lúc {_text(start)}, {detail}"
 	left = current[1] - start
 	if current != (0, 1440) and left < _stay(activity):
-		return f"{activity.title} đóng cửa lúc {_text(current[1] % 1440)}, chỉ kịp ở lại {_length(left)}"
+		return f"{activity.location or activity.title} đóng cửa lúc {_text(current[1] % 1440)}, chỉ kịp ở lại {_length(left)}"
 	return None
 
 
@@ -421,7 +421,7 @@ def set_day(
 
 
 def check_days(itinerary: Itinerary, hours: dict[str, dict]) -> None:
-	"""Warn about closed places and late ends in a trip that came from elsewhere. Its times stay as they are."""
+	"""Warn about closed places and late ends in a new trip. Its times stay as they are."""
 	ensure_ids(itinerary)
 	for day in itinerary.days:
 		day.legs = day.legs or [None] * max(0, len(day.activities) - 1)

@@ -1,7 +1,7 @@
 """Making a trip step by step, reading tour schedules, listing and deleting trips."""
 
 from dataclasses import replace
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, time, timedelta, timezone
 import json
 
 from fastapi.testclient import TestClient
@@ -435,6 +435,37 @@ def test_tour_stops_are_called_by_their_place_and_checked():
 	[day, *_] = TripSteps(Settings(), places).run("stops", state)["itinerary"]["days"]
 	assert day["activities"][0]["location"] == "Chùa Thiên Mụ" and day["activities"][0]["start_time"] == "20:00"
 	assert any("đóng cửa lúc 20:00" in warning for warning in day["warnings"])
+
+
+class ClosedGraph(FakeGraph):
+	def _optimize_routes(self, state):
+		stops = [
+			ItineraryActivity(1, "Chơi cả buổi sáng", location="Lăng Tự Đức", start_time=time(6, 30), place_id="p1"),
+			ItineraryActivity(1, "Đại Nội", start_time=time(10, 0), place_id="p2"),
+		]
+		day = ItineraryDay(1, activities=stops, warnings=["Buổi sáng đi đường khoảng 2 giờ"])
+		return {"itinerary": Itinerary(days=[day], start_date=state["preferences"].start_date)}
+
+
+def test_a_new_plan_says_which_places_are_closed():
+	places = InMemoryPlacesStore()
+	hours = {day: "08:00–17:00" for day in ("thứ hai", "thứ ba", "thứ tư", "thứ năm", "thứ sáu", "thứ bảy", "chủ nhật")}
+	places.upsert([Place(f"p{i}", "x", "sight", "Huế", 16.4, 107.5, hours=hours) for i in (1, 2)])
+	[day] = TripSteps(Settings(), places, ClosedGraph).run("routes", make_state())["itinerary"]["days"]
+	assert day["warnings"] == [
+		"Buổi sáng đi đường khoảng 2 giờ",
+		"Lăng Tự Đức đóng cửa lúc 06:30, tới 08:00 mới mở",
+	]
+	assert [stop["start_time"] for stop in day["activities"]] == ["06:30", "10:00"]
+
+
+def test_a_new_plan_is_kept_when_the_opening_hours_cannot_be_read(monkeypatch):
+	def broken(self, place_ids):
+		raise httpx.ConnectError("x")
+
+	monkeypatch.setattr(InMemoryPlacesStore, "get_many", broken)
+	[day] = TripSteps(Settings(), InMemoryPlacesStore(), ClosedGraph).run("routes", make_state())["itinerary"]["days"]
+	assert day["warnings"] == ["Buổi sáng đi đường khoảng 2 giờ"]
 
 
 def test_a_tour_offers_other_known_places_of_the_city():
