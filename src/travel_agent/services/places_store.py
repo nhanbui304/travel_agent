@@ -16,6 +16,10 @@ class PlacesStore(Protocol):
 
 	def upsert(self, places: list[Place]) -> None: ...
 
+	def get_many(self, place_ids: list[str]) -> dict[str, Place]: ...
+
+	def search(self, city: str, query: str, limit: int = 8) -> list[Place]: ...
+
 	def add_mentions(
 		self, place_ids: list[str], source: str, source_url: str | None = None
 	) -> None: ...
@@ -104,6 +108,26 @@ class InMemoryPlacesStore:
 		with self._lock:
 			for place_id in place_ids:
 				self._mentions.add((place_id, source, url))
+
+	def get_many(self, place_ids: list[str]) -> dict[str, Place]:
+		with self._lock:
+			return {
+				place_id: replace(self._places[place_id].place)
+				for place_id in place_ids
+				if place_id in self._places
+			}
+
+	def search(self, city: str, query: str, limit: int = 8) -> list[Place]:
+		city_norm, wanted = normalize_name(city), normalize_name(query)
+		if not wanted:
+			return []
+		with self._lock:
+			found = [
+				entry.place
+				for entry in self._places.values()
+				if entry.city_norm == city_norm and wanted in normalize_name(entry.place.name)
+			]
+		return sorted(found, key=lambda place: place.reviews or 0, reverse=True)[:limit]
 
 
 class SupabasePlacesStore:
@@ -249,3 +273,52 @@ class SupabasePlacesStore:
 			headers={"Prefer": "resolution=ignore-duplicates"},
 		)
 		response.raise_for_status()
+
+	def get_many(self, place_ids: list[str]) -> dict[str, Place]:
+		# Quoted, so an id cannot add conditions of its own to the filter.
+		wanted = [pid for pid in dict.fromkeys(place_ids) if pid and '"' not in pid and "\\" not in pid]
+		if not wanted:
+			return {}
+		rows = self._select({"place_id": "in.(" + ",".join(f'"{pid}"' for pid in wanted) + ")"})
+		return {place.place_id: place for place in rows}
+
+	def search(self, city: str, query: str, limit: int = 8) -> list[Place]:
+		# normalize_name leaves only letters, digits and spaces, so no wildcard gets through.
+		wanted = normalize_name(query)
+		if not wanted:
+			return []
+		return self._select({
+			"city_norm": f"eq.{normalize_name(city)}",
+			"name_norm": f"ilike.*{wanted}*",
+			"order": "reviews.desc.nullslast",
+			"limit": str(limit),
+		})
+
+	def _select(self, filters: dict[str, str]) -> list[Place]:
+		response = self._client.get(
+			"/places",
+			params={
+				"select": "place_id,name,category,city_norm,lat,lon,address,rating,reviews,price,hours,thumbnail",
+				"lat": "not.is.null",
+				"lon": "not.is.null",
+				**filters,
+			},
+		)
+		response.raise_for_status()
+		return [
+			Place(
+				place_id=row["place_id"],
+				name=row["name"],
+				category=row["category"],
+				city=row["city_norm"],
+				lat=float(row["lat"]),
+				lon=float(row["lon"]),
+				address=row.get("address") or "",
+				rating=row.get("rating"),
+				reviews=row.get("reviews"),
+				price=row.get("price"),
+				hours=row.get("hours"),
+				thumbnail=row.get("thumbnail"),
+			)
+			for row in response.json()
+		]

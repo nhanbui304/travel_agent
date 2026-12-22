@@ -1,0 +1,12 @@
+# Dependencies of the API service on Vercel. The Streamlit app uses ../requirements.txt.
+fastapi
+PyJWT[crypto]
+agno>=2.2.10
+openai
+tavily-python
+google-search-results
+icalendar
+python-dotenv
+langgraph
+httpx
+trafilatura

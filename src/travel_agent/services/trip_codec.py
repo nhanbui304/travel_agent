@@ -76,6 +76,9 @@ def _activity_to_dict(activity: ItineraryActivity) -> dict:
 		"category": activity.category,
 		"price_min": activity.price_min,
 		"price_max": activity.price_max,
+		"id": activity.id,
+		"note": activity.note,
+		"locked": activity.locked,
 	}
 	for key, value in optional.items():
 		if value is None or value == "" or value is False:
@@ -102,6 +105,9 @@ def _activity_from_dict(d: dict, fallback_day: int) -> ItineraryActivity:
 		category=str(d["category"]) if d.get("category") else None,
 		price_min=d.get("price_min"),
 		price_max=d.get("price_max"),
+		id=str(d["id"]) if d.get("id") else None,
+		note=str(d.get("note") or ""),
+		locked=bool(d.get("locked", False)),
 	)
 
 

@@ -153,6 +153,10 @@ class ItineraryActivity:
 	category: str | None = None
 	price_min: int | None = None
 	price_max: int | None = None
+	# Set by the web app: a stable id, the traveller's own note, and "keep this time".
+	id: str | None = None
+	note: str = ""
+	locked: bool = False
 
 	def __post_init__(self) -> None:
 		self.price_min, self.price_max = sanitize_price(self.price_min, self.price_max)

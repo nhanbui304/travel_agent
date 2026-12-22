@@ -1,0 +1,70 @@
+import { parseTrip, type TripData } from "./trip";
+
+export type TripResult = { status: "ok"; data: TripData } | { status: "missing" } | { status: "error" };
+
+export async function loadTrip(id: string): Promise<TripResult> {
+  try {
+    const response = await fetch(`/api/trips/${encodeURIComponent(id)}`, { cache: "no-store" });
+    if (response.status === 404) return { status: "missing" };
+    if (!response.ok) return { status: "error" };
+    const data = (await response.json()) as TripData;
+    parseTrip(data);
+    return { status: "ok", data };
+  } catch {
+    return { status: "error" };
+  }
+}
+
+export type PlaceSummary = {
+  place_id: string;
+  name: string;
+  category: string;
+  address: string;
+  rating: number | null;
+  reviews: number | null;
+  thumbnail: string | null;
+  hours: string;
+};
+
+export type PlaceDetails = {
+  description: string;
+  description_auto: boolean;
+  address: string;
+  hours: string;
+  photos: string[];
+  reviews: { author_first_name: string; rating: number | null; text: string; relative_date: string }[];
+  menu_highlights: { title: string; price: string }[];
+  menu_url: string | null;
+};
+
+export type PlaceInfo = { place: PlaceSummary; details: PlaceDetails | null; can_load: boolean };
+
+// Kept for as long as the page is open.
+const known = new Map<string, PlaceInfo>();
+
+export const knownPlace = (id: string) => known.get(id);
+
+/** Null when nothing is known about the place. Throws when it could not be checked. */
+export async function loadPlace(id: string): Promise<PlaceInfo | null> {
+  const response = await fetch(`/api/places/${encodeURIComponent(id)}`);
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error("place");
+  const info = (await response.json()) as PlaceInfo;
+  known.set(id, info);
+  return info;
+}
+
+export async function loadPlaceDetails(info: PlaceInfo): Promise<PlaceInfo> {
+  const id = info.place.place_id;
+  const response = await fetch(`/api/places/${encodeURIComponent(id)}/details`, { method: "POST" });
+  if (!response.ok) throw new Error("details");
+  const next = { ...info, details: (await response.json()).details, can_load: false };
+  known.set(id, next);
+  return next;
+}
+
+export async function searchPlaces(city: string, q: string, signal: AbortSignal): Promise<PlaceSummary[]> {
+  const response = await fetch(`/api/places?${new URLSearchParams({ city, q })}`, { signal });
+  if (!response.ok) throw new Error("search");
+  return (await response.json()).places;
+}

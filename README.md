@@ -174,6 +174,36 @@ Google Calendar cần thêm `credentials.json` ở thư mục gốc và chỉ ph
 OAuth local. Khi deploy public, nên tạm dùng chức năng tải `.ics` hoặc triển
 khai OAuth Web riêng cho từng user.
 
+## Bản web mới (đang làm)
+
+Giao diện Next.js trong `web/`, API FastAPI trong `src/travel_agent/api/`. Hiện xem và sửa tay được chuyến đã lưu (bản sửa chỉ nằm trên trình duyệt); bản Streamlit vẫn là bản chính.
+
+Chạy ở máy, mỗi khối một cửa sổ:
+
+```bash
+pip install -r requirements.txt -r src/requirements.txt uvicorn
+python -m uvicorn travel_agent.api.app:app --app-dir src --port 8000
+```
+
+```bash
+cd web
+npm install
+npm run dev
+```
+
+Mở `http://localhost:3000/trip/<id chuyến>`. Link cũ dạng `/?trip=<id>` cũng dùng được.
+
+| Biến | Dùng ở |
+|---|---|
+| `SUPABASE_URL`, `SUPABASE_SERVICE_KEY` | API |
+| `ORS_API_KEY` | API, để tính đường đi khi sửa lịch; thiếu thì ước lượng theo khoảng cách |
+| `LIVE_PLACE_DETAILS=true` | API, cho phép tải ảnh và đánh giá từ SerpAPI (mặc định tắt) |
+| `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Web, để bật đăng nhập (xem `web/.env.example`) |
+
+Trước khi bật `LIVE_PLACE_DETAILS`, chạy `docs/supabase_place_details.sql` một lần trong Supabase. Mỗi địa điểm chỉ tốn lượt SerpAPI (1 đến 3) ở lần tải đầu tiên.
+
+`SUPABASE_SERVICE_KEY` không bao giờ được đặt trong biến `NEXT_PUBLIC_*`.
+
 ## Demo
 
 ![Streamlit demo](docs/images/streamlit-demo.png)

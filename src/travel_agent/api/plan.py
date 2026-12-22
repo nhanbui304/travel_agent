@@ -1,0 +1,142 @@
+"""Edit a trip without saving it: the browser sends the trip and gets the changed one back."""
+
+import logging
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, ConfigDict, Field
+
+from travel_agent.api.deps import get_places_store, get_travel_times
+from travel_agent.api.trips import public_itinerary
+from travel_agent.services.places_store import PlacesStore
+from travel_agent.services.plan_edit import EditContext, EditError, apply_edit
+from travel_agent.services.travel_times import TravelTimes
+from travel_agent.services.trip_codec import itinerary_from_dict, request_from_dict
+
+logger = logging.getLogger(__name__)
+router = APIRouter(prefix="/api/plan")
+
+BAD_TRIP = "Dữ liệu lịch trình không đúng."
+MAX_DAYS = 30
+MAX_STOPS_PER_DAY = 25
+
+StopId = Annotated[str, Field(min_length=1, max_length=64)]
+Index = Annotated[int, Field(ge=0, le=MAX_STOPS_PER_DAY)]
+Clock = Annotated[str, Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")]
+Name = Annotated[str, Field(max_length=200)]
+Price = Annotated[int, Field(ge=0, le=10_000_000)]
+
+
+class _Op(BaseModel):
+	model_config = ConfigDict(extra="forbid")
+
+
+class MoveOp(_Op):
+	type: Literal["move"]
+	id: StopId
+	day: int
+	index: Index
+
+
+class RemoveOp(_Op):
+	type: Literal["remove"]
+	id: StopId
+
+
+class UpdateOp(_Op):
+	type: Literal["update"]
+	id: StopId
+	title: Name | None = None
+	note: Annotated[str, Field(max_length=1000)] | None = None
+	locked: bool | None = None
+	start_time: Clock | None = None
+	stay_minutes: Annotated[int, Field(ge=5, le=720)] | None = None
+	price_min: Price | None = None
+	price_max: Price | None = None
+
+
+class AddOp(_Op):
+	type: Literal["add"]
+	day: int
+	index: Index
+	place_id: Name | None = None
+	title: Name | None = None
+	start_time: Clock | None = None
+	lat: Annotated[float, Field(ge=-90, le=90)] | None = None
+	lon: Annotated[float, Field(ge=-180, le=180)] | None = None
+
+
+class ReplaceOp(_Op):
+	type: Literal["replace"]
+	id: StopId
+	place_id: Name
+
+
+class EditBody(BaseModel):
+	request: dict
+	itinerary: dict
+	op: Annotated[MoveOp | RemoveOp | UpdateOp | AddOp | ReplaceOp, Field(discriminator="type")]
+
+
+@router.post("/edit")
+def edit_plan(
+	body: EditBody,
+	places: Annotated[PlacesStore, Depends(get_places_store)],
+	travel: Annotated[TravelTimes, Depends(get_travel_times)],
+) -> dict:
+	try:
+		request = request_from_dict(body.request)
+		itinerary = itinerary_from_dict(body.itinerary)
+	except (ValueError, TypeError, KeyError, AttributeError, IndexError) as error:
+		raise HTTPException(422, BAD_TRIP) from error
+	if len(itinerary.days) > MAX_DAYS or any(len(d.activities) > MAX_STOPS_PER_DAY for d in itinerary.days):
+		raise HTTPException(422, "Lịch này quá dài để sửa.")
+
+	# Only the fields that were sent: a missing price means "leave it", null means "clear it".
+	op = body.op.model_dump(exclude_unset=True)
+	stop_places = {a.place_id for day in itinerary.days for a in day.activities if a.place_id}
+	wanted = op.pop("place_id", None)
+	try:
+		known = places.get_many([*stop_places, *([wanted] if wanted else [])])
+	except Exception as error:
+		# Opening hours are a bonus; the edit itself still works.
+		logger.warning("places lookup failed: %s", type(error).__name__)
+		known = {}
+	if wanted:
+		if wanted not in known:
+			raise HTTPException(404, "Chưa lấy được địa điểm này, thử lại sau.")
+		op["place"] = known[wanted]
+	if op["type"] == "add":
+		day = next((d for d in itinerary.days if d.day_number == op["day"]), None)
+		if day and len(day.activities) >= MAX_STOPS_PER_DAY:
+			raise HTTPException(422, "Ngày này đã đủ điểm, không thêm được nữa.")
+
+	context = EditContext(
+		travel=travel,
+		transport=request.transport,
+		meal_times=request.meal_times,
+		hours={place_id: place.hours for place_id, place in known.items() if place.hours},
+	)
+	try:
+		result = apply_edit(itinerary, op, context)
+	except EditError as error:
+		raise HTTPException(422, str(error)) from error
+	except (ValueError, TypeError, AttributeError, OverflowError) as error:
+		# The trip comes from the browser, so a value in it can have the wrong type.
+		logger.warning("edit failed on trip data: %s", type(error).__name__)
+		raise HTTPException(422, BAD_TRIP) from error
+	advice = result.advice
+	return {
+		"itinerary": public_itinerary(result.itinerary),
+		"advice": advice
+		and {
+			"verdict": advice.verdict,
+			"reasons": advice.reasons,
+			"suggestion": advice.suggestion
+			and {
+				"day": advice.suggestion.day,
+				"index": advice.suggestion.index,
+				"text": advice.suggestion.text,
+			},
+		},
+	}
