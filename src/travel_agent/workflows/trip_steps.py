@@ -141,6 +141,9 @@ def _to_graph(state: dict) -> dict:
 			lunch_time=lunch,
 			dinner_time=dinner,
 			transport=request.transport,
+			country=request.country,
+			arrive_time=request.arrive_time,
+			leave_time=request.leave_time,
 		),
 		"notices": state.get("notices", []),
 	}

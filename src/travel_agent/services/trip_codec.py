@@ -1,6 +1,7 @@
 """Compact JSON serialization for TripRequest and Itinerary."""
 
 from datetime import date, time
+import math
 
 from travel_agent.models.itinerary import (
 	Itinerary,
@@ -11,6 +12,7 @@ from travel_agent.models.itinerary import (
 	RouteSuggestion,
 )
 from travel_agent.models.trip_request import TripRequest
+from travel_agent.services.countries import get_country
 
 _DEFAULT_MEAL_TIMES = (time(7, 30), time(12, 0), time(18, 30))
 
@@ -27,7 +29,19 @@ def request_to_dict(req: TripRequest) -> dict:
 		"pace": req.pace,
 		"meal_times": [t.strftime("%H:%M") for t in req.meal_times],
 		"transport": req.transport,
+		"country": req.country,
+		"currency": req.currency,
+		"rate": req.rate,
+		"rate_date": req.rate_date,
+		"arrive_time": req.arrive_time.strftime("%H:%M") if req.arrive_time else None,
+		"leave_time": req.leave_time.strftime("%H:%M") if req.leave_time else None,
 	}
+
+
+def _rate(value: object) -> float | None:
+	if isinstance(value, bool) or not isinstance(value, (int, float)):
+		return None
+	return float(value) if math.isfinite(value) and value > 0 else None
 
 
 def request_from_dict(d: dict) -> TripRequest:
@@ -42,6 +56,8 @@ def request_from_dict(d: dict) -> TripRequest:
 		)
 	else:
 		meal_times = _DEFAULT_MEAL_TIMES
+	country = get_country(str(d.get("country") or "VN"))
+	arrive, leave = d.get("arrive_time"), d.get("leave_time")
 	return TripRequest(
 		destination=str(d.get("destination", "")),
 		num_days=int(d.get("num_days", 1)),
@@ -53,6 +69,12 @@ def request_from_dict(d: dict) -> TripRequest:
 		pace=str(d.get("pace", "balanced")),
 		meal_times=meal_times,
 		transport=str(d.get("transport", "motorbike")),
+		country=country.code,
+		currency=country.currency,
+		rate=_rate(d.get("rate")),
+		rate_date=str(d.get("rate_date") or ""),
+		arrive_time=time.fromisoformat(arrive) if arrive else None,
+		leave_time=time.fromisoformat(leave) if leave else None,
 	)
 
 

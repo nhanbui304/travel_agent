@@ -3,7 +3,7 @@ from datetime import date, time, timedelta
 from typing import Literal
 
 Pace = Literal["relaxed", "balanced", "packed"]
-Transport = Literal["motorbike", "car", "walk"]
+Transport = Literal["motorbike", "car", "walk", "transit", "taxi"]
 
 # Sightseeing stops per day, not counting meals.
 PACE_STOPS: dict[str, tuple[int, int]] = {
@@ -28,6 +28,9 @@ class TravelPreferences:
 	lunch_time: time = time(12, 0)
 	dinner_time: time = time(18, 30)
 	transport: Transport = "motorbike"
+	country: str = "VN"
+	arrive_time: time | None = None
+	leave_time: time | None = None
 
 	@property
 	def end_date(self) -> date:

@@ -1,6 +1,8 @@
 from datetime import date, time
 import json
 
+import pytest
+
 from travel_agent.models.itinerary import (
 	Itinerary,
 	ItineraryActivity,
@@ -36,6 +38,41 @@ def test_request_round_trip():
 	assert encoded["start_date"] == "2026-12-20"
 	assert encoded["meal_times"] == ["06:45", "11:30", "19:00"]
 	assert request_from_dict(encoded) == req
+
+
+def test_request_abroad_round_trip():
+	req = TripRequest(
+		destination="Singapore",
+		num_days=3,
+		start_date=date(2026, 12, 25),
+		transport="transit",
+		country="SG",
+		currency="SGD",
+		rate=20000.0,
+		rate_date="2026-12-22",
+		arrive_time=time(10, 30),
+		leave_time=time(15, 0),
+	)
+	encoded = request_to_dict(req)
+	json.dumps(encoded)
+	assert encoded["arrive_time"] == "10:30"
+	assert request_from_dict(encoded) == req
+
+
+def test_request_from_before_trips_abroad():
+	req = request_from_dict({"destination": "Huế", "num_days": 2, "start_date": "2026-12-25"})
+	assert (req.country, req.currency, req.rate, req.rate_date) == ("VN", "VND", None, "")
+	assert (req.arrive_time, req.leave_time) == (None, None)
+
+
+@pytest.mark.parametrize("rate", [0, -1, "abc", float("nan"), float("inf"), True, None])
+def test_a_broken_rate_is_dropped(rate):
+	assert request_from_dict({"destination": "Singapore", "currency": "SGD", "country": "SG", "rate": rate}).rate is None
+
+
+def test_the_currency_follows_the_country():
+	req = request_from_dict({"destination": "X", "country": "<b>", "currency": "<b>", "rate": 5})
+	assert (req.country, req.currency) == ("VN", "VND")
 
 
 def test_itinerary_round_trip():
