@@ -21,6 +21,8 @@ from travel_agent.prompts.chat_prompts import (
 	trip_summary,
 )
 from travel_agent.services.maps_search_service import MapsSearchService, haversine_km
+from travel_agent.services.itinerary_service import match_place
+from travel_agent.services.place_search import load_catalog_places
 from travel_agent.services.places_store import PlacesStore
 from travel_agent.services.routing_service import RoutingService
 from travel_agent.services.tour_import import resolve_stops, route_days, sniff_image_format
@@ -222,6 +224,8 @@ class ChatService:
 		category: str,
 		near: tuple[float, float] | None,
 	) -> Place | None:
+		if not self._maps_ready():
+			return None
 		try:
 			return self.maps.lookup_place(name, city, category, near=near)
 		except Exception as exc:
@@ -281,8 +285,6 @@ class ChatService:
 		ctx: ChatContext,
 		summary: str,
 	) -> ChatResult:
-		if not self._maps_ready():
-			return ChatResult(reply=_MAPS_UNAVAILABLE_REPLY)
 		name = intent.place.name.strip()
 		if not name:
 			return ChatResult(reply="Bạn đang hỏi về địa điểm hoặc quán nào nhỉ?")
@@ -295,8 +297,13 @@ class ChatService:
 			return ChatResult(reply=f"Bạn muốn tìm “{name}” ở thành phố nào?")
 
 		near = _search_anchor(city, ctx)
-		place = self._safe_lookup(name, city, intent.place.category, near)
+		# Saved places first, because each Google Maps lookup costs a credit.
+		place = match_place(name, load_catalog_places(self.places_store, city), destination=city) or self._safe_lookup(
+			name, city, intent.place.category, near
+		)
 		if place is None:
+			if not self._maps_ready():
+				return ChatResult(reply=_MAPS_UNAVAILABLE_REPLY)
 			return ChatResult(reply=f"Không tìm thấy “{name}” trên Google Maps.")
 
 		return self._advise_on_place(place, ctx, summary, city=city)
@@ -428,8 +435,6 @@ class ChatService:
 		return ChatResult(reply=reply, new_trip=(request, itinerary))
 
 	def _handle_place_list(self, intent: ChatIntent, ctx: ChatContext) -> ChatResult:
-		if not self._maps_ready():
-			return ChatResult(reply=_MAPS_UNAVAILABLE_REPLY)
 		items = [item for item in intent.places if item.name.strip()]
 		if not items:
 			return ChatResult(reply="Không tìm thấy địa điểm nào trong danh sách.")
@@ -438,8 +443,11 @@ class ChatService:
 			return ChatResult(reply="Danh sách địa điểm này thuộc thành phố nào?")
 		near = _search_anchor(city, ctx)
 
+		catalog = load_catalog_places(self.places_store, city)
+
 		def lookup_one(item):
-			place = self._safe_lookup(item.name.strip(), city, item.category, near)
+			name = item.name.strip()
+			place = match_place(name, catalog, destination=city) or self._safe_lookup(name, city, item.category, near)
 			if place is None:
 				return None
 			meals = merge_meals(item.meals) if item.category in ("food", "cafe") else []
@@ -450,5 +458,7 @@ class ChatService:
 
 		if found:
 			self._safe_save_places(found, source="chat")
+		elif not self._maps_ready():
+			return ChatResult(reply=_MAPS_UNAVAILABLE_REPLY)
 
 		return ChatResult(reply=f"Đã lưu {len(found)}/{len(items)} địa điểm vào kho cho {city}.")

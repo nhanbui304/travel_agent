@@ -10,7 +10,9 @@ from pydantic import BaseModel, ConfigDict, Field
 from travel_agent.api.auth import User
 from travel_agent.api.deps import (
 	PLANNING_UNAVAILABLE,
+	friendly_ai_error,
 	get_job_store,
+	get_own_keys,
 	get_places_store,
 	get_quota,
 	get_settings,
@@ -18,7 +20,7 @@ from travel_agent.api.deps import (
 	require_user,
 )
 from travel_agent.api.plan import MAX_DAYS, MAX_STOPS_PER_DAY, TOO_LONG
-from travel_agent.config.settings import Settings
+from travel_agent.config.settings import OwnKeys, Settings
 from travel_agent.models.trip_request import TripRequest
 from travel_agent.services.places_store import PlacesStore
 from travel_agent.services.plan_edit import ensure_ids
@@ -39,14 +41,16 @@ BAD_IMAGE = "Chỉ nhận ảnh png, jpg, webp tối đa 4 MB."
 
 
 def get_steps(
-	cfg: Annotated[Settings, Depends(get_settings)], places: Annotated[PlacesStore, Depends(get_places_store)]
+	cfg: Annotated[Settings, Depends(get_settings)],
+	places: Annotated[PlacesStore, Depends(get_places_store)],
+	keys: Annotated[OwnKeys, Depends(get_own_keys)],
 ):
 	"""Returns a function, so the AI libraries load only when a step really runs."""
 
 	def load():
 		from travel_agent.workflows.trip_steps import TripSteps
 
-		return TripSteps(cfg.for_trial(), places)
+		return TripSteps(cfg.with_keys(keys), places)
 
 	return load
 
@@ -55,6 +59,7 @@ Jobs = Annotated[JobStore, Depends(get_job_store)]
 Quota = Annotated[QuotaService, Depends(get_quota)]
 Steps = Annotated[object, Depends(get_steps)]
 SignedIn = Annotated[User, Depends(require_user)]
+Keys = Annotated[OwnKeys, Depends(get_own_keys)]
 
 
 class PlanRequest(BaseModel):
@@ -80,14 +85,6 @@ def _refund(quota: QuotaService, email: str) -> None:
 		quota.refund(email)
 	except Exception as error:
 		logger.warning("refund failed: %s", type(error).__name__)
-
-
-def _friendly(error: Exception) -> str:
-	from travel_agent.agents.llm import classify_error
-
-	if classify_error(str(error)) == "quota":
-		return "Gemini đã hết lượt miễn phí lúc này. Bạn thử lại sau nhé."
-	return "Gemini đang quá tải hoặc trả lời quá chậm. Bạn thử lại sau ít phút nhé."
 
 
 def _public(job: TripJob, busy: bool = False) -> dict:
@@ -120,18 +117,21 @@ def list_jobs(jobs: Jobs, user: SignedIn) -> dict:
 
 
 @router.post("/jobs", status_code=201)
-def start_plan(body: PlanRequest, jobs: Jobs, quota: Quota, user: SignedIn) -> dict:
-	taken = _guard(PLANNING_UNAVAILABLE, quota.consume, user.email)
+def start_plan(body: PlanRequest, jobs: Jobs, quota: Quota, user: SignedIn, keys: Keys) -> dict:
+	own = keys.complete
+	taken = None if own else _guard(PLANNING_UNAVAILABLE, quota.consume, user.email)
 	if taken is ConsumeResult.USER_LIMIT:
 		raise HTTPException(429, "Bạn đã dùng hết lượt miễn phí tuần này. Lượt mới có vào thứ Hai.")
 	if taken is ConsumeResult.GLOBAL_LIMIT:
 		raise HTTPException(429, "Hôm nay app đã hết lượt miễn phí chung. Bạn quay lại vào ngày mai nhé.")
 	request = TripRequest(**body.model_dump())
 	try:
-		job_id = jobs.create(user.email, "research", {"kind": "plan", "request": request_to_dict(request)})
+		state = {"kind": "plan", "request": request_to_dict(request), "own_keys": own}
+		job_id = jobs.create(user.email, "research", state)
 	except Exception as error:
 		logger.warning("job create failed: %s", type(error).__name__)
-		_refund(quota, user.email)
+		if not own:
+			_refund(quota, user.email)
 		raise HTTPException(503, PLANNING_UNAVAILABLE) from error
 	return {"id": job_id}
 
@@ -141,6 +141,7 @@ def start_tour(
 	jobs: Jobs,
 	steps: Steps,
 	user: SignedIn,
+	keys: Keys,
 	start_date: Annotated[date, Form()],
 	text: Annotated[str, Form(max_length=MAX_TEXT)] = "",
 	image: Annotated[UploadFile | None, File()] = None,
@@ -159,7 +160,7 @@ def start_tour(
 		schedule = steps().read_tour(text.strip(), picture)
 	except Exception as error:
 		logger.warning("tour read failed: %s", type(error).__name__)
-		raise HTTPException(503, _friendly(error)) from error
+		raise HTTPException(503, friendly_ai_error(error, keys)) from error
 	if not schedule.stops:
 		raise HTTPException(422, "Chưa đọc được điểm dừng nào. Bạn thử ảnh rõ hơn, hoặc dán chữ của lịch tour.")
 	if not schedule.city:
@@ -192,11 +193,16 @@ def run_job(
 	quota: Quota,
 	trips: Annotated[TripStore, Depends(get_trip_store)],
 	user: SignedIn,
+	keys: Keys,
 ) -> dict:
 	"""Do the next step. The browser calls this until the step is "done" or "failed"."""
 	job = _mine(jobs, job_id, user)
 	if job.step in (DONE, FAILED):
 		return _public(job)
+	own = job.state.get("own_keys", False)
+	if own and not keys.complete:
+		# This trip did not use a free run, so the shared keys may not finish it.
+		raise HTTPException(422, "Lịch này đang lập bằng key riêng. Bạn nhập lại key ở trang Key riêng rồi thử lại nhé.")
 	claimed = _guard(PLANNING_UNAVAILABLE, jobs.claim, job)
 	if claimed is None:
 		return _public(job, busy=True)
@@ -204,7 +210,7 @@ def run_job(
 
 	def finish(step: str, state: dict) -> dict:
 		saved = _guard(PLANNING_UNAVAILABLE, jobs.finish, job, step, state)
-		if saved and step == FAILED and state["kind"] == "plan":
+		if saved and step == FAILED and state["kind"] == "plan" and not own:
 			_refund(quota, user.email)
 		# When a newer call took over, its result counts instead of this one.
 		return read_job(job_id, jobs, user)
@@ -221,7 +227,7 @@ def run_job(
 		again = getattr(error, "state", None)
 		if again is not None and job.tries < MAX_TRIES:
 			return finish(job.step, again)
-		return fail(_friendly(error.__cause__ or error))
+		return fail(friendly_ai_error(error.__cause__ or error, keys))
 
 	step = NEXT_STEP[job.step]
 	if step != DONE:

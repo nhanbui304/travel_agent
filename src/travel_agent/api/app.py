@@ -4,12 +4,14 @@ from typing import Annotated
 
 from fastapi import Depends, FastAPI
 
-from travel_agent.api import jobs, places, plan, trips
+from travel_agent.api import chat, jobs, keys, places, plan, trips
 from travel_agent.api.auth import User
 from travel_agent.api.deps import require_user
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 app.include_router(trips.router)
+app.include_router(chat.router)
+app.include_router(keys.router)
 app.include_router(jobs.router)
 app.include_router(plan.router)
 app.include_router(places.router)

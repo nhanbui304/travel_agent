@@ -100,6 +100,8 @@ export default function JobProgress({ id }: { id: string }) {
         )}
         <p>
           <Link href="/">Về trang chủ</Link>
+          {", "}
+          <Link href="/keys">xem Key riêng</Link>
         </p>
       </main>
     );

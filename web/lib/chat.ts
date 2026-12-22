@@ -1,0 +1,32 @@
+import { call, type Answer } from "./api";
+import { keyHeaders } from "./ownKeys";
+import type { TripData } from "./trip";
+
+/** A change the assistant proposes. Nothing happens to the trip until it is applied. */
+export type Change = {
+  status: "pending" | "applied" | "dismissed";
+  items: { label: string; stops: string[] }[];
+};
+
+export type ChatMessage = {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  /** Written by the person looking at it, and not by someone else who edits this trip. */
+  mine: boolean;
+  change: Change | null;
+};
+
+const path = (trip: string, rest = "") => `/api/trips/${encodeURIComponent(trip)}/messages${rest}`;
+const ofMessage = (id: string, action: string) => `/${encodeURIComponent(id)}/${action}`;
+
+export const readChat = (trip: string): Promise<Answer<{ messages: ChatMessage[] }>> => call("GET", path(trip));
+export const askChat = (trip: string, text: string): Promise<Answer<{ messages: ChatMessage[] }>> =>
+  call("POST", path(trip), { text }, keyHeaders());
+export const applyChange = (
+  trip: string,
+  id: string,
+): Promise<Answer<Pick<TripData, "itinerary" | "version"> & { message: ChatMessage }>> =>
+  call("POST", path(trip, ofMessage(id, "apply")));
+export const dismissChange = (trip: string, id: string): Promise<Answer<{ message: ChatMessage }>> =>
+  call("POST", path(trip, ofMessage(id, "dismiss")));

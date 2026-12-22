@@ -5,7 +5,7 @@ import pytest
 from travel_agent.models.itinerary import Itinerary, ItineraryActivity, ItineraryDay
 from travel_agent.models.place import Place
 from travel_agent.services.opening_hours import open_ranges
-from travel_agent.services.plan_edit import EditContext, EditError, apply_edit
+from travel_agent.services.plan_edit import EditContext, EditError, apply_edit, arrange_day
 from travel_agent.services.travel_times import TravelTimes
 from travel_agent.services.trip_codec import itinerary_from_dict, itinerary_to_dict
 
@@ -265,3 +265,42 @@ def test_open_ranges_without_data():
 	assert open_ranges(None, 0) is None
 	assert open_ranges({"thứ ba": "Đóng cửa"}, 0) is None
 	assert open_ranges({"monday": "Đóng cửa"}, 0) == []
+
+
+# --- arranging a day
+
+
+def zigzag(**extra):
+	return trip([stop("a", "08:00"), stop("b", "09:30", 40), stop("c", "11:00", 10), stop("d", "13:00", 50, **extra)])
+
+
+def test_arranging_finds_the_shortest_order_and_keeps_the_start_times():
+	found = arrange_day(zigzag(), 1, context())
+	assert found.order == ["a", "c", "b", "d"] and found.saved_minutes == 60 and found.total_minutes == 50
+	assert [s.start_time.strftime("%H:%M") for s in found.stops] == ["08:00", "09:30", "11:00", "13:00"]
+
+
+@pytest.mark.parametrize("extra", [{"locked": True}, {"is_meal": True}])
+def test_locked_stops_and_meals_stay_where_they_are(extra):
+	it = trip([stop("a", "08:00"), stop("b", "10:00", 40, **extra), stop("c", "12:00", 10), stop("d", "14:00", 50)])
+	assert arrange_day(it, 1, context()).order == ["a", "b", "d", "c"]
+
+
+def test_an_order_that_misses_opening_hours_is_not_offered():
+	it = zigzag()
+	it.days[0].activities[2].place_id = "c"
+	late = {name: "10:45\u201318:00" for name in WEEK}
+	found = arrange_day(it, 1, context(hours={"c": late}))
+	assert found is None or found.order.index("c") >= 2
+
+
+def test_a_day_with_many_stops_is_arranged_in_parts():
+	it = trip([stop(f"s{i}", f"{6 + i // 2:02d}:{30 * (i % 2):02d}", (i * 7) % 20) for i in range(20)])
+	found = arrange_day(it, 1, context())
+	assert sorted(found.order) == sorted(a.id for a in it.days[0].activities)
+
+
+def test_arranging_does_not_change_the_trip_itself():
+	it = zigzag()
+	arrange_day(it, 1, context())
+	assert [a.id for a in it.days[0].activities] == ["a", "b", "c", "d"]

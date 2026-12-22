@@ -18,11 +18,17 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import { clearDraft, readDraft, saveDraft } from "@/lib/draft";
 import { loadTrip, type TripResult } from "@/lib/api";
 import { describeEdit, dropTarget, moveLocally, sendEdit, type Advice, type EditOp } from "@/lib/edit";
+import { applyChange, type ChatMessage } from "@/lib/chat";
+import { downloadCalendar } from "@/lib/plan";
 import { saveEdit, saveUndo } from "@/lib/sharing";
 import { parseTrip, type DaySelection, type TripData } from "@/lib/trip";
+import { useChat } from "@/lib/useChat";
 import { useTripLive } from "@/lib/useTripLive";
+import { useWeather } from "@/lib/weather";
 import AddStop from "./AddStop";
 import AdviceCard from "./AdviceCard";
+import ArrangeDay from "./ArrangeDay";
+import ChatBox from "./ChatBox";
 import DayList from "./DayList";
 import DayTabs from "./DayTabs";
 import DemoBar from "./DemoBar";
@@ -32,7 +38,8 @@ import { StopFace } from "./StopRow";
 import ViewOnlyBar from "./ViewOnlyBar";
 import TripMap, { type Point } from "./TripMap";
 
-type LastEdit = { before: TripData; op: EditOp; label: string; advice: Advice | null };
+/** `op` is missing for a change the assistant proposed. */
+type LastEdit = { before: TripData; op?: EditOp; label: string; advice: Advice | null };
 
 const isTab = (id: string | number) => String(id).startsWith("tab-");
 
@@ -66,12 +73,15 @@ export default function TripEditor({ original, onGone }: Props) {
   const [stored, setStored] = useState(true);
   const [updated, setUpdated] = useState(false);
   const [sharing, setSharing] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
+  const chat = useChat(original.id);
   // For work that finishes later than the screen it started on.
   const latest = useRef(data);
   const working = useRef(false);
   const missed = useRef(0);
 
   const trip = useMemo(() => parseTrip(preview ?? data), [preview, data]);
+  const weather = useWeather(trip);
   const [selected, setSelected] = useState<DaySelection>(trip.days[0]?.day_number ?? "all");
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const [dragged, setDragged] = useState<string | null>(null);
@@ -175,6 +185,31 @@ export default function TripEditor({ original, onGone }: Props) {
     return true;
   };
 
+  const applyProposal = async (message: ChatMessage) => {
+    if (busy) return { ok: false, status: 0, message: "Đang lưu thay đổi khác, bạn bấm lại nhé." } as const;
+    start();
+    const answer = await applyChange(data.id, message.id);
+    if (!answer.ok) {
+      finish(true);
+      return answer;
+    }
+    const { itinerary, version } = answer.body;
+    const alone = version === (data.version ?? 0) + 1;
+    const before = alone ? data : { ...data, version: (version ?? 1) - 1 };
+    setHistory((steps) => (alone ? [...steps, before] : [before]));
+    show({ ...data, itinerary, version });
+    finish(false);
+    setLast({ before, label: "Đã áp dụng đề xuất của trợ lý", advice: null });
+    return answer;
+  };
+
+  const askAboutLast = () => {
+    if (!last) return;
+    const reasons = last.advice?.reasons.join("; ");
+    setChatOpen(true);
+    chat.ask(`${last.label}.${reasons ? ` ${reasons}.` : ""} Vậy có hợp lý không?`);
+  };
+
   const undo = async () => {
     const previous = history.at(-1);
     if (!previous || busy || readOnly) return;
@@ -205,7 +240,7 @@ export default function TripEditor({ original, onGone }: Props) {
 
   const applySuggestion = () => {
     const suggestion = last?.advice?.suggestion;
-    if (!last || !suggestion || (last.op.type !== "move" && last.op.type !== "add")) return;
+    if (!last || !suggestion || !last.op || (last.op.type !== "move" && last.op.type !== "add")) return;
     edit({ ...last.op, index: suggestion.index }, last.before);
   };
 
@@ -276,6 +311,17 @@ export default function TripEditor({ original, onGone }: Props) {
                   {others.length > 4 && <li>+{others.length - 4}</li>}
                 </ul>
               )}
+              <button
+                type="button"
+                className="quiet"
+                title="File .ics, mở được bằng Google Calendar, Apple Calendar và Outlook"
+                onClick={async () => {
+                  setProblem(null);
+                  if (!(await downloadCalendar(data))) setProblem("Chưa tải được file lịch, thử lại nhé.");
+                }}
+              >
+                Tải lịch
+              </button>
               {data.access?.role === "owner" && (
                 <button type="button" className="quiet" onClick={() => setSharing(true)}>
                   Chia sẻ
@@ -318,6 +364,7 @@ export default function TripEditor({ original, onGone }: Props) {
               activeKey={activeKey}
               busy={busy}
               readOnly={readOnly}
+              weather={weather}
               onToggle={(key) => setActiveKey(activeKey === key ? null : key)}
               renderPanel={(activity, day) => (
                 <StopPanel
@@ -345,16 +392,21 @@ export default function TripEditor({ original, onGone }: Props) {
                     onCancel={stopAdding}
                   />
                 ) : (
-                  <button
-                    type="button"
-                    className="quiet"
-                    onClick={() => {
-                      stopAdding();
-                      setAdding(day.day_number);
-                    }}
-                  >
-                    Thêm điểm
-                  </button>
+                  <div className="day-actions">
+                    <button
+                      type="button"
+                      className="quiet"
+                      onClick={() => {
+                        stopAdding();
+                        setAdding(day.day_number);
+                      }}
+                    >
+                      Thêm điểm
+                    </button>
+                    {day.activities.length > 2 && (
+                      <ArrangeDay data={data} day={day.day_number} busy={busy} onEdit={edit} />
+                    )}
+                  </div>
                 )
               }
             />
@@ -380,6 +432,7 @@ export default function TripEditor({ original, onGone }: Props) {
                     busy={busy}
                     onUndo={undo}
                     onApply={applySuggestion}
+                    onAsk={saved ? askAboutLast : undefined}
                     onClose={() => setLast(null)}
                   />
                 )
@@ -406,6 +459,24 @@ export default function TripEditor({ original, onGone }: Props) {
           setPoint(next);
           setPicking(false);
         }}
+      />
+      <ChatBox
+        tripId={data.id}
+        open={chatOpen}
+        onOpen={setChatOpen}
+        chat={chat}
+        busy={busy}
+        onApply={applyProposal}
+        closed={
+          !saved ? (
+            <p>Trợ lý chỉ giúp được với chuyến đã lưu. Bạn lưu chuyến mẫu này thành chuyến của mình ở phần đầu trang rồi hỏi nhé.</p>
+          ) : readOnly ? (
+            <p>
+              Bạn đang chỉ xem chuyến này. {data.access?.sign_in_to_edit ? "Đăng nhập để sửa" : "Tạo bản sao để sửa"} ở phần
+              đầu trang, rồi hỏi trợ lý nhé.
+            </p>
+          ) : undefined
+        }
       />
       {sharing && <ShareDialog id={data.id} onClose={() => setSharing(false)} />}
     </main>

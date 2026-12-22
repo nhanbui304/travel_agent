@@ -80,7 +80,9 @@ ol, ul { padding: 0; list-style: none; }
 
 .day { padding-top: 20px; }
 .day h2 { font-size: 18px; line-height: 1.35; }
-.day-date { color: var(--muted); font-size: 14px; }
+.day-date { display: flex; flex-wrap: wrap; gap: 0 14px; color: var(--muted); font-size: 14px; }
+.weather-source { margin-top: 20px; color: var(--muted); font-size: 13px; }
+.weather-source a { color: inherit; }
 .day-warning { margin-top: 10px; padding: 8px 12px; border-left: 3px solid var(--amber); background: #fdf0d9; font-size: 14px; }
 .day-empty { padding: 20px 0; color: var(--muted); }
 .day ol { margin-top: 12px; }
@@ -152,6 +154,10 @@ button:disabled, select:disabled { opacity: 0.55; cursor: default; }
 .drop-before::before { top: -2px; }
 .drop-after::after { bottom: -2px; }
 .day-end { position: relative; padding: 12px 0 4px 8px; }
+.day-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.arrange { flex: 1 1 100%; padding: 12px; border-radius: 8px; background: #fff; font-size: 14px; }
+.arrange ol { display: grid; gap: 4px; margin: 8px 0; }
+.arrange li span { display: inline-block; min-width: 48px; font-variant-numeric: tabular-nums; }
 .day-tabs .is-over { border-color: var(--day); background: #fff; color: var(--ink); }
 
 .stop {
@@ -248,6 +254,53 @@ button:disabled, select:disabled { opacity: 0.55; cursor: default; }
 .options li { padding: 6px 0; }
 .options span { color: var(--muted); font-size: 13px; }
 
+/* The assistant lies over the page, so opening it moves nothing. */
+.chat-open {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 5;
+  min-height: 48px;
+  padding: 10px 20px;
+  border: 0;
+  border-radius: 24px;
+  background: var(--green);
+  color: #fff;
+  font-weight: 700;
+  box-shadow: 0 6px 20px rgb(23 51 43 / 0.35);
+}
+.chat {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  width: 380px;
+  height: min(600px, calc(100dvh - 100px));
+  overflow: hidden;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 12px 40px rgb(23 51 43 / 0.35);
+}
+.chat.is-note { height: auto; }
+.chat header { display: flex; flex: none; align-items: center; justify-content: space-between; padding: 8px 8px 8px 16px; background: var(--green); color: #fff; }
+.chat h2 { font-size: 16px; }
+.chat header button { min-height: 40px; padding: 6px 12px; border: 0; border-radius: 6px; background: none; }
+.chat header button:hover { background: rgb(255 255 255 / 0.14); }
+.chat-log { display: flex; flex: 1; flex-direction: column; gap: 10px; min-height: 0; padding: 16px; overflow-y: auto; font-size: 14px; }
+.chat-hello { display: grid; gap: 12px; }
+.chat-hello ul { display: grid; gap: 8px; justify-items: start; }
+.chat-hello .quiet { text-align: left; }
+.bubble { align-self: flex-start; max-width: 88%; padding: 8px 12px; border-radius: 12px; background: var(--paper); overflow-wrap: anywhere; white-space: pre-line; }
+.bubble.is-user { align-self: flex-end; background: #dcebe4; }
+.chat-change { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.chat-change > ul { display: grid; gap: 6px; }
+.chat-change > ul > li { font-weight: 500; }
+.chat-change ol { margin-top: 4px; font-weight: 400; }
+.chat-form { display: flex; flex: none; align-items: end; gap: 8px; padding: 10px; border-top: 1px solid var(--line); }
+.chat-form textarea { flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid #b9c2bb; border-radius: 8px; background: #fff; color: var(--ink); font: inherit; font-size: 16px; line-height: 1.4; resize: none; }
+
 .map { position: relative; min-height: 0; background: #e6e9e4; }
 /* MapLibre's own class sets position: relative, which would leave the box 0px high. */
 .map .map-canvas { position: absolute; inset: 0; }
@@ -301,6 +354,10 @@ button:disabled, select:disabled { opacity: 0.55; cursor: default; }
 
 .mine { width: min(720px, 100%); margin: 0 auto; padding: 40px 24px 64px; }
 .mine h1 { margin-bottom: 20px; font-size: 32px; line-height: 1.2; letter-spacing: -0.02em; }
+.keys .form { margin-top: 24px; gap: 20px; }
+.keys h1 + p + p { margin-top: 8px; }
+.key { display: grid; gap: 4px; }
+.home .place-muted a { color: var(--green); }
 .mine section h2 { margin: 32px 0 8px; font-size: 18px; }
 .mine a, .notice a { color: var(--green); }
 .mine li { display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--line); }
@@ -319,7 +376,12 @@ button:disabled, select:disabled { opacity: 0.55; cursor: default; }
   .trip-side { border: 0; }
   .trip-head { padding: 14px 16px 0; }
   .trip-head h1 { font-size: 24px; }
-  .trip-list { padding: 4px 16px 40px; overflow: visible; }
+  .trip-list { padding: 4px 16px 96px; overflow: visible; }
+  .chat { inset: 8px; z-index: 6; width: auto; height: auto; }
+  .chat.is-note { top: auto; }
+  .chat-open { right: 16px; bottom: 16px; }
+  /* That card sits in the same corner and has its own button for the assistant. */
+  .trip:has(.feedback) .chat-open { display: none; }
   .grip { width: 32px; }
   .stop-row { margin-left: -12px; }
   .solid, .quiet, .panel-actions select { min-height: 44px; }

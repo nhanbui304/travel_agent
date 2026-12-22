@@ -1,8 +1,10 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type SubmitEvent } from "react";
 import { readQuota, startPlan } from "@/lib/jobs";
+import { makesTripsFree, readKeys } from "@/lib/ownKeys";
 import { signIn, type Me } from "@/lib/supabase/session";
 
 const KEPT = "plan-form";
@@ -43,6 +45,7 @@ export default function PlanForm({ me, today }: { me: Me | null | undefined; tod
   const form = useRef<HTMLFormElement>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [ownKeys, setOwnKeys] = useState(false);
   const [quota, setQuota] = useState<{ remaining: number; weekly: number } | null>(null);
 
   // Filled in again after signing in, or when a trip could not be made.
@@ -50,7 +53,10 @@ export default function PlanForm({ me, today }: { me: Me | null | undefined; tod
     if (form.current) restoreForm(form.current);
   }, []);
   useEffect(() => {
-    if (me) readQuota().then((answer) => answer.ok && setQuota(answer.body));
+    if (!me) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the server does not know what this browser keeps
+    setOwnKeys(makesTripsFree(readKeys()));
+    readQuota().then((answer) => answer.ok && setQuota(answer.body));
   }, [me]);
 
   const submit = async (event: SubmitEvent<HTMLFormElement>) => {
@@ -119,9 +125,10 @@ export default function PlanForm({ me, today }: { me: Me | null | undefined; tod
         <button type="submit" className="solid" disabled={busy || me === undefined}>
           {me === null ? "Đăng nhập để lập lịch" : busy ? "Đang gửi…" : "Lập lịch"}
         </button>
-        {quota && (
+        {(ownKeys || quota) && (
           <p className="place-muted">
-            Còn {quota.remaining}/{quota.weekly} lượt lập lịch tuần này
+            {ownKeys ? "Đang dùng key riêng, không tính lượt." : `Còn ${quota?.remaining}/${quota?.weekly} lượt lập lịch tuần này.`}{" "}
+            <Link href="/keys">{ownKeys ? "Đổi key" : "Dùng key riêng"}</Link>
           </p>
         )}
       </div>

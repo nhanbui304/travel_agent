@@ -8,12 +8,13 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from travel_agent.api.auth import User
 from travel_agent.api.deps import (
 	get_details_store,
+	get_own_keys,
 	get_places_store,
 	get_settings,
 	live_details_allowed,
 	require_user,
 )
-from travel_agent.config.settings import Settings
+from travel_agent.config.settings import OwnKeys, Settings
 from travel_agent.models.place import Place
 from travel_agent.services.maps_search_service import MapsSearchService
 from travel_agent.services.place_details import (
@@ -76,8 +77,10 @@ def read_place(
 	places: Annotated[PlacesStore, Depends(get_places_store)],
 	saved: Annotated[PlaceDetailsStore, Depends(get_details_store)],
 	live: Annotated[bool, Depends(live_details_allowed)],
+	keys: Annotated[OwnKeys, Depends(get_own_keys)],
 ) -> dict:
 	place = _find(places, place_id)
+	live = live or bool(keys.serpapi)
 	try:
 		details = saved.get(place_id)
 	except Exception as error:
@@ -93,6 +96,7 @@ def load_details(
 	saved: Annotated[PlaceDetailsStore, Depends(get_details_store)],
 	live: Annotated[bool, Depends(live_details_allowed)],
 	cfg: Annotated[Settings, Depends(get_settings)],
+	keys: Annotated[OwnKeys, Depends(get_own_keys)],
 	_user: Annotated[User, Depends(require_user)],
 ) -> dict:
 	"""Costs 1 to 3 SerpAPI credits the first time a place is opened, nothing after that."""
@@ -104,13 +108,13 @@ def load_details(
 		logger.warning("place details read failed: %s", type(error).__name__)
 		raise HTTPException(503, UNAVAILABLE) from error
 	if details is None:
-		if not live:
+		if not live and not keys.serpapi:
 			raise HTTPException(403, "Chưa bật tải ảnh và đánh giá từ Google Maps.")
 		# Loaded here because the AI libraries would slow down every cold start.
 		from travel_agent.agents.llm import StructuredLLM
 
-		shared = cfg.for_trial()
-		llm = StructuredLLM(shared)
+		config = cfg.with_keys(keys)
+		llm = StructuredLLM(config)
 		try:
 			details = details_to_dict(
 				fetch_place_details(
@@ -118,8 +122,8 @@ def load_details(
 					name=place.name,
 					category=place.category,
 					destination=place.city,
-					maps=MapsSearchService(shared.serpapi_api_key),
-					llm=llm if shared.llm_api_key else None,
+					maps=MapsSearchService(config.serpapi_api_key),
+					llm=llm if config.llm_api_key else None,
 					llm_timeout=cfg.llm_extract_timeout,
 				)
 			)

@@ -1,0 +1,141 @@
+"""The chat assistant of a saved trip. Everybody who may edit the trip shares one conversation."""
+
+import logging
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import Field
+
+from travel_agent.api.auth import User
+from travel_agent.api.deps import friendly_ai_error, get_own_keys, get_places_store, get_settings
+from travel_agent.api.plan import Places, Travel, edit_context, known_places, public_itinerary, too_long, TOO_LONG
+from travel_agent.api.trips import CHANGED_SINCE, SAVE_ATTEMPTS, SignedIn, Store, _Body, _editable, _write
+from travel_agent.config.settings import OwnKeys, Settings
+from travel_agent.services.places_store import PlacesStore
+from travel_agent.services.plan_edit import EditError, ensure_ids
+from travel_agent.services.trip_store import ChatMessage, TripStore
+
+logger = logging.getLogger(__name__)
+router = APIRouter(prefix="/api/trips/{trip_id}/messages")
+
+# A call may run for 300 seconds; the rest is for Google Maps lookups.
+CHAT_BUDGET = 220.0
+KEPT_MESSAGES = 50
+
+
+def get_chat(
+	cfg: Annotated[Settings, Depends(get_settings)],
+	places: Annotated[PlacesStore, Depends(get_places_store)],
+	keys: Annotated[OwnKeys, Depends(get_own_keys)],
+):
+	"""Returns a function, so the AI libraries load only when somebody asks something."""
+
+	def load():
+		from travel_agent.agents.llm import StructuredLLM
+		from travel_agent.services.maps_search_service import MapsSearchService
+		from travel_agent.services.web_chat import WebChatService
+
+		config = cfg.with_keys(keys)
+		maps = MapsSearchService(config.serpapi_api_key) if config.serpapi_api_key else None
+		return WebChatService(StructuredLLM(config, budget=CHAT_BUDGET), maps, places, lambda: None, config)
+
+	return load
+
+
+class Question(_Body):
+	text: Annotated[str, Field(min_length=1, max_length=2000, pattern=r"\S")]
+
+
+def _public(message: ChatMessage, user: User) -> dict:
+	from travel_agent.services.chat_edits import public_change
+
+	payload = message.payload or {}
+	return {
+		"id": message.id,
+		"role": message.role,
+		"content": message.content,
+		"mine": payload.get("type") == "sender" and payload.get("email") == user.email,
+		"change": public_change(payload),
+	}
+
+
+def _messages(store: TripStore, trip_id: str) -> list[ChatMessage]:
+	try:
+		return store.list_messages(trip_id.lower(), KEPT_MESSAGES)
+	except Exception as error:
+		logger.warning("chat load failed: %s", type(error).__name__)
+		raise HTTPException(503, "Chưa tải được đoạn chat, thử lại sau.") from error
+
+
+def _proposal(store: TripStore, trip_id: str, message_id: str) -> ChatMessage:
+	message = next((m for m in _messages(store, trip_id) if m.id == message_id), None)
+	if message is None or (message.payload or {}).get("type") != "edit_trip":
+		raise HTTPException(404, "Không tìm thấy đề xuất này.")
+	if message.payload.get("status") != "pending":
+		raise HTTPException(409, "Đề xuất này đã được xử lý rồi.")
+	return message
+
+
+@router.get("")
+def list_messages(trip_id: str, store: Store, user: SignedIn) -> dict:
+	_editable(store, trip_id, user)
+	return {"messages": [_public(message, user) for message in _messages(store, trip_id)]}
+
+
+@router.post("", status_code=201)
+def ask(trip_id: str, body: Question, store: Store, user: SignedIn, chat: Annotated[object, Depends(get_chat)],
+	keys: Annotated[OwnKeys, Depends(get_own_keys)]) -> dict:
+	trip = _editable(store, trip_id, user)
+	history = [(message.role, message.content) for message in _messages(store, trip_id)]
+	itinerary = ensure_ids(trip.itinerary)
+
+	from travel_agent.services.chat_edits import to_proposal
+	from travel_agent.services.chat_service import ChatContext
+
+	try:
+		result = chat().answer(body.text.strip(), ChatContext(trip.request, itinerary, history))
+		payload = to_proposal(result.payload, itinerary) if result.payload else None
+	except Exception as error:
+		logger.warning("chat failed: %s", type(error).__name__)
+		raise HTTPException(503, friendly_ai_error(error, keys)) from error
+	trip_id = trip_id.lower()
+	_write(store.add_message, trip_id, "user", body.text.strip(), {"type": "sender", "email": user.email})
+	_write(store.add_message, trip_id, "assistant", result.reply, payload)
+	return {"messages": [_public(message, user) for message in _messages(store, trip_id)]}
+
+
+@router.post("/{message_id}/apply")
+def apply_change(trip_id: str, message_id: str, store: Store, user: SignedIn, places: Places, travel: Travel) -> dict:
+	from travel_agent.services.chat_edits import apply_proposal
+
+	for _ in range(SAVE_ATTEMPTS):
+		trip = _editable(store, trip_id, user)
+		message = _proposal(store, trip_id, message_id)
+		offered = [op["place"]["place_id"] for op in message.payload["ops"] if op.get("place")]
+		context = edit_context(trip.request, known_places(places, trip.itinerary, *offered), travel)
+		try:
+			itinerary = apply_proposal(trip.itinerary, message.payload, message.id, context)
+		except EditError as error:
+			raise HTTPException(409, str(error)) from error
+		if too_long(itinerary):
+			raise HTTPException(422, TOO_LONG)
+		version = _write(store.save, trip_id, itinerary, trip.version)
+		if version is None:
+			continue
+		message.payload = {**message.payload, "status": "applied"}
+		try:
+			store.update_message_payload(message.id, message.payload)
+		except Exception as error:
+			# The trip is saved. Clicking again is refused, because the new stops are already there.
+			logger.warning("chat proposal was not marked: %s", type(error).__name__)
+		return {"itinerary": public_itinerary(itinerary), "version": version, "message": _public(message, user)}
+	raise HTTPException(409, f"{CHANGED_SINCE} Thử lại nhé.")
+
+
+@router.post("/{message_id}/dismiss")
+def dismiss_change(trip_id: str, message_id: str, store: Store, user: SignedIn) -> dict:
+	_editable(store, trip_id, user)
+	message = _proposal(store, trip_id, message_id)
+	message.payload = {**message.payload, "status": "dismissed"}
+	_write(store.update_message_payload, message.id, message.payload)
+	return {"message": _public(message, user)}

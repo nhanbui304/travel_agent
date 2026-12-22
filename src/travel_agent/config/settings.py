@@ -1,5 +1,5 @@
 import os
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 from dotenv import load_dotenv
 
@@ -40,6 +40,20 @@ def _get_bool(name: str, default: bool) -> bool:
 GEMINI_OPENAI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
 DEFAULT_MODEL = "gemini-3.5-flash-lite"
 DEFAULT_FALLBACK_MODEL = "gemma-4-31b-it"
+
+
+@dataclass(frozen=True)
+class OwnKeys:
+	"""Keys a person sends along with a request. Never stored or logged."""
+
+	gemini: str = field(default="", repr=False)
+	tavily: str = field(default="", repr=False)
+	serpapi: str = field(default="", repr=False)
+
+	@property
+	def complete(self) -> bool:
+		"""Enough to make a trip without the shared keys."""
+		return bool(self.gemini and self.tavily)
 
 
 @dataclass(frozen=True)
@@ -95,6 +109,21 @@ class Settings:
 			llm_model=self.trial_llm_model,
 			llm_base_url=self.trial_llm_base_url,
 		)
+
+	def with_keys(self, keys: OwnKeys) -> "Settings":
+		"""The shared keys, except where this person brought their own."""
+		shared = self.for_trial()
+		if keys.gemini:
+			# A fixed address, so a request cannot make the server call somewhere else.
+			shared = replace(
+				shared, llm_api_key=keys.gemini, llm_model=DEFAULT_MODEL, llm_base_url=GEMINI_OPENAI_BASE_URL
+			)
+		if keys.tavily:
+			shared = replace(shared, tavily_api_key=keys.tavily)
+		if keys.serpapi or keys.complete:
+			# Trips made with own keys are unlimited, so they must not use up the shared SerpAPI credits.
+			shared = replace(shared, serpapi_api_key=keys.serpapi)
+		return shared
 
 	@classmethod
 	def load(cls) -> "Settings":

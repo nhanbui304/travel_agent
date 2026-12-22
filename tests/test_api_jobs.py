@@ -440,3 +440,31 @@ def test_supabase_lists_trips_by_owner_and_member():
 	assert sent[1].url.params["members"] == 'cs.[{"email": "me@x.com"}]'
 	store.delete("t")
 	assert (sent[-1].method, sent[-1].url.params["id"]) == ("DELETE", "eq.t")
+
+
+# --- own keys
+
+OWN = {"X-Gemini-Key": "gemini-key-1", "X-Tavily-Key": "tavily-key-1"}
+
+
+def test_own_keys_do_not_use_a_free_run_and_must_come_with_every_step(api):
+	job = api.call("POST", "/jobs", FORM, headers=OWN).json()["id"]
+	assert api.left() == 2
+	refused = api.call("POST", f"/jobs/{job}/run")
+	assert refused.status_code == 422 and "Key riêng" in refused.json()["detail"]
+	assert api.steps.ran == []
+	assert api.call("POST", f"/jobs/{job}/run", headers=OWN).json()["step"] == "places"
+
+
+def test_a_failed_trip_with_own_keys_gives_no_free_run_back(api):
+	api.start()
+	job = api.call("POST", "/jobs", FORM, headers=OWN).json()["id"]
+	api.steps.plan = {"research": [RuntimeError("HTTP 400: API key not valid")]}
+	failed = api.call("POST", f"/jobs/{job}/run", headers=OWN).json()
+	assert failed["step"] == "failed" and "key riêng" in failed["error"]
+	assert api.left() == 1
+
+
+def test_a_gemini_key_alone_still_uses_a_free_run(api):
+	api.call("POST", "/jobs", FORM, headers={"X-Gemini-Key": "gemini-key-1"})
+	assert api.left() == 1

@@ -1,3 +1,4 @@
+import { keyHeaders } from "./ownKeys";
 import { authHeaders } from "./supabase/session";
 import { parseTrip, type TripData } from "./trip";
 
@@ -7,14 +8,19 @@ export type TripResult = { status: "ok"; data: TripData } | { status: "missing" 
 export type Answer<T> = { ok: true; body: T } | { ok: false; status: number; message: string };
 
 /** A signed-in request. Problems come back as a message that can be shown. */
-export async function call<T>(method: "GET" | "POST" | "PUT" | "DELETE", url: string, body?: object): Promise<Answer<T>> {
+export async function call<T>(
+  method: "GET" | "POST" | "PUT" | "DELETE",
+  url: string,
+  body?: object,
+  headers?: Record<string, string>,
+): Promise<Answer<T>> {
   let status = 0;
   const form = body instanceof FormData;
   try {
     const response = await fetch(url, {
       method,
       // The browser itself sets the type of a form, because it holds the separator between parts.
-      headers: { ...(await authHeaders()), ...(body && !form && { "Content-Type": "application/json" }) },
+      headers: { ...(await authHeaders()), ...(body && !form && { "Content-Type": "application/json" }), ...headers },
       body: form ? body : body && JSON.stringify(body),
       cache: "no-store",
     });
@@ -74,10 +80,11 @@ export type PlaceInfo = { place: PlaceSummary; details: PlaceDetails | null; can
 const known = new Map<string, PlaceInfo>();
 
 export const knownPlace = (id: string) => known.get(id);
+export const forgetPlaces = () => known.clear();
 
 /** Null when nothing is known about the place. Throws when it could not be checked. */
 export async function loadPlace(id: string): Promise<PlaceInfo | null> {
-  const response = await fetch(`/api/places/${encodeURIComponent(id)}`);
+  const response = await fetch(`/api/places/${encodeURIComponent(id)}`, { headers: keyHeaders() });
   if (response.status === 404) return null;
   if (!response.ok) throw new Error("place");
   const info = (await response.json()) as PlaceInfo;
@@ -89,7 +96,7 @@ export async function loadPlaceDetails(info: PlaceInfo): Promise<PlaceInfo> {
   const id = info.place.place_id;
   const response = await fetch(`/api/places/${encodeURIComponent(id)}/details`, {
     method: "POST",
-    headers: await authHeaders(),
+    headers: { ...(await authHeaders()), ...keyHeaders() },
   });
   if (!response.ok) throw new Error("details");
   const next = { ...info, details: (await response.json()).details, can_load: false };

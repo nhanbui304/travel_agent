@@ -5,6 +5,7 @@ export type EditOp =
   | { type: "remove"; id: string }
   | ({ type: "update"; id: string } & Changes)
   | { type: "replace"; id: string; place_id: string }
+  | { type: "arrange"; day: number; order: string[] }
   | {
       type: "add";
       day: number;
@@ -162,6 +163,7 @@ export function describeEdit(before: TripData, after: TripData, op: EditOp): str
     const added = day?.activities.find((stop) => !dayOf(before, stop.id));
     return `Đã thêm ${added?.title ?? "điểm mới"} vào ngày ${op.day}`;
   }
+  if (op.type === "arrange") return `Đã sắp lại ngày ${op.day}`;
   const day = dayOf(before, op.id);
   const title = day?.activities.find((stop) => stop.id === op.id)?.title ?? "điểm này";
   if (op.type === "remove") return `Đã bỏ ${title}`;

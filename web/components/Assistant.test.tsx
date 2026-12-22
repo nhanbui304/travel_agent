@@ -1,0 +1,206 @@
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { TripData } from "@/lib/trip";
+import { readKeys, saveKeys } from "@/lib/ownKeys";
+import KeysForm from "./KeysForm";
+import PlanForm from "./PlanForm";
+import TripEditor from "./TripEditor";
+
+vi.mock("./TripMap", () => ({ default: () => null }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("@/lib/useTripLive", () => ({ useTripLive: () => [] }));
+vi.mock("@/lib/supabase/session", () => ({
+  authHeaders: async () => ({ Authorization: "Bearer t" }),
+  currentUser: async () => ({ id: "u", email: "me@x.com", name: "Minh" }),
+  signIn: vi.fn(),
+}));
+
+const trip = (version: number, stops: string[], extra: Partial<TripData> = {}): TripData => ({
+  id: "t1",
+  version,
+  access: { role: "owner", sign_in_to_edit: false },
+  request: { destination: "Vũng Tàu" },
+  itinerary: { days: [{ day_number: 1, activities: stops.map((id) => ({ id, title: `Điểm ${id}` })) }] },
+  ...extra,
+});
+const said = (id: string, role: string, content: string, change: object | null = null, mine = role === "user") => ({
+  id, role, content, mine, change,
+});
+const pending = { status: "pending", items: [{ label: "Bỏ Điểm b (ngày 1)", stops: [] }] };
+
+type Reply = { status?: number; body: object };
+let answers: Record<string, (Reply | Promise<Reply>)[]>;
+let sent: { call: string; body: unknown; headers: Headers }[];
+const sentTo = (call: string) => sent.filter((request) => request.call === call);
+
+beforeEach(() => {
+  answers = { "GET /api/trips/t1/messages": [{ body: { messages: [] } }] };
+  sent = [];
+  localStorage.clear();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init?: RequestInit) => {
+      const call = `${init?.method ?? "GET"} ${url}`;
+      sent.push({
+        call,
+        body: typeof init?.body === "string" ? JSON.parse(init.body) : undefined,
+        headers: new Headers(init?.headers),
+      });
+      const queue = answers[call] ?? [];
+      const answer = await ((queue.length > 1 ? queue.shift() : queue[0]) ?? { status: 404, body: {} });
+      return new Response(JSON.stringify(answer.body), { status: answer.status ?? 200 });
+    }),
+  );
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+const open = () => fireEvent.click(screen.getByText("Hỏi trợ lý"));
+const box = () => screen.getByLabelText<HTMLTextAreaElement>("Tin nhắn cho trợ lý");
+const type = (text: string) => {
+  fireEvent.change(box(), { target: { value: text } });
+  fireEvent.keyDown(box(), { key: "Enter" });
+};
+
+it("asks, shows the proposal, applies it to the trip and can undo it", async () => {
+  answers["POST /api/trips/t1/messages"] = [
+    { body: { messages: [said("1", "user", "bỏ b"), said("2", "assistant", "Đề xuất:", pending)] } },
+  ];
+  answers["POST /api/trips/t1/messages/2/apply"] = [
+    {
+      body: {
+        ...trip(5, ["a"]),
+        message: said("2", "assistant", "Đề xuất:", { ...pending, status: "applied" }),
+      },
+    },
+  ];
+  answers["POST /api/trips/t1/undo"] = [{ body: trip(6, ["a", "b"]) }];
+  render(<TripEditor original={trip(4, ["a", "b"])} />);
+  open();
+  type("bỏ b");
+  await screen.findByText("Bỏ Điểm b (ngày 1)");
+  expect(screen.getByText("Điểm b")).toBeTruthy();
+  fireEvent.click(screen.getByText("Áp dụng"));
+  await screen.findByText("Đã áp dụng");
+  expect(screen.queryByText("Điểm b")).toBeNull();
+  expect(screen.queryByText("Áp dụng")).toBeNull();
+  fireEvent.click(screen.getAllByText("Hoàn tác")[0]);
+  await screen.findByText("Điểm b");
+  expect(sentTo("POST /api/trips/t1/undo")[0].body).toEqual({ version: 5, to: 4 });
+});
+
+it("keeps the question when the assistant fails", async () => {
+  answers["POST /api/trips/t1/messages"] = [{ status: 503, body: { detail: "Gemini đang quá tải" } }];
+  render(<TripEditor original={trip(4, ["a"])} />);
+  open();
+  type("quán nào ngon");
+  await screen.findByText("Gemini đang quá tải");
+  expect(box().value).toBe("quán nào ngon");
+});
+
+it("goes on while minimised and says when the answer is there", async () => {
+  let reply!: (answer: Reply) => void;
+  answers["POST /api/trips/t1/messages"] = [new Promise<Reply>((resolve) => (reply = resolve))];
+  render(<TripEditor original={trip(4, ["a"])} />);
+  open();
+  await screen.findByText(/Lịch chỉ đổi khi/);
+  type("chào");
+  expect(await screen.findByText(/Đang trả lời/)).toBeTruthy();
+  fireEvent.keyDown(box(), { key: "Escape" });
+  expect(screen.getByText("Trợ lý đang trả lời…")).toBeTruthy();
+  await act(async () => reply({ body: { messages: [said("1", "user", "chào"), said("2", "assistant", "Chào bạn")] } }));
+  fireEvent.click(await screen.findByText("Trợ lý đã trả lời"));
+  expect(screen.getByText("Chào bạn")).toBeTruthy();
+});
+
+it("does not send while a Vietnamese word is still being typed", () => {
+  render(<TripEditor original={trip(4, ["a"])} />);
+  open();
+  fireEvent.change(box(), { target: { value: "quan" } });
+  fireEvent.keyDown(box(), { key: "Enter", isComposing: true });
+  expect(sentTo("POST /api/trips/t1/messages")).toHaveLength(0);
+});
+
+it("asks about the last change from its card", async () => {
+  answers["POST /api/trips/t1/edit"] = [
+    { body: { ...trip(5, ["b"]), advice: { verdict: "bad", reasons: ["Thêm 20 phút"], suggestion: null } } },
+  ];
+  answers["POST /api/trips/t1/messages"] = [{ body: { messages: [said("2", "assistant", "Nên giữ")] } }];
+  render(<TripEditor original={trip(4, ["a", "b"])} />);
+  fireEvent.click(screen.getByText("Điểm a"));
+  fireEvent.click(screen.getByText("Bỏ khỏi lịch"));
+  await screen.findByText("Đã bỏ Điểm a");
+  const card = screen.getByText("Đã bỏ Điểm a").closest("section")!;
+  fireEvent.click([...card.querySelectorAll("button")].find((button) => button.textContent === "Hỏi trợ lý")!);
+  await screen.findByText("Nên giữ");
+  expect(sentTo("POST /api/trips/t1/messages")[0].body).toEqual({
+    text: "Đã bỏ Điểm a. Thêm 20 phút. Vậy có hợp lý không?",
+  });
+});
+
+it.each([
+  ["the sample trip", { access: undefined }, /chuyến đã lưu/],
+  ["people who may only look", { access: { role: "view", sign_in_to_edit: false } as const }, /chỉ xem/],
+])("never asks the server for %s", (_who, extra, text) => {
+  render(<TripEditor original={trip(1, ["a"], extra)} />);
+  open();
+  expect(screen.getByText(text)).toBeTruthy();
+  expect(screen.queryByLabelText("Tin nhắn cho trợ lý")).toBeNull();
+  expect(sent.filter(({ call }) => call.includes("messages"))).toHaveLength(0);
+});
+
+it("shows a better order for a day before applying it", async () => {
+  const stops = ["b", "a", "c"].map((id) => ({ id, title: `Điểm ${id}`, start_time: "08:00" }));
+  answers["POST /api/plan/arrange"] = [
+    { body: { arrangement: { order: ["b", "a", "c"], saved_minutes: 25, total_minutes: 40, estimated: false, stops } } },
+  ];
+  answers["POST /api/trips/t1/edit"] = [{ body: { ...trip(5, ["b", "a", "c"]), advice: null } }];
+  render(<TripEditor original={trip(4, ["a", "b", "c"])} />);
+  fireEvent.click(screen.getByText("Sắp lại ngày"));
+  await screen.findByText("Bớt 25 phút đi đường");
+  expect(sentTo("POST /api/trips/t1/edit")).toHaveLength(0);
+  fireEvent.click(screen.getByText("Đổi theo thứ tự này"));
+  await screen.findByText("Đã sắp lại ngày 1");
+  expect(sentTo("POST /api/trips/t1/edit")[0].body).toEqual({
+    version: 4,
+    op: { type: "arrange", day: 1, order: ["b", "a", "c"] },
+  });
+  expect(screen.queryByText("Bớt 25 phút đi đường")).toBeNull();
+});
+
+it("says so when a day is already in a good order", async () => {
+  answers["POST /api/plan/arrange"] = [{ body: { arrangement: null } }];
+  render(<TripEditor original={trip(4, ["a", "b", "c"])} />);
+  fireEvent.click(screen.getByText("Sắp lại ngày"));
+  await screen.findByText(/Thứ tự hiện tại đã gọn/);
+});
+
+it("checks own keys, keeps the good ones and never shows them again", async () => {
+  answers["POST /api/keys/check"] = [{ body: { gemini: "ok", tavily: "wrong" } }];
+  const { container } = render(<KeysForm />);
+  fireEvent.change(await screen.findByLabelText("Gemini"), { target: { value: " gemini-key-1 " } });
+  fireEvent.change(screen.getByLabelText("Tavily"), { target: { value: "tavily-key-1" } });
+  fireEvent.click(screen.getByText("Kiểm tra và lưu"));
+  await screen.findByText(/Key này không dùng được/);
+  expect(sentTo("POST /api/keys/check")[0].headers.get("X-Gemini-Key")).toBe("gemini-key-1");
+  expect(readKeys()).toEqual({ gemini: "gemini-key-1" });
+  expect(screen.getByLabelText<HTMLInputElement>("Gemini").value).toBe("");
+  expect(container.innerHTML).not.toContain("gemini-key-1");
+  fireEvent.click(screen.getByLabelText("Xóa key Gemini"));
+  expect(readKeys()).toEqual({});
+});
+
+it("sends own keys only where they are used", async () => {
+  saveKeys({ gemini: "gemini-key-1", tavily: "tavily-key-1" });
+  answers["GET /api/quota"] = [{ body: { remaining: 0, weekly: 5 } }];
+  answers["POST /api/jobs"] = [{ status: 201, body: { id: "j" } }];
+  render(<PlanForm me={{ id: "u", email: "me@x.com", name: "M" }} today="2027-01-05" />);
+  await screen.findByText(/Đang dùng key riêng/);
+  fireEvent.change(screen.getByLabelText("Điểm đến"), { target: { value: "Huế" } });
+  fireEvent.submit(screen.getByLabelText("Điểm đến").closest("form")!);
+  await waitFor(() => expect(sentTo("POST /api/jobs")).toHaveLength(1));
+  expect(sentTo("POST /api/jobs")[0].headers.get("X-Tavily-Key")).toBe("tavily-key-1");
+  expect(sentTo("GET /api/quota")[0].headers.get("X-Gemini-Key")).toBeNull();
+});

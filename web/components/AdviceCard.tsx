@@ -8,10 +8,12 @@ type Props = {
   busy: boolean;
   onUndo: () => void;
   onApply: () => void;
+  /** Missing where the assistant cannot be used. */
+  onAsk?: () => void;
   onClose: () => void;
 };
 
-export default function AdviceCard({ label, advice, busy, onUndo, onApply, onClose }: Props) {
+export default function AdviceCard({ label, advice, busy, onUndo, onApply, onAsk, onClose }: Props) {
   return (
     <section className={`advice ${advice ? `is-${advice.verdict}` : ""}`} role="status">
       <p className="advice-head">
@@ -35,6 +37,11 @@ export default function AdviceCard({ label, advice, busy, onUndo, onApply, onClo
         <button type="button" className="quiet" disabled={busy} onClick={onUndo}>
           Hoàn tác
         </button>
+        {onAsk && (
+          <button type="button" className="quiet" onClick={onAsk}>
+            Hỏi trợ lý
+          </button>
+        )}
         <button type="button" className="quiet" onClick={onClose}>
           Đóng
         </button>

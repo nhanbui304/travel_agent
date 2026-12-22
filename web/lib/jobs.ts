@@ -1,4 +1,5 @@
 import { call, type Answer } from "./api";
+import { keyHeaders } from "./ownKeys";
 import type { TripData } from "./trip";
 
 export type Step = "research" | "places" | "plan" | "routes" | "stops" | "done" | "failed";
@@ -24,9 +25,12 @@ export type PlanForm = {
 
 const path = (id: string) => `/api/jobs/${encodeURIComponent(id)}`;
 
-export const startPlan = (form: PlanForm): Promise<Answer<{ id: string }>> => call("POST", "/api/jobs", form);
-export const startTour = (form: FormData): Promise<Answer<{ id: string }>> => call("POST", "/api/jobs/tour", form);
-export const runJob = (id: string): Promise<Answer<Job>> => call("POST", `${path(id)}/run`);
+export const startPlan = (form: PlanForm): Promise<Answer<{ id: string }>> => 
+  call("POST", "/api/jobs", form, keyHeaders());
+export const startTour = (form: FormData): Promise<Answer<{ id: string }>> => 
+  call("POST", "/api/jobs/tour", form, keyHeaders());
+export const runJob = (id: string): Promise<Answer<Job>> => 
+  call("POST", `${path(id)}/run`, undefined, keyHeaders());
 export const readJob = (id: string): Promise<Answer<Job>> => call("GET", path(id));
 export const listJobs = (): Promise<Answer<{ jobs: Job[] }>> => call("GET", "/api/jobs");
 export const readQuota = (): Promise<Answer<{ remaining: number; weekly: number }>> => call("GET", "/api/quota");

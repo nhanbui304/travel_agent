@@ -1,0 +1,54 @@
+import { useRef, useState } from "react";
+import type { Answer } from "./api";
+import { askChat, readChat, type ChatMessage } from "./chat";
+
+/** The conversation of one trip. It goes on while the box is minimised. */
+export function useChat(tripId: string) {
+  const [messages, setMessages] = useState<ChatMessage[] | null>(null);
+  const [text, setText] = useState("");
+  /** What was sent and has no answer yet. */
+  const [asking, setAsking] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  // Goes up when something newer than a running load is shown, so that load cannot undo it.
+  const shown = useRef(0);
+
+  const load = async () => {
+    const started = shown.current;
+    const answer = await readChat(tripId);
+    if (started !== shown.current) return;
+    if (answer.ok) setMessages(answer.body.messages);
+    else setProblem(answer.message);
+  };
+
+  const ask = async (wanted: string) => {
+    const question = wanted.trim();
+    if (!question) return;
+    // One at a time: this one waits in the box.
+    if (asking !== null) return setText(question);
+    setAsking(question);
+    setProblem(null);
+    setText("");
+    const answer = await askChat(tripId, question);
+    setAsking(null);
+    shown.current++;
+    if (answer.ok) return setMessages(answer.body.messages);
+    setProblem(answer.message);
+    // Nothing was kept on the server, so the question goes back into the box.
+    setText((typed) => typed || question);
+  };
+
+  /** Shows what became of a proposal. */
+  const settle = async (work: Promise<Answer<{ message: ChatMessage }>>) => {
+    setProblem(null);
+    const answer = await work;
+    if (!answer.ok) return setProblem(answer.message);
+    shown.current++;
+    const { message } = answer.body;
+    setMessages((known) => known && known.map((old) => (old.id === message.id ? message : old)));
+  };
+
+  return { messages, text, setText, asking, problem, load, ask, settle };
+}
+
+export type Chat = ReturnType<typeof useChat>;

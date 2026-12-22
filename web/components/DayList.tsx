@@ -13,6 +13,7 @@ import {
   type DaySelection,
   type Trip,
 } from "@/lib/trip";
+import { formatWeather, type DayWeather } from "@/lib/weather";
 import StopRow from "./StopRow";
 
 type Props = {
@@ -21,6 +22,8 @@ type Props = {
   activeKey: string | null;
   busy: boolean;
   readOnly: boolean;
+  /** Forecast by day number, for the days that have one. */
+  weather?: Record<number, DayWeather>;
   onToggle: (key: string) => void;
   /** What drops down under the open stop. */
   renderPanel: (activity: Activity, day: Day) => ReactNode;
@@ -40,7 +43,7 @@ function DayEnd({ day, children }: { day: Day; children: ReactNode }) {
 // The rows stay still while dragging; a line shows where the stop will land.
 const still = () => null;
 
-export default function DayList({ trip, selected, activeKey, busy, readOnly, onToggle, renderPanel, renderEnd }: Props) {
+export default function DayList({ trip, selected, activeKey, busy, readOnly, weather = {}, onToggle, renderPanel, renderEnd }: Props) {
   return (
     <>
       {trip.days.map((day, dayIndex) => {
@@ -56,7 +59,12 @@ export default function DayList({ trip, selected, activeKey, busy, readOnly, onT
               Ngày {day.day_number}
               {day.title && `: ${day.title}`}
             </h2>
-            {date && <p className="day-date">{date}</p>}
+            {date && (
+              <p className="day-date">
+                {date}
+                {weather[day.day_number] && <span>{formatWeather(weather[day.day_number])}</span>}
+              </p>
+            )}
             {day.warnings.map((warning) => (
               <p key={warning} className="day-warning">
                 {warning}
@@ -94,6 +102,14 @@ export default function DayList({ trip, selected, activeKey, busy, readOnly, onT
         );
       })}
       {trip.days.length === 0 && <p className="day-empty">Chuyến đi này chưa có ngày nào.</p>}
+      {Object.keys(weather).length > 0 && (
+        <p className="weather-source">
+          Dự báo thời tiết của{" "}
+          <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">
+            Open-Meteo
+          </a>
+        </p>
+      )}
       {trip.options.length > 0 && (
         <details className="options">
           <summary>Địa điểm khác có thể ghé ({trip.options.length})</summary>

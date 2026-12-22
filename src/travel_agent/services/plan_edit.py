@@ -6,6 +6,8 @@ Nothing is saved here and no AI is used, so real trips and the try-out trip shar
 import copy
 from dataclasses import dataclass, field
 from datetime import time, timedelta
+import heapq
+from itertools import permutations
 import math
 import uuid
 
@@ -22,6 +24,9 @@ LATE_END_MINUTES = 23 * 60
 MEAL_TOLERANCE_MINUTES = 90
 GOOD_SAVING_MINUTES = 5
 BAD_EXTRA_MINUTES = 15
+# 7 stops can be put in 5040 orders.
+MAX_ARRANGED = 7
+ARRANGE_TRIES = 30
 _MEALS = ("Ăn sáng", "Ăn trưa", "Ăn tối")
 
 
@@ -315,6 +320,10 @@ def _run(original: Itinerary, op: dict, context: EditContext) -> _Outcome:
 		else:
 			placed = subject.id
 		days = [day.day_number]
+	elif kind == "arrange":
+		day, subject = _get_day(itinerary, op["day"]), None
+		_arrange(day, op["order"])
+		days = [day.day_number]
 	else:
 		day, index = _find(itinerary, op["id"])
 		subject = day.activities[index]
@@ -324,7 +333,11 @@ def _run(original: Itinerary, op: dict, context: EditContext) -> _Outcome:
 			day.activities.pop(index)
 			target.activities.insert(max(0, op["index"]), subject)
 			subject.day_number = target.day_number
-			placed = subject.id
+			if op.get("start_time"):
+				_update(subject, {"start_time": op["start_time"]})
+				pinned = subject.id
+			else:
+				placed = subject.id
 			if target is not day:
 				if not any(a.start_time for a in target.activities if a is not subject) and subject.start_time:
 					starts[target.day_number] = _minutes(subject.start_time)
@@ -344,22 +357,127 @@ def _run(original: Itinerary, op: dict, context: EditContext) -> _Outcome:
 
 	estimated = False
 	for number in days:
-		edited = _get_day(itinerary, number)
-		edited.legs, guessed = context.travel.legs(edited.activities, context.transport)
-		estimated = estimated or guessed
-		_fix_times(edited, placed, pinned, starts[number])
-		# These describe the order before the edit.
-		edited.suggestion = None
-		edited.duration_matrix = None
-		edited.distance_matrix = None
+		estimated = _retime(_get_day(itinerary, number), context, placed, pinned, starts[number]) or estimated
 	if kind == "add" and op.get("place") is not None:
 		subject.is_meal = is_real_meal_slot(subject.start_time, subject.category)
 	problems = _problems(itinerary, days, context)
-	for number in days:
-		edited = _get_day(itinerary, number)
-		ids = {activity.id for activity in edited.activities} | {number}
-		edited.warnings = [text for key, text in problems.items() if key[1] in ids]
+	_warn(itinerary, days, problems)
 	return _Outcome(itinerary, days, subject, _travel(itinerary, days), problems, estimated)
+
+
+def _retime(day: ItineraryDay, context: EditContext, placed: str | None, pinned: str | None, start: int) -> bool:
+	"""Work out the travel times and push what overlaps. True when a travel time is only an estimate."""
+	day.legs, estimated = context.travel.legs(day.activities, context.transport)
+	_fix_times(day, placed, pinned, start)
+	# These describe the order before the edit.
+	day.suggestion = None
+	day.duration_matrix = None
+	day.distance_matrix = None
+	return estimated
+
+
+def _warn(itinerary: Itinerary, days: list[int], problems: dict[tuple, str]) -> None:
+	for number in days:
+		day = _get_day(itinerary, number)
+		ids = {activity.id for activity in day.activities} | {number}
+		day.warnings = [text for key, text in problems.items() if key[1] in ids]
+
+
+def _arrange(day: ItineraryDay, order: list[str]) -> None:
+	"""Put the stops in this order. The start times stay where they are and the stops change places."""
+	stops = {activity.id: activity for activity in day.activities}
+	if sorted(order) != sorted(stops):
+		raise EditError("Ngày này vừa thay đổi, hãy bấm Sắp lại ngày lần nữa.")
+	starts = [activity.start_time for activity in day.activities]
+	day.activities = [stops[stop_id] for stop_id in order]
+	for activity, start in zip(day.activities, starts):
+		if activity.start_time == start:
+			continue
+		stay = _stay(activity)
+		if activity.end_time is not None:
+			activity.end_time = _clock(_minutes(start) + stay) if start else None
+		activity.start_time = start
+
+
+def set_day(
+	itinerary: Itinerary, number: int, title: str, activities: list[ItineraryActivity], context: EditContext
+) -> Itinerary:
+	"""Return a copy in which this day holds these stops instead."""
+	changed = ensure_ids(copy.deepcopy(itinerary))
+	day = _get_day(changed, number)
+	day.title, day.activities = title, copy.deepcopy(activities)
+	for activity in day.activities:
+		activity.day_number = number
+		activity.id = activity.id or new_stop_id()
+	context.travel.load(day.activities, context.transport)
+	_retime(day, context, None, None, DAY_START_MINUTES)
+	_warn(changed, [number], _problems(changed, [number], context))
+	return changed
+
+
+@dataclass(frozen=True)
+class Arrangement:
+	order: list[str]
+	saved_minutes: int
+	total_minutes: int
+	estimated: bool
+	stops: list[ItineraryActivity]
+
+
+def _segments(day: ItineraryDay) -> list[range]:
+	"""Runs of neighbouring stops that may change places: no meals, locked stops or unknown locations."""
+	found, start = [], None
+	for index, stop in enumerate([*day.activities, None]):
+		free = stop and not stop.locked and not stop.is_meal and stop.lat is not None and stop.lon is not None
+		if free and start is None:
+			start = index
+		elif not free and start is not None:
+			found += [range(i, min(i + MAX_ARRANGED, index)) for i in range(start, index, MAX_ARRANGED)]
+			start = None
+	return [segment for segment in found if len(segment) > 1]
+
+
+def arrange_day(itinerary: Itinerary, number: int, context: EditContext) -> Arrangement | None:
+	"""A shorter way round this day that causes no new problem. None when it is not worth changing."""
+	before = ensure_ids(copy.deepcopy(itinerary))
+	day = _get_day(before, number)
+	context.travel.load(day.activities, context.transport)
+	stops = {activity.id: activity for activity in day.activities}
+	current = [activity.id for activity in day.activities]
+
+	minutes: dict[tuple[str, str], int] = {}
+	for a in current:
+		for b in current:
+			leg = context.travel.legs([stops[a], stops[b]], context.transport)[0][0]
+			minutes[a, b] = leg.minutes if leg else 0
+
+	def length(order: list[str]) -> int:
+		return sum(minutes[pair] for pair in zip(order, order[1:]))
+
+	def run(order: list[str]) -> _Outcome:
+		return _run(before, {"type": "arrange", "day": number, "order": order}, context)
+
+	first = run(current)
+	allowed = first.problems.keys()
+	best, outcome = current, first
+	for segment in _segments(day):
+		options = (
+			[*best[: segment.start], *part, *best[segment.stop :]]
+			for part in permutations(best[segment.start : segment.stop])
+		)
+		for order in heapq.nsmallest(ARRANGE_TRIES, options, key=length):
+			if length(order) >= length(best):
+				break
+			tried = run(order)
+			if tried.problems.keys() <= allowed:
+				best, outcome = order, tried
+				break
+	saved = length(current) - length(best)
+	if saved < GOOD_SAVING_MINUTES:
+		return None
+	return Arrangement(
+		best, saved, outcome.minutes, outcome.estimated, _get_day(outcome.itinerary, number).activities
+	)
 
 
 def _travel(itinerary: Itinerary, days: list[int]) -> int:
@@ -431,7 +549,8 @@ def apply_edit(itinerary: Itinerary, op: dict, context: EditContext) -> EditResu
 	else:
 		reasons = ["Thời gian di chuyển không đổi"]
 	reasons += [text for key, text in result.problems.items() if key not in old_problems]
-	shifted = _moved_times(before, result)
+	# After arranging, most times are different; the list itself shows them.
+	shifted = None if op["type"] == "arrange" else _moved_times(before, result)
 	if shifted:
 		reasons.append(shifted)
 	subject = result.subject

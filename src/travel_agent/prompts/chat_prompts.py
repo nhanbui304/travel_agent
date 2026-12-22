@@ -3,7 +3,8 @@ from travel_agent.models.place import normalize_name
 from travel_agent.models.trip_request import TripRequest
 
 MAX_HISTORY_MESSAGES = 6
-MAX_TRIP_SUMMARY_CHARS = 1500
+# About 100 stops. A shorter summary would hide the last days, and those could then not be changed.
+MAX_TRIP_SUMMARY_CHARS = 8000
 
 INTENT_INSTRUCTIONS: list[str] = [
 	"Luôn trả lời bằng tiếng Việt ngắn gọn, tự nhiên.",
@@ -23,6 +24,7 @@ INTENT_INSTRUCTIONS: list[str] = [
 	"  - add: điền day, query (tên hoặc loại địa điểm/quán cần thêm), category (food/cafe/sight) và time HH:MM nếu nêu rõ.\n"
 	"  - replan_day: điền day và instruction ngắn gọn (ví dụ 'nhẹ nhàng hơn', 'ở khu Bãi Sau').",
 	"Nếu yêu cầu chỉnh sửa mơ hồ (không rõ điểm nào hoặc ngày nào) hoặc bất khả thi (ví dụ ngày không tồn tại, điểm không có trong lịch), dùng kind='other', ops=[] và viết câu hỏi làm rõ/giải thích ngắn gọn trong reply.",
+	"Hỏi ý kiến về thay đổi vừa làm hoặc về lịch đang mở (ví dụ 'dời vậy có hợp lý không') -> other; trong reply nói rõ nên giữ hay nên đổi và vì sao, 2–4 câu, chỉ dựa vào tin nhắn và tóm tắt lịch.",
 	"Câu chào hỏi hoặc hỏi đáp chung -> other, viết câu trả lời ngắn gọn trong reply.",
 	"Không tự bịa địa điểm, giờ hoặc ngày không có trong tin nhắn/ảnh.",
 ]

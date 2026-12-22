@@ -1,0 +1,275 @@
+"""The chat assistant on the web: who may use it, and what applying a proposal does to the trip."""
+
+from datetime import date, time
+
+from fastapi.testclient import TestClient
+import pytest
+
+from travel_agent.api import chat as chat_api, deps, keys as keys_api
+from travel_agent.api.app import app
+from travel_agent.api.auth import User
+from travel_agent.config.settings import GEMINI_OPENAI_BASE_URL, OwnKeys, Settings
+from travel_agent.models.chat_schemas import ChatIntent, PlaceAdvice, PlaceAsk, PlanFill, TripEditOp
+from travel_agent.models.itinerary import Itinerary, ItineraryActivity, ItineraryDay
+from travel_agent.models.place import Place
+from travel_agent.models.trip_request import TripRequest
+from travel_agent.services.places_store import InMemoryPlacesStore
+from travel_agent.services.plan_edit import ensure_ids
+from travel_agent.services.travel_times import TravelTimes
+from travel_agent.services.trip_codec import itinerary_to_dict
+from travel_agent.services.trip_store import InMemoryTripStore
+from travel_agent.services.web_chat import NEW_TRIP, TOUR, WebChatService
+
+OWNER, FRIEND, VIEWER = "owner@x.com", "friend@x.com", "viewer@x.com"
+CAFE = Place(
+	place_id="cafe", name="Cà phê Biển Xanh", category="cafe", city="Vũng Tàu", lat=10.34, lon=107.08, rating=4.4
+)
+
+
+class NoRouting:
+	def matrix(self, coords, transport):
+		return None
+
+
+class ScriptedLLM:
+	used_fallback = False
+
+	def __init__(self):
+		self.answers, self.prompts = [], []
+
+	def run(self, prompt, schema, **_):
+		self.prompts.append(prompt)
+		answer = self.answers.pop(0)
+		if isinstance(answer, Exception):
+			raise answer
+		return answer
+
+
+class Api:
+	def __init__(self):
+		self.store, self.places, self.llm = InMemoryTripStore(), InMemoryPlacesStore(), ScriptedLLM()
+		self.places.upsert([CAFE])
+		self.http = TestClient(app)
+		stops = [
+			ItineraryActivity(1, title, start_time=time(8 + 2 * i), lat=10.34, lon=107.08 + i / 100)
+			for i, title in enumerate(("Hải đăng", "Bãi Sau", "Tượng Chúa"))
+		]
+		days = [ItineraryDay(1, "", stops), ItineraryDay(2, "", [ItineraryActivity(2, "Chợ", start_time=time(9))])]
+		request = TripRequest("Vũng Tàu", 2, date(2026, 12, 25))
+		self.trip = self.store.create(request, ensure_ids(Itinerary(days=days)), "web", OWNER)
+		self.store.set_sharing(self.trip, "view", {FRIEND: "edit"})
+
+	def service(self):
+		return WebChatService(self.llm, None, self.places, lambda: None, Settings())
+
+	def call(self, method, path="", body=None, who=OWNER, **kwargs):
+		app.dependency_overrides[deps.optional_user] = lambda: User("id", who) if who else None
+		return self.http.request(method, f"/api/trips/{self.trip}/messages{path}", json=body, **kwargs)
+
+	def ask(self, *answers, text="sửa giúp mình", who=OWNER):
+		self.llm.answers = list(answers)
+		return self.call("POST", "", {"text": text}, who)
+
+	def propose(self, *ops):
+		return self.ask(ChatIntent(kind="edit_trip", ops=[TripEditOp(**op) for op in ops])).json()["messages"][-1]
+
+	def day(self, number=1):
+		return self.store.load(self.trip).itinerary.days[number - 1].activities
+
+	def plan(self, number=1):
+		return [(stop.title, stop.start_time.strftime("%H:%M")) for stop in self.day(number)]
+
+
+@pytest.fixture
+def api():
+	made, travel = Api(), TravelTimes(NoRouting())
+	app.dependency_overrides |= {
+		deps.get_trip_store: lambda: made.store,
+		deps.get_places_store: lambda: made.places,
+		deps.get_travel_times: lambda: travel,
+		chat_api.get_chat: lambda: made.service,
+	}
+	yield made
+	app.dependency_overrides.clear()
+
+
+def test_editors_share_one_conversation_and_others_stay_out(api):
+	answer = api.ask(ChatIntent(kind="other", reply="Chào bạn"), text=" chào ")
+	assert [(m["role"], m["content"], m["mine"]) for m in answer.json()["messages"]] == [
+		("user", "chào", True), ("assistant", "Chào bạn", False),
+	]
+	seen = api.call("GET", who=FRIEND)
+	assert [m["mine"] for m in seen.json()["messages"]] == [False, False]
+	assert OWNER not in seen.text
+	for who, status in ((VIEWER, 403), (None, 401)):
+		assert api.call("GET", who=who).status_code == status
+		assert api.ask(who=who).status_code == status
+
+
+@pytest.mark.parametrize("text", ["", "   ", "x" * 2001])
+def test_wrong_question_never_reaches_the_ai(api, text):
+	assert api.ask(text=text).status_code == 422
+	assert api.llm.prompts == []
+
+
+def test_a_failed_answer_keeps_nothing_and_hides_the_cause(api):
+	answer = api.ask(RuntimeError("429 quota secret-key"))
+	assert answer.status_code == 503 and "hết lượt" in answer.json()["detail"] and "secret" not in answer.text
+	assert api.call("GET").json() == {"messages": []}
+
+
+def test_new_trips_and_tours_are_sent_to_the_home_page(api):
+	assert api.ask(ChatIntent(kind="plan_request", plan=PlanFill(destination="Huế"))).json()["messages"][-1]["content"] == NEW_TRIP
+	assert api.ask(ChatIntent(kind="tour_schedule")).json()["messages"][-1]["content"] == TOUR
+
+
+def test_the_last_day_of_a_long_trip_is_in_the_question(api):
+	days = [
+		ItineraryDay(d, "", [ItineraryActivity(d, f"Điểm tham quan số {d}-{i} rất dài") for i in range(8)]) for d in range(1, 8)
+	]
+	api.store.save(api.trip, Itinerary(days=days), 1)
+	api.ask(ChatIntent(kind="other", reply="ok"))
+	assert "7-7" in api.llm.prompts[0]
+
+
+def test_a_proposal_changes_nothing_until_it_is_applied_once(api):
+	message = api.propose({"op": "remove", "day": 1, "index": 1, "place_name": "Bãi Sau"})
+	assert message["change"] == {"status": "pending", "items": [{"label": "Bỏ Bãi Sau (ngày 1)", "stops": []}]}
+	assert len(api.day()) == 3
+	done = api.call("POST", f"/{message['id']}/apply")
+	assert done.json()["version"] == 2 and done.json()["message"]["change"]["status"] == "applied"
+	assert [title for title, _ in api.plan()] == ["Hải đăng", "Tượng Chúa"]
+	assert api.call("POST", f"/{message['id']}/apply").status_code == 409
+	assert api.call("POST", f"/{message['id']}/dismiss").status_code == 409
+
+
+def test_a_dismissed_proposal_cannot_be_applied(api):
+	message = api.propose({"op": "remove", "day": 1, "index": 1})
+	assert api.call("POST", f"/{message['id']}/apply", who=VIEWER).status_code == 403
+	assert api.call("POST", f"/{message['id']}/dismiss").json()["message"]["change"]["status"] == "dismissed"
+	assert api.call("POST", f"/{message['id']}/apply").status_code == 409
+	assert api.call("POST", "/nope/apply").status_code == 404
+	assert len(api.day()) == 3
+
+
+def test_a_proposal_follows_its_stop_when_someone_else_edits_meanwhile(api):
+	message = api.propose({"op": "remove", "day": 1, "index": 1})
+	trip = api.store.load(api.trip)
+	first, second, third = trip.itinerary.days[0].activities
+	trip.itinerary.days[0].activities = [second, first, third]
+	second.title = "Bãi Sau buổi sáng"
+	api.store.save(api.trip, trip.itinerary, trip.version)
+	assert api.call("POST", f"/{message['id']}/apply").status_code == 200
+	assert [title for title, _ in api.plan()] == ["Hải đăng", "Tượng Chúa"]
+
+	gone = api.propose({"op": "remove", "day": 1, "index": 0})
+	trip = api.store.load(api.trip)
+	trip.itinerary.days[0].activities.pop(0)
+	api.store.save(api.trip, trip.itinerary, trip.version)
+	refused = api.call("POST", f"/{gone['id']}/apply")
+	assert refused.status_code == 409 and "Hải đăng" in refused.json()["detail"]
+
+
+def test_move_and_retime_put_the_stop_where_its_time_belongs(api):
+	message = api.propose(
+		{"op": "move", "day": 1, "index": 0, "to_day": 2, "time": "15:00"},
+		{"op": "retime", "day": 1, "index": 2, "time": "07:00"},
+	)
+	assert api.call("POST", f"/{message['id']}/apply").status_code == 200
+	assert api.plan(1) == [("Tượng Chúa", "07:00"), ("Bãi Sau", "10:00")]
+	assert api.plan(2) == [("Chợ", "09:00"), ("Hải đăng", "15:00")]
+
+
+def test_locked_stops_keep_their_time_when_a_proposal_is_applied(api):
+	trip = api.store.load(api.trip)
+	trip.itinerary.days[0].activities[1].locked = True
+	api.store.save(api.trip, trip.itinerary, trip.version)
+	message = api.propose({"op": "retime", "day": 1, "index": 0, "time": "09:50"})
+	api.call("POST", f"/{message['id']}/apply")
+	assert ("Bãi Sau", "10:00") in api.plan()
+
+
+def test_an_added_place_comes_from_saved_places_and_is_added_only_once(api, monkeypatch):
+	advice = PlaceAdvice(fit="good", reason="Gần", day=1, action="insert", time="11:00", price_min=30000, price_max=60000)
+	question = ChatIntent(kind="place_question", place=PlaceAsk(name="Cà phê Biển Xanh", category="cafe"))
+	message = api.ask(question, advice).json()["messages"][-1]
+	assert "Hợp: Gần" in message["content"]
+	assert message["change"]["items"][0]["label"] == "Thêm Cà phê Biển Xanh (ngày 1, 11:00)"
+	# The trip was saved but the message could not be marked, and the button is clicked again.
+	monkeypatch.setattr(api.store, "update_message_payload", lambda *_: 1 / 0)
+	assert api.call("POST", f"/{message['id']}/apply").status_code == 200
+	again = api.call("POST", f"/{message['id']}/apply")
+	assert again.status_code == 409 and "rồi" in again.json()["detail"]
+	added = [stop for stop in api.day() if stop.place_id == "cafe"]
+	assert [(s.start_time, s.price_min, s.price_max) for s in added] == [(time(11), 30000, 60000)]
+
+
+def test_replacing_keeps_the_time_of_the_old_stop(api):
+	advice = PlaceAdvice(fit="ok", reason="Được", day=1, action="replace", time="20:00", replace_index=1)
+	question = ChatIntent(kind="place_question", place=PlaceAsk(name="Cà phê Biển Xanh", category="cafe"))
+	message = api.ask(question, advice).json()["messages"][-1]
+	assert api.call("POST", f"/{message['id']}/apply").status_code == 200
+	assert api.plan()[1] == ("Cà phê Biển Xanh", "10:00")
+
+
+def test_a_replanned_day_replaces_only_that_day(api):
+	planned = itinerary_to_dict(Itinerary(days=[ItineraryDay(1, "Thong thả", [
+		ItineraryActivity(1, "Cà phê", start_time=time(9)), ItineraryActivity(1, "Tắm biển", start_time=time(9, 10)),
+	])]))["days"][0]
+	payload = {"type": "edit_trip", "status": "pending", "labels": ["Làm lại ngày 1"],
+		"ops": [{"op": "replan_day", "day": 1, "planned_day": planned, "preview_stops": ["09:00 Cà phê"]}]}
+	message_id = api.store.add_message(api.trip, "assistant", "", payload)
+	assert api.call("GET").json()["messages"][0]["change"]["items"][0]["stops"] == ["09:00 Cà phê"]
+	assert api.call("POST", f"/{message_id}/apply").status_code == 200
+	assert api.plan(1) == [("Cà phê", "09:00"), ("Tắm biển", "09:45")]
+	assert api.plan(2) == [("Chợ", "09:00")]
+
+
+def test_two_people_saving_at_once_both_count(api, monkeypatch):
+	message = api.propose({"op": "remove", "day": 1, "index": 1})
+	save, calls = api.store.save, []
+
+	def busy(trip_id, itinerary, version):
+		if not calls:
+			calls.append(1)
+			other = api.store.load(trip_id)
+			other.itinerary.days[1].title = "Của bạn"
+			save(trip_id, other.itinerary, other.version)
+		return save(trip_id, itinerary, version)
+
+	monkeypatch.setattr(api.store, "save", busy)
+	assert api.call("POST", f"/{message['id']}/apply").json()["version"] == 3
+	assert api.store.load(api.trip).itinerary.days[1].title == "Của bạn" and len(api.day()) == 2
+
+
+# --- own keys
+
+SHARED = Settings(
+	trial_llm_api_key="shared-llm", trial_tavily_api_key="shared-tavily", trial_serpapi_api_key="shared-serp",
+	trial_llm_base_url="https://elsewhere.example", trial_llm_model="other",
+)
+
+
+def test_own_keys_replace_the_shared_ones():
+	plain = SHARED.with_keys(OwnKeys())
+	assert (plain.llm_api_key, plain.tavily_api_key, plain.serpapi_api_key) == ("shared-llm", "shared-tavily", "shared-serp")
+	own = SHARED.with_keys(OwnKeys("g", "t"))
+	assert (own.llm_api_key, own.tavily_api_key, own.serpapi_api_key) == ("g", "t", "")
+	assert own.llm_base_url == GEMINI_OPENAI_BASE_URL
+	assert SHARED.with_keys(OwnKeys(serpapi="s")).llm_api_key == "shared-llm"
+	assert SHARED.with_keys(OwnKeys(serpapi="s")).serpapi_api_key == "s"
+	assert "secret" not in repr(OwnKeys("secret", "secret", "secret"))
+
+
+def test_keys_are_checked_without_being_repeated(api):
+	tried = []
+	app.dependency_overrides[keys_api.get_key_checker] = lambda: lambda name, key: tried.append(key) or f"{name}-ok"
+	app.dependency_overrides[deps.optional_user] = lambda: User("id", OWNER)
+	headers = {"X-Gemini-Key": "AIza-secret_1", "X-SerpApi-Key": "serp-secret-2"}
+	answer = api.http.post("/api/keys/check", headers=headers)
+	assert answer.json() == {"gemini": "gemini-ok", "serpapi": "serpapi-ok"}
+	assert sorted(tried) == ["AIza-secret_1", "serp-secret-2"]
+	wrong = api.http.post("/api/keys/check", headers={"X-Gemini-Key": "has a space secret"})
+	assert wrong.status_code == 422 and "secret" not in wrong.text
+	app.dependency_overrides[deps.optional_user] = lambda: None
+	assert api.http.post("/api/keys/check", headers=headers).status_code == 401

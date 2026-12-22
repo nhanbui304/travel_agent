@@ -2,6 +2,7 @@
 
 from functools import lru_cache
 import os
+import re
 from typing import Annotated
 
 from fastapi import Depends, Header, HTTPException
@@ -13,7 +14,7 @@ from travel_agent.api.auth import (
 	User,
 	verify_token,
 )
-from travel_agent.config.settings import Settings
+from travel_agent.config.settings import OwnKeys, Settings
 from travel_agent.services.place_details_store import PlaceDetailsStore, SupabasePlaceDetailsStore
 from travel_agent.services.places_store import PlacesStore, SupabasePlacesStore
 from travel_agent.services.quota_service import QuotaService, SupabaseQuotaStore
@@ -123,6 +124,29 @@ def get_details_store() -> PlaceDetailsStore:
 def live_details_allowed() -> bool:
 	"""Off unless switched on, because each new place costs SerpAPI credits."""
 	return os.getenv("LIVE_PLACE_DETAILS", "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def get_own_keys(
+	x_gemini_key: Annotated[str, Header()] = "",
+	x_tavily_key: Annotated[str, Header()] = "",
+	x_serpapi_key: Annotated[str, Header()] = "",
+) -> OwnKeys:
+	keys = [key.strip() for key in (x_gemini_key, x_tavily_key, x_serpapi_key)]
+	if any(key and not re.fullmatch(r"[\w.-]{10,200}", key, re.ASCII) for key in keys):
+		raise HTTPException(422, "Key riêng không đúng dạng. Bạn kiểm tra lại ở trang Key riêng nhé.")
+	return OwnKeys(*keys)
+
+
+def friendly_ai_error(error: Exception, keys: OwnKeys = OwnKeys()) -> str:
+	from travel_agent.agents.llm import classify_error
+
+	kind = classify_error(str(error))
+	if kind == "quota":
+		whose = "Key Gemini của bạn" if keys.gemini else "Gemini"
+		return f"{whose} đã hết lượt miễn phí lúc này. Bạn thử lại sau nhé."
+	if kind == "client" and keys.gemini:
+		return "Gemini không nhận key riêng của bạn. Bạn kiểm tra lại ở trang Key riêng nhé."
+	return "Gemini đang quá tải hoặc trả lời quá chậm. Bạn thử lại sau ít phút nhé."
 
 
 def get_issuer() -> str:

@@ -17,6 +17,7 @@ from travel_agent.prompts.chat_prompts import (
 	INTENT_INSTRUCTIONS,
 	build_advice_prompt,
 	build_intent_prompt,
+	MAX_TRIP_SUMMARY_CHARS,
 	trip_summary,
 )
 from travel_agent.ui.forms import TripRequest
@@ -97,7 +98,8 @@ def test_trip_summary_limits_length():
 
 	assert "Đà Lạt" in summary
 	assert "0: " in summary or "[0]" in summary
-	assert len(summary) <= 1500
+	assert "[14]" in summary.split("Ngày 5:")[1]
+	assert len(trip_summary(req, Itinerary(days=days * 5))) <= MAX_TRIP_SUMMARY_CHARS
 
 
 def test_intent_prompt_includes_history_last_6():

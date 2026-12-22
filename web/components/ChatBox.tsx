@@ -1,0 +1,199 @@
+"use client";
+
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
+import type { Answer } from "@/lib/api";
+import { dismissChange, type Change, type ChatMessage } from "@/lib/chat";
+import type { Chat } from "@/lib/useChat";
+
+const EXAMPLES = ["Ngày 2 nhẹ nhàng hơn", "Thay bữa tối ngày 1 bằng quán hải sản", "Thêm một quán cà phê vào chiều ngày 1"];
+const STATUS = { applied: "Đã áp dụng", dismissed: "Đã bỏ qua" };
+
+type Props = {
+  tripId: string;
+  chat: Chat;
+  open: boolean;
+  onOpen: (open: boolean) => void;
+  /** Shown instead of the conversation to people who cannot use the assistant on this trip. */
+  closed?: ReactNode;
+  /** The trip is being saved. */
+  busy: boolean;
+  onApply: (message: ChatMessage) => Promise<Answer<{ message: ChatMessage }>>;
+};
+
+function Proposal({ change, busy, onApply, onDismiss }: {
+  change: Change;
+  busy: boolean;
+  onApply: () => void;
+  onDismiss: () => void;
+}) {
+  return (
+    <div className="chat-change">
+      <ul>
+        {change.items.map((item, index) => (
+          <li key={index}>
+            {item.label}
+            {item.stops.length > 0 && (
+              <ol>
+                {item.stops.map((stop) => (
+                  <li key={stop}>{stop}</li>
+                ))}
+              </ol>
+            )}
+          </li>
+        ))}
+      </ul>
+      {change.status === "pending" ? (
+        <div className="form-actions">
+          <button type="button" className="solid" disabled={busy} onClick={onApply}>
+            Áp dụng
+          </button>
+          <button type="button" className="quiet" disabled={busy} onClick={onDismiss}>
+            Bỏ qua
+          </button>
+        </div>
+      ) : (
+        <p className="place-muted">{STATUS[change.status]}</p>
+      )}
+    </div>
+  );
+}
+
+/** The assistant floats over the bottom right corner and never moves the page. */
+export default function ChatBox({ tripId, chat, open, onOpen, closed, busy, onApply }: Props) {
+  const usable = closed === undefined;
+  const { messages, text, setText, asking, problem, load, ask, settle } = chat;
+  // How many messages there were when the box was last open.
+  const [seen, setSeen] = useState<number | null>(null);
+  const log = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const launcher = useRef<HTMLButtonElement>(null);
+  const loadNow = useEffectEvent(load);
+
+  useEffect(() => {
+    if (!open) return;
+    input.current?.focus();
+    // Loaded each time it opens, because others may have written something.
+    if (usable) loadNow();
+  }, [open, usable]);
+
+  useEffect(() => {
+    if (open) log.current?.scrollTo?.({ top: log.current.scrollHeight });
+  }, [open, messages, asking, problem]);
+
+  const unread = seen !== null && (messages?.length ?? 0) > seen;
+  const minimise = () => {
+    setSeen(messages?.length ?? 0);
+    onOpen(false);
+    // The button only exists again after this render.
+    setTimeout(() => launcher.current?.focus());
+  };
+
+  if (!open) {
+    return (
+      <button
+        ref={launcher}
+        type="button"
+        className="chat-open"
+        onClick={() => onOpen(true)}
+      >
+        {asking !== null ? "Trợ lý đang trả lời…" : unread ? "Trợ lý đã trả lời" : "Hỏi trợ lý"}
+      </button>
+    );
+  }
+  return (
+    <section
+      className={`chat ${usable ? "" : "is-note"}`}
+      aria-label="Trợ lý"
+      onKeyDown={(event) => {
+        if (event.key === "Escape") minimise();
+      }}
+    >
+      <header>
+        <h2>Trợ lý</h2>
+        <button type="button" onClick={minimise}>
+          Thu nhỏ
+        </button>
+      </header>
+      {!usable ? (
+        <div className="chat-log">{closed}</div>
+      ) : (
+        <>
+          <div className="chat-log" ref={log} role="log" aria-busy={asking !== null}>
+            {messages === null && !problem && <p className="place-muted">Đang mở đoạn chat…</p>}
+            {messages?.length === 0 && asking === null && (
+              <div className="chat-hello">
+                <p>Hỏi về một địa điểm, hoặc nhờ sửa lịch. Lịch chỉ đổi khi bạn bấm Áp dụng.</p>
+                <ul>
+                  {EXAMPLES.map((example) => (
+                    <li key={example}>
+                      <button type="button" className="quiet" onClick={() => {
+                        setText(example);
+                        input.current?.focus();
+                      }}>
+                        {example}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                <p className="place-muted">Ai sửa được chuyến này cũng đọc được đoạn chat.</p>
+              </div>
+            )}
+            {messages?.map((message) => (
+              <div key={message.id} className={`bubble ${message.role === "user" ? "is-user" : ""}`}>
+                {message.role === "user" && !message.mine && <p className="place-muted">Người cùng chuyến</p>}
+                <p>{message.content}</p>
+                {message.change && (
+                  <Proposal
+                    change={message.change}
+                    busy={busy}
+                    onApply={() => settle(onApply(message))}
+                    onDismiss={() => settle(dismissChange(tripId, message.id))}
+                  />
+                )}
+              </div>
+            ))}
+            {asking !== null && (
+              <>
+                <div className="bubble is-user">
+                  <p>{asking}</p>
+                </div>
+                <p className="place-muted">Đang trả lời… Làm lại cả ngày có thể mất một phút.</p>
+              </>
+            )}
+            {problem && (
+              <p className="problem" role="alert">
+                {problem}
+              </p>
+            )}
+          </div>
+          <form
+            className="chat-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (asking === null) ask(text);
+            }}
+          >
+            <textarea
+              ref={input}
+              rows={2}
+              maxLength={2000}
+              aria-label="Tin nhắn cho trợ lý"
+              placeholder="Nhắn cho trợ lý"
+              value={text}
+              onChange={(event) => setText(event.target.value)}
+              onKeyDown={(event) => {
+                // While typing Vietnamese, Enter can belong to the input method.
+                if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+                event.preventDefault();
+                event.currentTarget.form?.requestSubmit();
+              }}
+            />
+            <button type="submit" className="solid" disabled={asking !== null || !text.trim()}>
+              Gửi
+            </button>
+          </form>
+        </>
+      )}
+    </section>
+  );
+}

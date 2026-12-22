@@ -58,8 +58,10 @@ export default function TripMap({ trip, selected, activeKey, onActivate, picking
         style: STYLE_URL,
         center: [107.5, 16],
         zoom: 4.5,
-        attributionControl: { compact: true },
+        attributionControl: false,
       });
+      // The bottom right corner belongs to the assistant.
+      map.addControl(new maplibre.AttributionControl({ compact: true }), "bottom-left");
       map.addControl(new maplibre.NavigationControl({ showCompass: false }), "top-right");
       setLoaded({ map, Marker: maplibre.Marker, markers: new Map() });
     })().catch(() => {

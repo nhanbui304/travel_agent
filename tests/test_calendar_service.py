@@ -1,7 +1,8 @@
-from datetime import date
+from datetime import date, datetime, time
 
 from icalendar import Calendar
 
+from travel_agent.models.itinerary import Itinerary, ItineraryActivity, ItineraryDay
 from travel_agent.services.calendar_service import generate_ics_content
 from travel_agent.services.itinerary_service import (
 	needs_itinerary_cleanup,
@@ -255,3 +256,17 @@ def test_ics_includes_estimated_price_line_only_when_known():
 	assert "Giá ước tính: Vé ~15k" in descs[1].splitlines()
 	assert "Giá ước tính: Miễn phí" in descs[2].splitlines()
 	assert "Giá ước tính:" not in descs[3]
+
+
+def test_ics_uses_the_real_end_note_and_keeps_stops_without_a_time():
+	day = ItineraryDay(1, "", [
+		ItineraryActivity(1, "Hải đăng", start_time=time(8), end_time=time(9), note="Mang nước", id="a"),
+		ItineraryActivity(1, "Bãi Sau", start_time=time(11), id="b"),
+		ItineraryActivity(1, "Mua quà", id="c"),
+	])
+	calendar = Calendar.from_ical(generate_ics_content(Itinerary(days=[day]), date(2027, 1, 1), "Vũng Tàu"))
+	events = {str(event["summary"]): event for event in calendar.walk("VEVENT")}
+	assert events["Hải đăng"]["dtend"].dt == datetime(2027, 1, 1, 9)
+	assert "Mang nước" in events["Hải đăng"]["description"]
+	assert events["Ngày 1: Mua quà"]["dtstart"].dt == date(2027, 1, 1)
+	assert len({str(event["uid"]) for event in events.values()}) == 3

@@ -61,7 +61,7 @@ const planForm = () => screen.getByLabelText("Điểm đến").closest("form")!;
 it("sends the form and opens the progress page", async () => {
   answers["POST /api/jobs"] = [{ status: 201, body: { id: "j1" } }];
   home();
-  await screen.findByText("Còn 3/5 lượt lập lịch tuần này");
+  await screen.findByText(/Còn 3\/5 lượt lập lịch tuần này/);
   fill("Điểm đến", " Huế ");
   fill("Số ngày", "2");
   fireEvent.click(screen.getByText("Lập lịch"));

@@ -4,14 +4,23 @@ import json
 import logging
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from travel_agent.api.deps import get_places_store, get_travel_times
 from travel_agent.models.itinerary import Itinerary
+from travel_agent.models.place import Place
 from travel_agent.models.trip_request import TripRequest
 from travel_agent.services.places_store import PlacesStore
-from travel_agent.services.plan_edit import Advice, EditContext, EditError, EditResult, apply_edit, ensure_ids
+from travel_agent.services.plan_edit import (
+	Advice,
+	EditContext,
+	EditError,
+	EditResult,
+	apply_edit,
+	arrange_day,
+	ensure_ids,
+)
 from travel_agent.services.travel_times import TravelTimes
 from travel_agent.services.trip_codec import itinerary_from_dict, itinerary_to_dict, request_from_dict
 
@@ -78,15 +87,28 @@ class ReplaceOp(_Op):
 	place_id: Name
 
 
-Op = Annotated[MoveOp | RemoveOp | UpdateOp | AddOp | ReplaceOp, Field(discriminator="type")]
+class ArrangeOp(_Op):
+	type: Literal["arrange"]
+	day: int
+	order: Annotated[list[StopId], Field(max_length=MAX_STOPS_PER_DAY)]
+
+
+Op = Annotated[MoveOp | RemoveOp | UpdateOp | AddOp | ReplaceOp | ArrangeOp, Field(discriminator="type")]
 Places = Annotated[PlacesStore, Depends(get_places_store)]
 Travel = Annotated[TravelTimes, Depends(get_travel_times)]
 
 
-class EditBody(BaseModel):
+class TripBody(BaseModel):
 	request: dict
 	itinerary: dict
+
+
+class EditBody(TripBody):
 	op: Op
+
+
+class ArrangeBody(TripBody):
+	day: int
 
 
 def public_itinerary(itinerary: Itinerary) -> dict:
@@ -135,6 +157,69 @@ def edit_plan(body: EditBody, places: Places, travel: Travel) -> dict:
 	return {"itinerary": public_itinerary(result.itinerary), "advice": public_advice(result.advice)}
 
 
+@router.post("/arrange")
+def arrange_plan(body: ArrangeBody, places: Places, travel: Travel) -> dict:
+	"""A better order for one day, to look at first. Applying it is an "arrange" edit."""
+	request, itinerary = parse_trip(body.request, body.itinerary)
+	context = edit_context(request, known_places(places, itinerary), travel)
+	try:
+		found = arrange_day(itinerary, body.day, context)
+	except EditError as error:
+		raise HTTPException(422, str(error)) from error
+	except (ValueError, TypeError, AttributeError, OverflowError) as error:
+		logger.warning("arrange failed on trip data: %s", type(error).__name__)
+		raise HTTPException(422, BAD_TRIP) from error
+	return {
+		"arrangement": found
+		and {
+			"order": found.order,
+			"saved_minutes": found.saved_minutes,
+			"total_minutes": found.total_minutes,
+			"estimated": found.estimated,
+			"stops": [
+				{
+					"id": stop.id,
+					"title": stop.title,
+					"start_time": stop.start_time.strftime("%H:%M") if stop.start_time else None,
+				}
+				for stop in found.stops
+			],
+		}
+	}
+
+
+@router.post("/ics")
+def download_calendar(body: TripBody) -> Response:
+	from travel_agent.services.calendar_service import generate_ics_content
+
+	request, itinerary = parse_trip(body.request, body.itinerary)
+	try:
+		content = generate_ics_content(ensure_ids(itinerary), itinerary.start_date or request.start_date, request.destination)
+	except (ValueError, TypeError, AttributeError, OverflowError) as error:
+		logger.warning("calendar failed on trip data: %s", type(error).__name__)
+		raise HTTPException(422, BAD_TRIP) from error
+	return Response(content, media_type="text/calendar; charset=utf-8")
+
+
+def known_places(places: PlacesStore, itinerary: Itinerary, *more: str) -> dict[str, Place]:
+	stop_places = {a.place_id for day in itinerary.days for a in day.activities if a.place_id}
+	try:
+		return places.get_many([*stop_places, *more])
+	except Exception as error:
+		# Opening hours are a bonus; the edit itself still works.
+		logger.warning("places lookup failed: %s", type(error).__name__)
+		return {}
+
+
+def edit_context(request: TripRequest, known: dict[str, Place], travel: TravelTimes) -> EditContext:
+	return EditContext(
+		travel=travel,
+		transport=request.transport,
+		meal_times=request.meal_times,
+		hours={place_id: place.hours for place_id, place in known.items() if place.hours},
+	)
+
+
 def run_edit(
 	request: TripRequest, itinerary: Itinerary, change: _Op, places: PlacesStore, travel: TravelTimes
 ) -> EditResult:
@@ -144,14 +229,8 @@ def run_edit(
 
 	# Only the fields that were sent: a missing price means "leave it", null means "clear it".
 	op = change.model_dump(exclude_unset=True)
-	stop_places = {a.place_id for day in itinerary.days for a in day.activities if a.place_id}
 	wanted = op.pop("place_id", None)
-	try:
-		known = places.get_many([*stop_places, *([wanted] if wanted else [])])
-	except Exception as error:
-		# Opening hours are a bonus; the edit itself still works.
-		logger.warning("places lookup failed: %s", type(error).__name__)
-		known = {}
+	known = known_places(places, itinerary, *([wanted] if wanted else []))
 	if wanted:
 		if wanted not in known:
 			raise HTTPException(404, "Chưa lấy được địa điểm này, thử lại sau.")
@@ -161,14 +240,8 @@ def run_edit(
 		if day and len(day.activities) >= MAX_STOPS_PER_DAY:
 			raise HTTPException(422, "Ngày này đã đủ điểm, không thêm được nữa.")
 
-	context = EditContext(
-		travel=travel,
-		transport=request.transport,
-		meal_times=request.meal_times,
-		hours={place_id: place.hours for place_id, place in known.items() if place.hours},
-	)
 	try:
-		return apply_edit(itinerary, op, context)
+		return apply_edit(itinerary, op, edit_context(request, known, travel))
 	except EditError:
 		raise
 	except (ValueError, TypeError, AttributeError, OverflowError) as error:

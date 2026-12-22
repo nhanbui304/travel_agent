@@ -96,7 +96,7 @@ def friendly_llm_error(text: str) -> str:
 	"""Short Vietnamese message for an LLM failure; the raw provider JSON is not shown."""
 	kind = classify_error(text)
 	if kind == "quota":
-		return "Gemini đã hết lượt miễn phí hôm nay. Thử lại sau, hoặc nhập API key riêng ở thanh bên."
+		return "Gemini đã hết lượt miễn phí hôm nay. Thử lại sau, hoặc dùng API key riêng."
 	if kind == "client" and re.search(r"\b(401|403)\b|api[ _-]?key|PERMISSION_DENIED|UNAUTHENTICATED", text, re.IGNORECASE):
 		return "API key của LLM không hợp lệ hoặc không có quyền dùng model này."
 	if _OVERLOADED_RE.search(text):

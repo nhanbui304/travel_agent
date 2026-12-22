@@ -1,8 +1,9 @@
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
+import uuid
 
 from icalendar import Calendar, Event
 
-from travel_agent.models.itinerary import Itinerary, activity_price_kind, format_price
+from travel_agent.models.itinerary import Itinerary, ItineraryActivity, activity_price_kind, format_price
 from travel_agent.models.place import normalize_name
 from travel_agent.services.maps_links import place_url
 
@@ -23,12 +24,30 @@ def _activity_maps_link(place_name: str, destination: str, lat: float | None, lo
 	return place_url(place_name, destination)
 
 
+def _details(activity: ItineraryActivity) -> list[str]:
+	price = format_price(activity.price_min, activity.price_max, activity_price_kind(activity))
+	lines = [(activity.description or "").strip(), (activity.note or "").strip(), price and f"Giá ước tính: {price}"]
+	return [line for line in lines if line]
+
+
+def _event(uid: str, summary: str, lines: list[str], start: date, end: date) -> Event:
+	event = Event()
+	# The same uid each time, so importing the file again updates the event instead of adding another.
+	event.add("uid", f"{uuid.uuid5(uuid.NAMESPACE_URL, uid)}@didaydido")
+	event.add("summary", summary)
+	event.add("description", "\n".join(lines))
+	event.add("dtstart", start)
+	event.add("dtend", end)
+	event.add("dtstamp", datetime.now(timezone.utc))
+	return event
+
+
 def generate_ics_content(
 	itinerary: Itinerary,
 	start_date: date | None = None,
 	destination: str = "",
 ) -> bytes:
-	"""Create one VEVENT per timed activity and a fallback event per empty day."""
+	"""One event per timed stop, and one for the whole day with the stops that have no time."""
 	calendar = Calendar()
 	calendar.add("prodid", "-//AI Travel Planner//project_001//")
 	calendar.add("version", "2.0")
@@ -36,68 +55,35 @@ def generate_ics_content(
 
 	for day in itinerary.days:
 		current_date = start_date + timedelta(days=day.day_number - 1)
-		timed_activities = [activity for activity in day.activities if activity.start_time]
+		timed = [activity for activity in day.activities if activity.start_time]
+		untimed = [activity for activity in day.activities if not activity.start_time]
 
-		if not timed_activities:
-			event = Event()
-			event.add("summary", day.title or f"Day {day.day_number} Itinerary")
-			fallback_lines: list[str] = []
-			for activity in day.activities:
-				if activity.description:
-					fallback_lines.append(activity.description)
-				price_text = format_price(
-					activity.price_min,
-					activity.price_max,
-					activity_price_kind(activity),
-				)
-				if price_text:
-					fallback_lines.append(f"Giá ước tính: {price_text}")
-			event.add("description", "\n".join(fallback_lines))
-			event.add("dtstart", current_date)
-			event.add("dtend", current_date + timedelta(days=1))
-			event.add("dtstamp", datetime.now())
-			calendar.add_component(event)
-			continue
+		if untimed or not timed:
+			lines = [line for activity in untimed for line in (_details(activity) or [activity.title])]
+			title = day.title or f"Ngày {day.day_number}"
+			if timed:
+				title = f"Ngày {day.day_number}: {', '.join(activity.title for activity in untimed)}"
+			uid = f"{destination}/{current_date}"
+			calendar.add_component(_event(uid, title, lines, current_date, current_date + timedelta(days=1)))
 
-		for index, activity in enumerate(timed_activities):
-			event = Event()
-			event.add("summary", activity.title)
+		for index, activity in enumerate(timed):
 			place_name = (activity.location or activity.title).strip()
+			maps_link = _activity_maps_link(place_name, destination, activity.lat, activity.lon)
+			start = datetime.combine(current_date, activity.start_time)
+			following = timed[index + 1].start_time if index + 1 < len(timed) else None
+			if activity.end_time and activity.end_time > activity.start_time:
+				end = datetime.combine(current_date, activity.end_time)
+			elif following and following > activity.start_time:
+				end = datetime.combine(current_date, following)
+			else:
+				end = start + timedelta(hours=1)
+			uid = f"{destination}/{current_date}/{activity.id or f'{index}/{activity.title}'}"
+			event = _event(uid, activity.title, [*_details(activity), maps_link], start, end)
 			location = _format_location(place_name, destination)
 			if location:
 				event.add("location", location)
-
-			maps_link = _activity_maps_link(place_name, destination, activity.lat, activity.lon)
-			desc_lines: list[str] = []
-			if activity.description and activity.description.strip():
-				desc_lines.append(activity.description.strip())
-			price_text = format_price(
-				activity.price_min,
-				activity.price_max,
-				activity_price_kind(activity),
-			)
-			if price_text:
-				desc_lines.append(f"Giá ước tính: {price_text}")
-			desc_lines.append(maps_link)
-			event.add("description", "\n".join(desc_lines))
-
 			if activity.lat is not None and activity.lon is not None:
 				event.add("geo", (float(activity.lat), float(activity.lon)))
-
-			event_start = datetime.combine(current_date, activity.start_time)
-			next_start = (
-				timed_activities[index + 1].start_time
-				if index + 1 < len(timed_activities)
-				else None
-			)
-			event_end = (
-				datetime.combine(current_date, next_start)
-				if next_start and next_start > activity.start_time
-				else event_start + timedelta(hours=1)
-			)
-			event.add("dtstart", event_start)
-			event.add("dtend", event_end)
-			event.add("dtstamp", datetime.now())
 			calendar.add_component(event)
 
 	return calendar.to_ical()

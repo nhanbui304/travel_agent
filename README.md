@@ -181,6 +181,8 @@ Giao diện Next.js trong `web/`, API FastAPI trong `src/travel_agent/api/`. B�
 - Trang chủ (`/`): lập lịch mới, hoặc gửi ảnh / dán chữ lịch của công ty tour. Cần đăng nhập. Lập lịch tính vào lượt miễn phí mỗi tuần, đọc lịch tour thì không.
 - `/new/<id>`: tiến độ lập lịch. Mỗi lần gọi API chỉ làm một bước nên không vượt 300 giây của Vercel; đóng trang rồi mở lại thì làm tiếp.
 - `/trip/<id>`: xem, sửa tay, chia sẻ và sửa chung. `/trips`: chuyến của tôi, chuyến được mời, xóa chuyến.
+- Trong `/trip/<id>`: khung chat trợ lý ở góc phải dưới (chỉ người được sửa chuyến; đoạn chat dùng chung cho mọi người sửa), dự báo thời tiết từng ngày của Open-Meteo (trình duyệt gọi thẳng, không cần khóa, gói miễn phí chỉ dành cho mục đích phi thương mại), "Sắp lại ngày" cho đỡ đi đường, "Tải lịch" ra file `.ics`.
+- `/keys`: key Gemini, Tavily, SerpAPI riêng. Key chỉ lưu trong trình duyệt, gửi kèm từng lần gọi API, máy chủ không lưu. Đủ Gemini và Tavily thì lập lịch không tính lượt.
 - `/demo`: chuyến mẫu, không cần đăng nhập, không gọi AI hay SerpAPI. Bản sửa chỉ nằm trên trình duyệt.
 
 Chạy ở máy, mỗi khối một cửa sổ:

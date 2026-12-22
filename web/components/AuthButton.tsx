@@ -2,6 +2,7 @@
 
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
+import { saveKeys } from "@/lib/ownKeys";
 import { browserSupabase } from "@/lib/supabase/client";
 import { signIn } from "@/lib/supabase/session";
 
@@ -30,6 +31,8 @@ export default function AuthButton() {
         <span className="auth-email">{email}</span>
         <button type="button" onClick={async () => {
             await supabase.auth.signOut({ scope: "local" });
+            // The next person on this computer must not find them.
+            saveKeys({});
             // What this page may show depends on who is signed in.
             window.location.reload();
           }}>

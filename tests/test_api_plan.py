@@ -275,3 +275,51 @@ def test_supabase_details_store_round_trip():
 	assert store.get("p1") is None
 	store.put("p1", {"name": "A"})
 	assert store.get("p1") == {"name": "A"}
+
+
+def test_own_serpapi_key_allows_loading_photos(client):
+	headers = {"X-SerpApi-Key": "serp-key-123"}
+	assert client.get("/api/places/p1").json()["can_load"] is False
+	assert client.get("/api/places/p1", headers=headers).json()["can_load"] is True
+	assert client.post("/api/places/p1/details").status_code == 403
+
+
+def far_apart():
+	"""Four stops on a line, visited back and forth."""
+	sent = body(None, stops=4)
+	del sent["op"]
+	for stop, x in zip(sent["itinerary"]["days"][0]["activities"], (0, 20, 5, 25)):
+		stop |= {"lat": 10.0, "lon": 107 + x / 100}
+	return sent
+
+
+def test_arranging_a_day_is_shown_first_and_then_applied_as_an_edit(client):
+	sent = far_apart()
+	found = client.post("/api/plan/arrange", json={**sent, "day": 1}).json()["arrangement"]
+	assert found["order"] == ["s0", "s2", "s1", "s3"] and found["saved_minutes"] >= 5 and found["estimated"]
+	starts = [stop["start_time"] for stop in found["stops"]]
+	assert starts[0] == "08:00" and starts == sorted(starts)
+	op = {"type": "arrange", "day": 1, "order": found["order"]}
+	done = client.post("/api/plan/edit", json={**sent, "op": op}).json()
+	assert [stop["id"] for stop in done["itinerary"]["days"][0]["activities"]] == found["order"]
+	assert done["advice"]["verdict"] == "good"
+	assert client.post("/api/plan/arrange", json={**sent, "itinerary": done["itinerary"], "day": 1}).json() == {
+		"arrangement": None
+	}
+
+
+@pytest.mark.parametrize("order", [[], ["s0", "s1", "s2"], ["s0", "s0", "s1", "s2"], ["s0", "s1", "s2", "zz"]])
+def test_an_order_for_other_stops_is_refused(client, order):
+	sent = {**far_apart(), "op": {"type": "arrange", "day": 1, "order": order}}
+	assert client.post("/api/plan/edit", json=sent).status_code == 422
+
+
+def test_arranging_a_missing_day_is_refused(client):
+	assert client.post("/api/plan/arrange", json={**far_apart(), "day": 9}).status_code == 422
+
+
+def test_calendar_file(client):
+	answer = client.post("/api/plan/ics", json=far_apart())
+	assert answer.headers["content-type"].startswith("text/calendar")
+	assert answer.text.count("BEGIN:VEVENT") == 4 and "DTSTART:20261221T080000" in answer.text
+	assert client.post("/api/plan/ics", json={"request": {}, "itinerary": {"days": 3}}).status_code == 422
