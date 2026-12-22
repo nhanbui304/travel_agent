@@ -286,3 +286,18 @@ def test_place_result_not_cached_after_failed_center_lookup(monkeypatch):
 	assert service.geocode("Chùa Trấn Quốc", "Hà Nội") == (21.0, 105.97)
 	state["center_fails"] = False
 	assert service.geocode("Chùa Trấn Quốc", "Hà Nội") == (21.0, 105.84)
+
+
+def test_geocode_searches_in_the_country_of_the_trip(monkeypatch):
+	clear_geocode_cache()
+	calls = []
+
+	def fake_get(url, params=None, timeout=None):
+		calls.append(params)
+		return _FakeResponse({"features": [{"geometry": {"coordinates": [103.8, 1.3]}}]})
+
+	monkeypatch.setattr(routing_service.httpx, "get", fake_get)
+	RoutingService("ors-key").geocode("Chinatown", "Singapore")
+	RoutingService("ors-key", "SG").geocode("Chinatown", "Singapore")
+	# Not answered from what was found in Vietnam.
+	assert [call["boundary.country"] for call in calls] == ["VN", "VN", "SG", "SG"]

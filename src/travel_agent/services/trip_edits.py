@@ -5,6 +5,7 @@ from copy import deepcopy
 from dataclasses import asdict, dataclass, field, fields
 from datetime import date, time
 import logging
+from typing import get_args
 import uuid
 
 from travel_agent.agents.llm import StructuredLLM
@@ -18,7 +19,7 @@ from travel_agent.models.itinerary import (
 )
 from travel_agent.models.llm_schemas import PlanDraft
 from travel_agent.models.place import Place, merge_meals, normalize_name
-from travel_agent.models.travel_preferences import TravelPreferences
+from travel_agent.models.travel_preferences import Transport, TravelPreferences
 from travel_agent.models.trip_request import TripRequest
 from travel_agent.prompts.chat_prompts import (
 	PRICE_ESTIMATE_INSTRUCTIONS,
@@ -30,6 +31,7 @@ from travel_agent.prompts.planner_prompts import (
 	build_plan_prompt,
 	schedule_rules,
 )
+from travel_agent.services.countries import get_country
 from travel_agent.services.day_routing import refresh_day_routes
 from travel_agent.services.maps_search_service import MapsSearchService, haversine_km
 from travel_agent.services.place_search import (
@@ -514,7 +516,7 @@ def replan_single_day(
 	candidates, other_labels = _build_replan_candidates(day_number, itinerary, all_catalog)
 
 	pace = _infer_pace_for_instruction(instruction, request.pace)
-	transport = request.transport if request.transport in ("motorbike", "car", "walk") else "motorbike"
+	transport = request.transport if request.transport in get_args(Transport) else "motorbike"
 	prefs = TravelPreferences(
 		destination=request.destination,
 		num_days=1,
@@ -524,6 +526,7 @@ def replan_single_day(
 		lunch_time=request.meal_times[1],
 		dinner_time=request.meal_times[2],
 		transport=transport,  # type: ignore[arg-type]
+		country=request.country,
 	)
 	zoned = assign_zones(candidates, num_days=1)
 	schedulable_raw, _ = split_candidates_by_distance(zoned, request_text=instruction)
@@ -536,6 +539,7 @@ def replan_single_day(
 		candidates_text=format_candidates(schedulable),
 		tips=[],
 		zones_text=format_zones(schedulable),
+		country=get_country(request.country),
 	)
 	extras: list[str] = [
 		f"Yêu cầu riêng cho ngày {day_number}: {(instruction or 'lên lịch hợp lý hơn').strip()}",
@@ -616,6 +620,7 @@ def _estimate_prices(
 	llm: StructuredLLM | None,
 	config: Settings | None,
 	price_fn: PriceFn | None = None,
+	country: str = "VN",
 ) -> dict[int, tuple[int | None, int | None]]:
 	if not items:
 		return {}
@@ -630,7 +635,7 @@ def _estimate_prices(
 		return {}
 	try:
 		res = llm.run(
-			build_price_estimate_prompt(destination, items),
+			build_price_estimate_prompt(destination, items, get_country(country)),
 			StopPriceEstimates,
 			step="ước tính giá",
 			deadline=config.llm_extract_timeout,
@@ -996,6 +1001,7 @@ def prepare_edit_preview(
 			llm=llm,
 			config=config,
 			price_fn=price_fn,
+			country=request.country,
 		)
 		for op_idx, (lo, hi) in estimates.items():
 			if 0 <= op_idx < len(resolved_ops):

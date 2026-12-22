@@ -3,7 +3,8 @@ from dataclasses import dataclass, field
 from datetime import date, time
 import math
 
-MAX_PRICE_VND = 10_000_000
+# In whichever currency the trip uses.
+MAX_PRICE = 10_000_000
 _FOOD_KINDS = frozenset({"food", "cafe", "breakfast", "lunch", "dinner"})
 _SIGHT_KINDS = frozenset({"sight", "visit"})
 
@@ -19,7 +20,7 @@ def _sanitize_single_price(value: object) -> int | None:
 		num = int(round(value))
 	else:
 		return None
-	if num < 0 or num > MAX_PRICE_VND:
+	if num < 0 or num > MAX_PRICE:
 		return None
 	return num
 

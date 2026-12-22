@@ -91,7 +91,7 @@ def test_optimize_routes_skips_cleanly_without_ors_key():
 
 def test_optimize_routes_populates_legs_and_suggestion_with_mocked_ors(monkeypatch):
 	class FakeRouting:
-		def __init__(self, api_key):
+		def __init__(self, api_key, country="VN"):
 			self.api_key = api_key
 
 		def geocode(self, location, destination):
@@ -155,7 +155,7 @@ def test_optimize_routes_populates_legs_and_suggestion_with_mocked_ors(monkeypat
 
 def test_optimize_routes_resets_coords_when_matrix_fails(monkeypatch):
 	class FakeRouting:
-		def __init__(self, api_key):
+		def __init__(self, api_key, country="VN"):
 			self.api_key = api_key
 
 		def geocode(self, location, destination):

@@ -87,11 +87,11 @@ class StopPriceEstimate(BaseModel):
 	op_index: int = Field(description="Chỉ số mục trong danh sách địa điểm cần ước tính giá.")
 	price_min: int | None = Field(
 		default=None,
-		description="Giá ước tính thấp nhất mỗi người (VND): quán ăn/cà phê = 1 bữa thông thường, điểm tham quan = vé vào cổng người lớn; 0 nếu miễn phí, null nếu không rõ.",
+		description="Giá ước tính thấp nhất mỗi người (loại tiền ghi trong yêu cầu): quán ăn/cà phê = 1 bữa thông thường, điểm tham quan = vé vào cổng người lớn; 0 nếu miễn phí, null nếu không rõ.",
 	)
 	price_max: int | None = Field(
 		default=None,
-		description="Giá ước tính cao nhất mỗi người (VND): quán ăn/cà phê = 1 bữa thông thường, điểm tham quan = vé vào cổng người lớn; 0 nếu miễn phí, null nếu không rõ.",
+		description="Giá ước tính cao nhất mỗi người (loại tiền ghi trong yêu cầu): quán ăn/cà phê = 1 bữa thông thường, điểm tham quan = vé vào cổng người lớn; 0 nếu miễn phí, null nếu không rõ.",
 	)
 
 
@@ -131,9 +131,9 @@ class PlaceAdvice(BaseModel):
 	)
 	price_min: int | None = Field(
 		default=None,
-		description="Giá ước tính thấp nhất mỗi người (VND): quán ăn/cà phê = 1 bữa thông thường, điểm tham quan = vé vào cổng người lớn; 0 nếu miễn phí, null nếu không rõ.",
+		description="Giá ước tính thấp nhất mỗi người (loại tiền ghi trong yêu cầu): quán ăn/cà phê = 1 bữa thông thường, điểm tham quan = vé vào cổng người lớn; 0 nếu miễn phí, null nếu không rõ.",
 	)
 	price_max: int | None = Field(
 		default=None,
-		description="Giá ước tính cao nhất mỗi người (VND): quán ăn/cà phê = 1 bữa thông thường, điểm tham quan = vé vào cổng người lớn; 0 nếu miễn phí, null nếu không rõ.",
+		description="Giá ước tính cao nhất mỗi người (loại tiền ghi trong yêu cầu): quán ăn/cà phê = 1 bữa thông thường, điểm tham quan = vé vào cổng người lớn; 0 nếu miễn phí, null nếu không rõ.",
 	)

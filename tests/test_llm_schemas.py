@@ -23,7 +23,7 @@ def test_planned_activity_price_fields_and_vietnamese_descriptions():
 	)
 	assert act.price_min == 40_000
 	assert act.price_max == 60_000
-	assert "VND" in (PlannedActivity.model_fields["price_min"].description or "")
+	assert "loại tiền" in (PlannedActivity.model_fields["price_min"].description or "")
 	assert "miễn phí" in (PlannedActivity.model_fields["price_max"].description or "").lower()
 
 

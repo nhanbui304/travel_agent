@@ -142,6 +142,9 @@ def test_maps_search_parses_local_results_and_skips_missing_coords(monkeypatch):
 	assert places[0].reviews == 5320
 	assert places[0].hours == {"monday": "06:00–10:00"}
 
+	MapsSearchService("fake-key", "SG").search_places("chicken rice", "Singapore", "food")
+	assert captured["params"]["gl"] == "sg"
+
 
 def test_maps_search_returns_empty_on_error(monkeypatch):
 	class FailingSearch:
@@ -167,7 +170,7 @@ def test_collect_places_uses_store_when_enough_fresh_and_calls_serpapi_only_when
 	calls: list[tuple[str, str, str]] = []
 
 	class FakeMapsSearch:
-		def __init__(self, api_key):
+		def __init__(self, api_key, country="VN"):
 			self.api_key = api_key
 
 		def search_places(self, query, city, category):
@@ -337,7 +340,7 @@ def test_optimize_routes_geocodes_only_activities_without_coords(monkeypatch):
 	geocoded: list[str] = []
 
 	class FakeRouting:
-		def __init__(self, api_key):
+		def __init__(self, api_key, country="VN"):
 			pass
 
 		def geocode(self, location, destination):
@@ -484,7 +487,7 @@ def test_collect_places_isolates_per_category_store_errors(monkeypatch):
 			pass
 
 	class FakeMapsSearch:
-		def __init__(self, api_key):
+		def __init__(self, api_key, country="VN"):
 			pass
 
 		def search_places(self, query, city, category):
@@ -514,7 +517,7 @@ def test_collect_places_keeps_serpapi_results_when_saving_fails(monkeypatch):
 			raise ConnectionError("supabase down")
 
 	class FakeMapsSearch:
-		def __init__(self, api_key):
+		def __init__(self, api_key, country="VN"):
 			pass
 
 		def search_places(self, query, city, category):

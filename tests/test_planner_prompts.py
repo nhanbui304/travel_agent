@@ -63,3 +63,32 @@ def test_plan_prompt_includes_zones_and_area_rules():
 	assert "price_max" in prompt
 	assert "miễn phí" in prompt.lower()
 	assert "null" in prompt.lower()
+
+
+def test_prices_follow_the_country():
+	from travel_agent.services.countries import get_country
+
+	home = build_plan_prompt("Huế", 3, "", "", [])
+	assert "VND/người" in home and "ở Việt Nam" in home
+	abroad = build_plan_prompt("Singapore", 3, "", "", [], country=get_country("SG"))
+	assert "SGD/người" in abroad and "ở Singapore" in abroad
+	assert "VND" not in abroad and "Việt Nam" not in abroad
+
+
+def test_fixed_instructions_name_no_currency_or_country():
+	from travel_agent.prompts.chat_prompts import ADVICE_INSTRUCTIONS, PRICE_ESTIMATE_INSTRUCTIONS
+	from travel_agent.prompts.planner_prompts import PLANNER_INSTRUCTIONS
+	from travel_agent.prompts.researcher_prompts import EXTRACT_DESCRIPTION, EXTRACT_INSTRUCTIONS
+
+	fixed = " ".join([*PLANNER_INSTRUCTIONS, *ADVICE_INSTRUCTIONS, *PRICE_ESTIMATE_INSTRUCTIONS, EXTRACT_DESCRIPTION, *EXTRACT_INSTRUCTIONS])
+	assert "VND" not in fixed and "Việt Nam" not in fixed
+
+
+def test_no_answer_format_asks_for_dong():
+	import json
+
+	from travel_agent.models.chat_schemas import PlaceAdvice, StopPriceEstimates
+	from travel_agent.models.llm_schemas import PlanDraft
+
+	for schema in (PlanDraft, PlaceAdvice, StopPriceEstimates):
+		assert "VND" not in json.dumps(schema.model_json_schema(), ensure_ascii=False)

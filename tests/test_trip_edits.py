@@ -1,4 +1,5 @@
 from copy import deepcopy
+from dataclasses import replace
 from datetime import date, time
 from pathlib import Path
 
@@ -14,6 +15,7 @@ from travel_agent.models.itinerary import (
 from travel_agent.models.llm_schemas import PlanDraft, PlannedActivity, PlannedDay
 from travel_agent.models.place import Place
 from travel_agent.models.trip_request import TripRequest
+from travel_agent.services import trip_edits
 from travel_agent.services.places_store import InMemoryPlacesStore
 from travel_agent.services.trip_edits import (
 	apply_edit_ops,
@@ -322,7 +324,7 @@ def test_add_with_stub_search_and_price_estimate():
 	assert (d3[1].price_min, d3[1].price_max) == (40_000, 65_000)
 
 
-def test_replan_day_with_stub_planner_and_single_day_llm():
+def test_replan_day_with_stub_planner_and_single_day_llm(monkeypatch):
 	req, it = _sample_trip()
 	new_d3 = ItineraryDay(
 		day_number=3,
@@ -390,6 +392,16 @@ def test_replan_day_with_stub_planner_and_single_day_llm():
 	assert "Hồ Mây Park" in captured[0][0]  # mentioned as excluded other-day stop
 	assert replanned.day_number == 3
 	assert any(a.price_min == 0 and a.price_max == 0 for a in replanned.activities)
+
+	seen = []
+	real = trip_edits.TravelPreferences
+	monkeypatch.setattr(trip_edits, "TravelPreferences", lambda **kwargs: seen.append(kwargs) or real(**kwargs))
+	abroad = replace(req, destination="Singapore", country="SG", currency="SGD", transport="transit")
+	replan_single_day(
+		3, "x", abroad, it, llm=ScriptedPlanner(), places_store=store, maps=None, config=Settings(llm_plan_timeout=60)
+	)
+	assert seen[0]["transport"] == "transit"
+	assert "SGD/người" in captured[-1][0] and "VND" not in captured[-1][0]
 
 
 def test_all_or_nothing_on_failure_and_multi_op_same_day():

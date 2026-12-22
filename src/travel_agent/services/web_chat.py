@@ -10,6 +10,8 @@ TOUR = "Muốn tạo chuyến từ lịch tour, bạn về trang chủ, phần �
 class WebChatService(ChatService):
 	def answer(self, text: str, ctx: ChatContext) -> ChatResult:
 		"""Raises when the AI cannot answer, so nothing is kept and the person can send it again."""
+		if self.maps is not None and ctx.request is not None:
+			self.maps.country = ctx.request.country
 		result = self._handle_inner(text, None, ctx)
 		return ChatResult(NEW_TRIP) if result.form_fill else result
 

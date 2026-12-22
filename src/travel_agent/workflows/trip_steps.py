@@ -76,7 +76,7 @@ class TripSteps:
 		city = request.destination
 		stops = [TourStop.model_validate(stop) for stop in state["stops"]]
 		catalog = self._catalog(city)
-		maps = MapsSearchService(self.config.serpapi_api_key)
+		maps = MapsSearchService(self.config.serpapi_api_key, request.country)
 
 		def lookup(name: str, category: str) -> Place | None:
 			known = match_place(name, catalog, destination=city)
@@ -102,7 +102,8 @@ class TripSteps:
 				# The web shows this as the stop's name; the tour's own words stay in the title.
 				activity.location = found[activity.place_id].name
 		if self.config.ors_api_key:
-			route_days(itinerary, city, request.transport, RoutingService(self.config.ors_api_key))
+			routing = RoutingService(self.config.ors_api_key, request.country)
+			route_days(itinerary, city, request.transport, routing)
 		check_days(itinerary, {place.place_id: place.hours for place in found.values() if place.hours})
 		itinerary.options = build_options(
 			itinerary, [Candidate(place.place_id, place.name, place.category, place=place) for place in catalog]

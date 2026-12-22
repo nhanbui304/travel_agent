@@ -19,6 +19,7 @@ from travel_agent.prompts.planner_prompts import (
 	schedule_rules,
 )
 from travel_agent.services.day_routing import refresh_day_routes
+from travel_agent.services.countries import get_country
 from travel_agent.services.itinerary_service import match_place
 from travel_agent.services.maps_search_service import MapsSearchService
 from travel_agent.services.places_store import InMemoryPlacesStore, PlacesStore
@@ -199,7 +200,7 @@ class TravelGraph:
 			return {"candidates": build_candidates([], findings, {})}
 
 		city = state["preferences"].destination
-		maps_service = MapsSearchService(self.config.serpapi_api_key)
+		maps_service = MapsSearchService(self.config.serpapi_api_key, state["preferences"].country)
 		candidates_by_id: dict[str, Place] = {}
 
 		for category, query_template in _CATEGORY_QUERIES:
@@ -281,7 +282,9 @@ class TravelGraph:
 
 		return {"candidates": build_candidates(catalog, findings, resolved)}
 
-	def _resolve_unmatched_places(self, itinerary: Itinerary, city: str, candidates: list[Place]) -> None:
+	def _resolve_unmatched_places(
+		self, itinerary: Itinerary, city: str, candidates: list[Place], country: str = "VN"
+	) -> None:
 		"""Look up places the planner picked outside the candidate list on Google Maps.
 
 		ORS/OSM geocoding often lands famous local eateries in the wrong district, so a
@@ -299,7 +302,7 @@ class TravelGraph:
 		if not pending:
 			return
 		near = _median_coords(candidates)
-		maps_service = MapsSearchService(self.config.serpapi_api_key)
+		maps_service = MapsSearchService(self.config.serpapi_api_key, country)
 		by_location = {activity.location: _guess_category(activity) for activity in pending}
 
 		def lookup(item):
@@ -357,6 +360,7 @@ class TravelGraph:
 			candidates_text=candidates_text,
 			tips=findings.tips,
 			zones_text=zones_text,
+			country=get_country(preferences.country),
 		)
 		draft = self.llm.run(
 			prompt,
@@ -387,6 +391,7 @@ class TravelGraph:
 			itinerary,
 			preferences.destination,
 			[cand.place for cand in zoned_all if cand.place is not None],
+			preferences.country,
 		)
 		itinerary.options = build_options(itinerary, zoned_all)
 		itinerary.start_date = preferences.start_date
@@ -403,7 +408,7 @@ class TravelGraph:
 			return {"itinerary": itinerary} if itinerary is not None else {}
 
 		preferences = state["preferences"]
-		routing = RoutingService(self.config.ors_api_key)
+		routing = RoutingService(self.config.ors_api_key, preferences.country)
 		for day in itinerary.days:
 			try:
 				self._optimize_day(day, preferences.destination, preferences.transport, routing)

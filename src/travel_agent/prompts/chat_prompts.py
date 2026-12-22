@@ -1,6 +1,8 @@
 from travel_agent.models.itinerary import Itinerary
 from travel_agent.models.place import normalize_name
 from travel_agent.models.trip_request import TripRequest
+from travel_agent.prompts.planner_prompts import price_rule
+from travel_agent.services.countries import VIETNAM, Country
 
 MAX_HISTORY_MESSAGES = 6
 # About 100 stops. A shorter summary would hide the last days, and those could then not be changed.
@@ -30,7 +32,7 @@ INTENT_INSTRUCTIONS: list[str] = [
 ]
 
 PRICE_ESTIMATE_INSTRUCTIONS: list[str] = [
-	"Ước tính price_min, price_max (VND/người) theo giá thực tế hiện nay ở Việt Nam cho từng địa điểm trong danh sách.",
+	"Ước tính price_min, price_max cho từng địa điểm trong danh sách, theo loại tiền ghi trong yêu cầu.",
 	"Quán ăn/cà phê: chi phí 1 bữa hoặc 1 phần nước thông thường cho 1 người.",
 	"Điểm tham quan: giá vé vào cổng người lớn.",
 	"Đặt price_min=0, price_max=0 cho nơi miễn phí (bãi biển, công viên công cộng, hầu hết chùa/miếu, tượng đài ngoài trời).",
@@ -45,7 +47,6 @@ ADVICE_INSTRUCTIONS: list[str] = [
 	"Nếu thay thế một hoạt động có sẵn, đặt action='replace' và replace_index đúng chỉ số [i] trong tóm tắt lịch.",
 	"Nếu chèn thêm hoạt động mới, đặt action='insert', replace_index=null và time định dạng HH:MM.",
 	"Trả về day là số thứ tự ngày hợp lệ trong lịch trình.",
-	"Ước tính price_min, price_max (VND/người) theo giá thực tế hiện nay ở Việt Nam: quán ăn/cà phê là 1 bữa thông thường, điểm tham quan là vé vào cổng người lớn; đặt 0/0 cho nơi miễn phí (bãi biển, công viên công cộng, hầu hết chùa/miếu), để null nếu không chắc chắn; không tự bịa giá vé cho nơi miễn phí.",
 ]
 
 
@@ -112,7 +113,9 @@ def build_intent_prompt(
 	)
 
 
-def build_price_estimate_prompt(destination: str, items: list[tuple[int, str, str]]) -> str:
+def build_price_estimate_prompt(
+	destination: str, items: list[tuple[int, str, str]], country: Country = VIETNAM
+) -> str:
 	lines = [
 		f"- op_index={op_idx}: {name} | loại: {category}"
 		for op_idx, name, category in items
@@ -120,7 +123,8 @@ def build_price_estimate_prompt(destination: str, items: list[tuple[int, str, st
 	body = "\n".join(lines)
 	return (
 		f"Điểm đến: {destination}\n\n"
-		f"Danh sách địa điểm cần ước tính giá (VND/người):\n{body}\n\n"
+		f"Danh sách địa điểm cần ước tính giá:\n{body}\n\n"
+		f"{price_rule(country)}\n"
 		"Trả về price_min và price_max (0/0 nếu miễn phí, null nếu không rõ) cho từng op_index."
 	)
 
@@ -129,11 +133,13 @@ def build_advice_prompt(
 	place_line: str,
 	trip_summary_text: str,
 	distances: list[str],
+	country: Country = VIETNAM,
 ) -> str:
 	dist_block = "\n".join(f"- {line}" for line in distances) if distances else "(chưa có tọa độ trong lịch)"
 	return (
 		f"Địa điểm cần đánh giá:\n{place_line}\n\n"
 		f"Lịch trình hiện tại:\n{trip_summary_text}\n\n"
 		f"Khoảng cách từ địa điểm này tới các hoạt động trong lịch:\n{dist_block}\n\n"
-		"Hãy đánh giá mức độ phù hợp (good/ok/poor) và đề xuất ngày, giờ, chèn hoặc thay thế, kèm ước tính price_min/price_max (VND/người; 0/0 nếu miễn phí, null nếu không rõ)."
+		"Hãy đánh giá mức độ phù hợp (good/ok/poor) và đề xuất ngày, giờ, chèn hoặc thay thế, kèm ước tính giá.\n"
+		f"{price_rule(country)}"
 	)

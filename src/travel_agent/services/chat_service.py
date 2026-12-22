@@ -20,6 +20,7 @@ from travel_agent.prompts.chat_prompts import (
 	build_intent_prompt,
 	trip_summary,
 )
+from travel_agent.services.countries import get_country
 from travel_agent.services.maps_search_service import MapsSearchService, haversine_km
 from travel_agent.services.itinerary_service import match_place
 from travel_agent.services.place_search import load_catalog_places
@@ -351,7 +352,9 @@ class ChatService:
 
 		try:
 			advice = self.llm.run(
-				build_advice_prompt(place_line, summary, distance_lines),
+				build_advice_prompt(
+					place_line, summary, distance_lines, get_country(ctx.request.country if ctx.request else "VN")
+				),
 				PlaceAdvice,
 				step="tư vấn",
 				deadline=self.config.llm_extract_timeout,

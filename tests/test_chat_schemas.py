@@ -68,7 +68,7 @@ def test_place_advice_validates():
 	)
 	assert with_price.price_min == 40_000
 	assert with_price.price_max == 60_000
-	assert "VND" in (PlaceAdvice.model_fields["price_min"].description or "")
+	assert "loại tiền" in (PlaceAdvice.model_fields["price_min"].description or "")
 	assert "miễn phí" in (PlaceAdvice.model_fields["price_max"].description or "").lower()
 
 
@@ -118,8 +118,19 @@ def test_intent_prompt_includes_history_last_6():
 	assert "0.4 km" in advice_prompt
 	assert INTENT_INSTRUCTIONS
 	assert ADVICE_INSTRUCTIONS
-	assert any("price_min" in line and "miễn phí" in line.lower() for line in ADVICE_INSTRUCTIONS)
-	assert "price_min" in advice_prompt
+	assert "price_min" in advice_prompt and "miễn phí" in advice_prompt.lower() and "VND/người" in advice_prompt
+
+
+def test_chat_prices_follow_the_country():
+	from travel_agent.prompts.chat_prompts import build_price_estimate_prompt
+	from travel_agent.services.countries import get_country
+
+	japan = get_country("JP")
+	for prompt in (
+		build_advice_prompt("Sushi", "Trip", [], japan),
+		build_price_estimate_prompt("Tokyo", [(0, "Sushi", "food")], japan),
+	):
+		assert "JPY/người" in prompt and "ở Nhật Bản" in prompt and "VND" not in prompt
 
 
 def test_edit_trip_schema_and_prompt_include_numbered_stops():

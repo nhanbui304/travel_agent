@@ -78,7 +78,7 @@ def test_full_run_makes_two_llm_calls(monkeypatch):
 	store.upsert([p1, p2])
 
 	class FakeMaps:
-		def __init__(self, api_key):
+		def __init__(self, api_key, country="VN"):
 			pass
 
 		def search_places(self, query, city, category):
@@ -187,7 +187,7 @@ def test_research_place_looked_up_and_mentioned(monkeypatch):
 	looked_up = _make_place("pid-new", "Quán Bánh Khọt Cô Ba", "food", lat=10.35, lon=107.09)
 
 	class FakeMaps:
-		def __init__(self, api_key):
+		def __init__(self, api_key, country="VN"):
 			pass
 
 		def search_places(self, query, city, category):
@@ -402,7 +402,7 @@ def test_plan_itinerary_far_candidate_named_in_notes_stays_schedulable(monkeypat
 	far_place = _make_place("p-far", "Hồ Đá Xanh", "sight", lat=10.585, lon=107.250)
 
 	class FakeMaps:
-		def __init__(self, api_key):
+		def __init__(self, api_key, country="VN"):
 			pass
 
 		def search_places(self, query, city, category):

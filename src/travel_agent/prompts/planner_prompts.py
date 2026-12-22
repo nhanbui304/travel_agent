@@ -1,4 +1,5 @@
 from travel_agent.models.travel_preferences import PACE_STOPS, TravelPreferences
+from travel_agent.services.countries import VIETNAM, Country
 
 CANDIDATE_CATEGORIES = ("sight", "food", "cafe")
 MAX_CANDIDATES_PER_CATEGORY = 25
@@ -22,8 +23,16 @@ PLANNER_INSTRUCTIONS = [
 	"Nếu có ứng viên ghi bữa: sáng thì bữa sáng bắt buộc dùng ứng viên đó.",
 	"Mỗi ngày chỉ đi trong một khu hoặc hai khu liền kề nhau; đặt tiêu đề ngày (title) theo tên khu vực tự nhiên (ví dụ: \"Bãi Trước và Bạch Dinh\"), KHÔNG ghi mã \"Khu A\", \"Khu B\" vào tiêu đề.",
 	"Không tự ý thêm địa điểm xa trung tâm (> 15 km) trừ khi yêu cầu người dùng nêu rõ tên địa điểm đó; nếu đi điểm xa thì bữa ăn cùng buổi phải ở cùng khu hoặc khu gần nhất.",
-	"Ước tính price_min, price_max (VND/người) theo giá thực tế hiện nay ở Việt Nam: quán ăn/cà phê là 1 bữa thông thường, điểm tham quan là vé vào cổng người lớn; đặt 0/0 cho nơi miễn phí (bãi biển, công viên công cộng, hầu hết chùa/miếu), để null nếu không chắc chắn; không tự bịa giá vé cho nơi miễn phí.",
 ]
+
+
+def price_rule(country: Country) -> str:
+	return (
+		f"Ước tính price_min, price_max ({country.currency}/người, số nguyên) theo giá thực tế hiện nay ở {country.name}: "
+		"quán ăn/cà phê là 1 bữa thông thường, điểm tham quan (visit) là vé vào cổng người lớn; "
+		"đặt 0/0 cho nơi miễn phí (bãi biển, công viên công cộng, hầu hết chùa/miếu), để null nếu không chắc chắn; "
+		"không tự bịa giá vé cho nơi miễn phí."
+	)
 
 
 def schedule_rules(preferences: TravelPreferences) -> str:
@@ -45,6 +54,7 @@ def build_plan_prompt(
 	candidates_text: str,
 	tips: list[str],
 	zones_text: str = "",
+	country: Country = VIETNAM,
 ) -> str:
 	parts = [
 		f"Điểm đến: {destination}",
@@ -80,7 +90,7 @@ def build_plan_prompt(
 		"Mỗi ngày chỉ đi trong một khu hoặc hai khu liền kề nhau; không chạy qua chạy lại giữa các khu xa nhau.",
 		"Tiêu đề ngày (title) ghi tên khu vực tự nhiên của ngày đó (ví dụ: \"Núi Lớn + Bãi Dứa\"), KHÔNG ghi nhãn nội bộ như \"Khu A\", \"Khu B\".",
 		"Không tự ý đưa điểm xa trung tâm (> 15 km) vào lịch trừ khi yêu cầu người dùng nêu rõ tên điểm đó; nếu có đi điểm xa, bữa ăn cùng buổi phải chọn ở cùng khu hoặc khu gần nhất với điểm xa đó.",
-		"Điền price_min và price_max (VND/người) theo giá thực tế hiện nay ở Việt Nam: bữa ăn/cà phê là chi phí 1 bữa thông thường, điểm tham quan (visit) là vé vào cổng người lớn. Nơi miễn phí (bãi biển, công viên công cộng, hầu hết chùa/miếu) đặt price_min=0, price_max=0 — không tự bịa tiền vé cho nơi miễn phí. Nếu không chắc chắn thì để null.",
+		price_rule(country),
 	]
 	rules_block = "\n".join(f"{idx}. {rule}" for idx, rule in enumerate(rules, start=1))
 	parts.append(f"Quy tắc:\n{rules_block}")

@@ -11,8 +11,9 @@ logger = logging.getLogger(__name__)
 
 
 class MapsSearchService:
-	def __init__(self, api_key: str):
+	def __init__(self, api_key: str, country: str = "VN"):
 		self.api_key = api_key
+		self.country = country
 
 	def search_places(
 		self,
@@ -29,7 +30,7 @@ class MapsSearchService:
 			"type": "search",
 			"q": query,
 			"hl": "vi",
-			"gl": "vn",
+			"gl": self.country.lower(),
 			"api_key": self.api_key,
 		}
 		try:
@@ -94,7 +95,7 @@ class MapsSearchService:
 			"engine": "google_maps",
 			"type": "place",
 			"hl": "vi",
-			"gl": "vn",
+			"gl": self.country.lower(),
 		}
 		if place_id:
 			params["place_id"] = place_id

@@ -33,8 +33,8 @@ _PROFILES: dict[str, str] = {
 	"walk": "foot-walking",
 }
 
-_geocode_cache: dict[tuple[str, str], tuple[float, float] | None] = {}
-_center_cache: dict[str, tuple[float, float] | None] = {}
+_geocode_cache: dict[tuple[str, str, str], tuple[float, float] | None] = {}
+_center_cache: dict[tuple[str, str], tuple[float, float] | None] = {}
 
 
 def clear_geocode_cache() -> None:
@@ -44,18 +44,19 @@ def clear_geocode_cache() -> None:
 
 
 class RoutingService:
-	def __init__(self, api_key: str):
+	def __init__(self, api_key: str, country: str = "VN"):
 		self.api_key = (api_key or "").strip()
+		self.country = country
 		self._disabled = False
 
 	def geocode(self, location: str, destination: str) -> tuple[float, float] | None:
-		"""Resolve a place to (lat, lon) via OpenRouteService, cached per (location, destination)."""
+		"""Resolve a place to (lat, lon) via OpenRouteService, cached per (country, location, destination)."""
 		loc = location.strip()
 		dest = destination.strip()
 		if self._disabled or not self.api_key or not loc:
 			return None
 
-		cache_key = (loc, dest)
+		cache_key = (self.country, loc, dest)
 		if cache_key in _geocode_cache:
 			return _geocode_cache[cache_key]
 
@@ -63,7 +64,7 @@ class RoutingService:
 		params = {
 			"api_key": self.api_key,
 			"text": text,
-			"boundary.country": "VN",
+			"boundary.country": self.country,
 			"size": 1,
 		}
 		center = self._destination_center(dest) if dest else None
@@ -71,7 +72,7 @@ class RoutingService:
 			return None
 		# Without a circle, a country-wide hit may be a same-named place far away; only
 		# remember it when the destination truly has no center (not after a transient error).
-		cacheable = not dest or center is not None or dest in _center_cache
+		cacheable = not dest or center is not None or (self.country, dest) in _center_cache
 		if center is not None:
 			params["boundary.circle.lat"] = center[0]
 			params["boundary.circle.lon"] = center[1]
@@ -109,15 +110,16 @@ class RoutingService:
 
 	def _destination_center(self, destination: str) -> tuple[float, float] | None:
 		"""Rough (lat, lon) of the destination itself; city-level results are fine here."""
-		if destination in _center_cache:
-			return _center_cache[destination]
+		key = (self.country, destination)
+		if key in _center_cache:
+			return _center_cache[key]
 		try:
 			response = httpx.get(
 				ORS_GEOCODE_URL,
 				params={
 					"api_key": self.api_key,
 					"text": destination,
-					"boundary.country": "VN",
+					"boundary.country": self.country,
 					"size": 1,
 				},
 				timeout=REQUEST_TIMEOUT,
@@ -135,15 +137,15 @@ class RoutingService:
 			# Transient or malformed: do not cache, try again on the next lookup.
 			return None
 		if not isinstance(features, list) or not features:
-			# A real "not found" (e.g. a destination outside VN): search without a circle.
-			_center_cache[destination] = None
+			# A real "not found" (e.g. a destination outside the country): search without a circle.
+			_center_cache[key] = None
 			return None
 		try:
 			coords = features[0]["geometry"]["coordinates"]
 			center = (float(coords[1]), float(coords[0]))
 		except (KeyError, IndexError, TypeError, ValueError):
 			return None
-		_center_cache[destination] = center
+		_center_cache[key] = center
 		return center
 
 	def matrix(

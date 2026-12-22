@@ -273,3 +273,22 @@ def test_keys_are_checked_without_being_repeated(api):
 	assert wrong.status_code == 422 and "secret" not in wrong.text
 	app.dependency_overrides[deps.optional_user] = lambda: None
 	assert api.http.post("/api/keys/check", headers=headers).status_code == 401
+
+
+def test_the_assistant_searches_maps_in_the_country_of_the_trip():
+	from datetime import date
+
+	from travel_agent.models.chat_schemas import ChatIntent
+	from travel_agent.models.trip_request import TripRequest
+	from travel_agent.services.chat_service import ChatContext
+	from travel_agent.services.maps_search_service import MapsSearchService
+	from travel_agent.services.places_store import InMemoryPlacesStore
+
+	class Llm:
+		def run(self, *_, **__):
+			return ChatIntent(kind="other", reply="ok")
+
+	maps = MapsSearchService("k")
+	chat = WebChatService(Llm(), maps, InMemoryPlacesStore(), lambda: None, Settings())
+	chat.answer("chào", ChatContext(TripRequest("Singapore", 2, date(2027, 1, 1), country="SG"), None, []))
+	assert maps.country == "SG"
