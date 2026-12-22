@@ -1,134 +1,134 @@
-# Bản web mới: tự sửa lịch, chia sẻ kiểu Google Docs
+# New web app: edit itineraries by hand, share like Google Docs
 
-Ngày 2026-12-22. Trạng thái: chờ duyệt. Chưa code.
+Date: 2026-12-22. Status: awaiting approval. No code yet.
 
-Dấu **[đề xuất]** là phần Claude tự chọn, chưa được chốt riêng trong trao đổi.
+**[proposed]** marks choices Claude made that were not settled separately in the discussion.
 
-## Vì sao làm
+## Why
 
-- Người dùng chỉ sửa được lịch qua trợ lý, hoặc thêm và bỏ điểm. Họ cần tự tay sửa, và biết thay đổi đó có hợp lý không.
-- Giao diện Streamlit xấu: khung chat đẩy nội dung qua lại, nút chat và khung chat ở hai góc khác nhau, gợi ý Đà Lạt / Hội An thừa, "Tải lịch tour" không nói rõ cách dùng.
+- Users can only change an itinerary through the assistant, or by adding and removing stops. They need to edit it themselves and know whether a change makes sense.
+- The Streamlit interface looks bad: the chat panel pushes content around, the chat button and panel are in different corners, the Đà Lạt / Hội An suggestions are unnecessary, and "Tải lịch tour" (Upload tour schedule) doesn't explain how to use it.
 
-## Kết quả cần đạt
+## Desired results
 
-1. Kéo thả và sửa từng điểm, giờ giấc tự tính lại, có nhận xét nên hay không nên kèm lý do.
-2. Chia sẻ chuyến đi như Google Docs.
-3. Khách dùng thử không cần đăng nhập.
-4. Đổi trang, mở chat, đổi ngày không làm trang chạy lại.
+1. Drag, drop and edit any stop, with times recalculated and a verdict on whether the change is a good idea, with reasons.
+2. Share trips like Google Docs.
+3. Visitors can try the app without signing in.
+4. Changing pages, opening chat or switching days doesn't rerun the page.
 
-## Ngoài phạm vi đợt này
+## Out of scope this time
 
-- Hiệu ứng trang chủ (bản đồ chấm, đường bay): làm trang chủ đơn giản trước, thiết kế lại sau.
-- Thấy người khác đang kéo điểm nào, lịch sử phiên bản, bình luận.
-- Chia tiền, đồ cần mang, xuất PDF, đặt chỗ, nhật ký, chạy offline.
-- Tìm chuyến bay và khách sạn: đang là mục thử nghiệm ở bản cũ, không mang sang. **[đề xuất]**
+- Home page effects (dotted map, flight paths): start with a simple home page and redesign it later.
+- Seeing which stop someone else is dragging, version history, comments.
+- Splitting costs, packing lists, PDF export, booking, journals, offline use.
+- Flight and hotel search: experimental in the old version, not carried over. **[proposed]**
 
-## Các hướng đã cân nhắc
+## Options considered
 
-| Hướng | Được | Mất |
+| Option | Gains | Costs |
 |---|---|---|
-| Giữ Streamlit | Ít việc nhất | Mỗi thao tác dễ chạy lại trang, sửa chung chỉ cập nhật sau vài giây |
-| **Next.js + Python cùng trên Vercel (đã chọn)** | Mượt, một nơi deploy, giữ phần lên lịch Python | Viết lại giao diện, mỗi lượt chạy tối đa 300 giây |
-| Next.js trên Vercel, Python ở máy chủ khác | Không giới hạn 300 giây | Thêm một nơi phải quản lý, gói miễn phí thường ngủ khi vắng khách |
+| Keep Streamlit | Least work | Any action may rerun the page, and shared edits only update after a few seconds |
+| **Next.js + Python, both on Vercel (chosen)** | Smooth, one place to deploy, keeps the Python planner | Rewrite the interface; each run is limited to 300 seconds |
+| Next.js on Vercel, Python on another server | No 300-second limit | One more place to manage, and free tiers often sleep when idle |
 
-Nếu đo thấy việc tạo lịch có thể vượt 300 giây thì tách thành nhiều bước, chưa cần đổi sang hướng ba.
+If measurements show that planning may exceed 300 seconds, split it into several steps before considering the third option.
 
-Số đã đo: thư viện Python khi bỏ Streamlit khoảng 96 MB, mức Vercel cho phép là 500 MB. Ngoài thư mục `ui/` chỉ có `config/settings.py` dùng Streamlit.
+Measured: the Python libraries without Streamlit take about 96 MB, and Vercel allows 500 MB. Outside `ui/`, only `config/settings.py` uses Streamlit.
 
-## Các trang
+## Pages
 
-- **Trang chủ:** ô điểm đến, số ngày, ngày đi, nhịp đi, phương tiện, nút "Lập lịch"; nút "Dùng thử"; mục "Đã có lịch từ công ty tour?". Không có gợi ý Đà Lạt / Hội An.
-- **Chuyến của tôi:** chuyến mình tạo và chuyến được mời. Cần đăng nhập.
-- **Lịch trình:** danh sách ngày bên trái, bản đồ bên phải. Giữ các phần đang có: chuyển ngày kiểu GTA, chi tiết xổ xuống, tìm địa điểm, tải file .ics.
+- **Home:** destination, number of days, start date, pace, transport and a "Lập lịch" (Plan) button; a "Dùng thử" (Try it) button; a section for people who already have a tour company's schedule. No Đà Lạt / Hội An suggestions.
+- **My trips:** trips I created and trips I was invited to. Requires sign-in.
+- **Itinerary:** list of days on the left, map on the right. Keep what exists: GTA-style day changes, expandable details, place search, `.ics` download.
 
-**Mục lịch tour:** ô thả ảnh và ô dán chữ ngay trên trang. Lời giải thích: "Đã có lịch từ công ty tour? Gửi ảnh (png, jpg, webp, tối đa 4 MB) hoặc dán chữ, app sẽ dựng thành lịch có bản đồ để bạn sửa." Bản cũ cho 5 MB, giảm còn 4 MB vì Vercel nhận mỗi lần tối đa 4,5 MB.
+**Tour schedule section:** a drop area for photos and a text box, right on the page. It explains: have a schedule from a tour company? Send a photo (png, jpg, webp, up to 4 MB) or paste the text, and the app turns it into an itinerary with a map that you can edit. The old version allowed 5 MB; this drops to 4 MB because Vercel accepts at most 4.5 MB per request.
 
-**Chat:** hộp thoại nổi kiểu Facebook, nút và khung cùng ở góc phải dưới, đè lên trang và không đẩy nội dung. Có nút thu nhỏ. Trên điện thoại mở gần kín màn hình. Chỉ có ở trang Lịch trình **[đề xuất]**, vì tạo chuyến đã có form.
+**Chat:** a floating Facebook-style window, with the button and panel in the same bottom-right corner, on top of the page and never pushing content. It can be minimized. On phones it opens almost full screen. It is only on the itinerary page **[proposed]**, because creating a trip already has a form.
 
-## Tự sửa lịch
+## Editing the itinerary
 
-**Trên mỗi điểm:** kéo thả trong ngày và sang ngày khác, giờ bắt đầu, thời gian ở lại, ghi chú, giá, đổi địa điểm, khóa giờ, bỏ. Thêm được điểm tự nhập, không có trên Google; muốn hiện trên bản đồ thì chấm vị trí. Trên điện thoại có thêm "Chuyển sang ngày…". Kéo thả phải làm được bằng bàn phím.
+**On each stop:** drag within a day or to another day, start time, length of stay, notes, price, swap the place, lock the time, remove. Custom stops that aren't on Google can be added; to show one on the map, mark its position. Phones also get a "Chuyển sang ngày…" (Move to day…) action. Drag and drop must work with the keyboard.
 
-**Tính lại giờ:** thay đổi ít nhất có thể, giống cách app đang đẩy giờ.
-- Điểm vừa thả bắt đầu khi điểm trước kết thúc cộng thời gian di chuyển.
-- Các điểm sau chỉ bị đẩy trễ hơn khi bị chồng giờ, không tự kéo sớm lên.
-- Điểm khóa giờ không bao giờ đổi. Nếu không kịp tới thì cảnh báo.
-- Người dùng tự đổi giờ một điểm thì giờ đó được giữ, các điểm sau tính lại.
+**Recalculating times:** change as little as possible, the way the app already shifts times.
+- A stop that was just dropped starts when the previous one ends plus travel time.
+- Later stops are only pushed later when they overlap, never pulled earlier.
+- Stops with locked times never move. If one can't be reached in time, warn.
+- When the user changes a stop's time, that time is kept and later stops are recalculated.
 
-**Nhận xét sau khi sửa:** áp dụng ngay, rồi hiện thẻ có kết luận, lý do bằng số, nút "Hoàn tác" và "Hỏi trợ lý".
-- Lý do lấy từ: phút di chuyển trước và sau, giờ mở cửa, bữa ăn lệch khung giờ, không kịp điểm khóa giờ, ngày kết thúc quá muộn.
-- **Nên:** giảm từ 5 phút di chuyển, không phát sinh vấn đề. **[đề xuất]**
-- **Không nên:** phát sinh vấn đề, hoặc thêm từ 15 phút di chuyển. **[đề xuất]**
-- **Được:** các trường hợp còn lại.
-- Khi "Không nên", app thử mọi vị trí trong ngày đó và gợi ý vị trí tốt nhất kèm nút áp dụng.
-- Không dùng AI cho kết luận này. Thiếu giờ mở cửa thì ghi "chưa rõ giờ mở cửa", không đoán.
-- Không lấy được đường đi thì ước lượng theo khoảng cách và ghi rõ "ước lượng".
+**Verdict after an edit:** apply it right away, then show a card with the conclusion, reasons with numbers, and the "Hoàn tác" (Undo) and "Hỏi trợ lý" (Ask the assistant) buttons.
+- Reasons come from: travel minutes before and after, opening hours, meals outside their time window, missing a locked stop, days ending too late.
+- **Good idea:** saves 5 or more minutes of travel and causes no problems. **[proposed]**
+- **Not recommended:** causes a problem, or adds 15 or more minutes of travel. **[proposed]**
+- **Fine:** everything else.
+- For "Not recommended", the app tries every position in that day and suggests the best one with a button to apply it.
+- The verdict doesn't use AI. When opening hours are missing, say they are unknown instead of guessing.
+- When a route can't be fetched, estimate it from the distance and label it as an estimate.
 
-**Tự sắp xếp ngày:** hiện thứ tự mới và số phút tiết kiệm để xem trước. Điểm khóa giờ và bữa ăn giữ nguyên chỗ.
+**Reordering a day automatically:** preview the new order and the minutes saved. Locked stops and meals keep their places.
 
-**Thời tiết:** nhiệt độ và khả năng mưa theo ngày từ Open-Meteo, không cần key. Ngày đi quá xa chưa có dự báo thì không hiện gì. Gói miễn phí chỉ cho mục đích phi thương mại và cần ghi nguồn.
+**Weather:** daily temperature and chance of rain from Open-Meteo, no key needed. Show nothing for dates too far ahead to have a forecast. The free tier is for non-commercial use only and requires attribution.
 
-## Chia sẻ kiểu Google Docs
+## Google Docs style sharing
 
-Nút "Chia sẻ" mở hộp thoại:
-- **Mời bằng email:** quyền Xem hoặc Chỉnh sửa, có hiệu lực khi người đó đăng nhập đúng email. App không gửi thư, chủ chuyến tự gửi link. **[đề xuất]**
-- **Quyền chung:** Hạn chế / Ai có link đều xem / Ai có link đều chỉnh sửa. Mặc định là "Ai có link đều xem".
-- Chủ chuyến đổi hoặc thu hồi quyền bất cứ lúc nào.
+The "Chia sẻ" (Share) button opens a dialog:
+- **Invite by email:** view or edit access, which takes effect when that person signs in with the same email. The app sends no mail; the owner sends the link. **[proposed]**
+- **General access:** restricted / anyone with the link can view / anyone with the link can edit. The default is "anyone with the link can view".
+- The owner can change or revoke access at any time.
 
-| Người mở | Xem | Sửa | Đổi quyền, xóa |
+| Who opens it | View | Edit | Change access, delete |
 |---|---|---|---|
-| Chủ chuyến | có | có | có |
-| Người được quyền sửa, đã đăng nhập | có | có | không |
-| Người được quyền xem | có | không, có nút "Tạo bản sao để sửa" | không |
-| Người lạ khi "Hạn chế" | không | không | không |
+| Owner | yes | yes | yes |
+| Person with edit access, signed in | yes | yes | no |
+| Person with view access | yes | no, but can make a copy to edit | no |
+| Stranger, when restricted | no | no | no |
 
-- Sửa và tạo bản sao luôn cần đăng nhập Google.
-- Tự lưu sau mỗi thay đổi, hiện "Đang lưu" rồi "Đã lưu".
-- **Nhiều người cùng mở:** người khác lưu thì màn hình mình tự cập nhật trong vài giây, có ảnh đại diện những ai đang xem.
-- **Không ghi đè nhau:** mỗi lần lưu gửi một thay đổi kèm số phiên bản. Phiên bản đã cũ thì máy chủ áp dụng lại lên bản mới nhất; không áp dụng được (ví dụ điểm đã bị xóa) thì báo và không làm mất bản của người kia.
-- **Hoàn tác:** chỉ khi chưa ai sửa tiếp sau thay đổi đó. **[đề xuất]**
-- Chuyến cũ không ghi người tạo: ai có link xem được và tạo bản sao được, không ai sửa bản gốc.
+- Editing and copying always require signing in with Google.
+- Every change saves automatically, showing "Đang lưu" (Saving) and then "Đã lưu" (Saved).
+- **Several people at once:** when someone else saves, my screen updates within a few seconds, and avatars show who is viewing.
+- **No overwriting:** each save sends one change with a version number. If the version is old, the server reapplies the change to the latest version; if that isn't possible (the stop was deleted, for example), it says so and keeps the other person's version.
+- **Undo:** only while nobody has made another edit after that change. **[proposed]**
+- Old trips have no recorded creator: anyone with the link can view and copy them, and nobody can edit the original.
 
-## Dùng thử
+## Trying the app
 
-- "Dùng thử" mở chuyến Vũng Tàu mẫu, không cần đăng nhập. Bản sửa lưu trong trình duyệt của từng người, có nút "Làm lại từ đầu".
-- Ảnh, review, giờ mở cửa lưu sẵn trong chuyến mẫu. Ô tìm địa điểm chỉ tìm trong kho đã lưu. **Bản dùng thử không bao giờ gọi SerpAPI hay AI.**
-- Tạo lịch, chat, lưu và chia sẻ thì mời đăng nhập, dùng lượt miễn phí hiện có (5 lượt một tuần).
+- "Dùng thử" opens a sample trip to Vũng Tàu without signing in. Edits are stored in each person's browser, with a button to start over.
+- Photos, reviews and opening hours are stored in the sample trip. Place search only looks in the saved catalogue. **The trial version never calls SerpAPI or AI.**
+- Planning, chat, saving and sharing ask the user to sign in and use the existing free quota (5 a week).
 
-## Kỹ thuật
+## Technical notes
 
-- Next.js (TypeScript) cho giao diện, FastAPI bọc các service Python hiện có, cùng một dự án Vercel. Bản đồ vẫn MapLibre với OpenFreeMap.
-- Supabase cho dữ liệu, đăng nhập Google (Supabase Auth) và báo thay đổi (Realtime). Realtime chỉ báo "có phiên bản mới", nội dung luôn tải qua API đã kiểm tra quyền.
-- Mọi quyền kiểm tra ở máy chủ. Trình duyệt không giữ khóa quản trị Supabase.
-- Dữ liệu thêm: mã cố định cho từng điểm, ghi chú, khóa giờ, số phiên bản của chuyến, quyền chung, bảng thành viên. Thời gian ở lại dùng giờ kết thúc đang có.
-- Phần tính lại giờ và nhận xét là API không lưu trạng thái, để chuyến thật và bản dùng thử dùng chung.
-- Lưu lại thời gian di chuyển giữa các cặp điểm, tránh gọi lại mỗi lần kéo.
-- Chuyến cũ và link `?trip=` cũ vẫn mở được sau khi chuyển.
+- Next.js (TypeScript) for the interface and FastAPI wrapping the existing Python services, in one Vercel project. The map stays MapLibre with OpenFreeMap.
+- Supabase for data, Google sign-in (Supabase Auth) and change notifications (Realtime). Realtime only says that there is a new version; content is always loaded through the API, which checks permissions.
+- All permissions are checked on the server. The browser never holds the Supabase admin key.
+- New data: a fixed id for each stop, notes, time locks, a trip version number, general access, a members table. Length of stay uses the existing end time.
+- Recalculating times and the verdict are a stateless API, shared by real trips and the trial version.
+- Travel times between pairs of stops are saved, to avoid calling again on every drag.
+- Old trips and old `?trip=` links must still open after the move.
 
-## Kiểm thử và lượt SerpAPI
+## Testing and SerpAPI quota
 
-SerpAPI sắp hết lượt:
-- Test tự động chặn hẳn gọi mạng ra SerpAPI, chỉ dùng dữ liệu ghi sẵn.
-- Thử trên trình duyệt bằng chuyến đã lưu.
-- Chỉ gọi thật một lần ở cuối cho tìm địa điểm và chi tiết địa điểm, hỏi trước khi gọi.
-- Yêu cầu gửi cho agy ghi rõ các điều trên.
+The SerpAPI quota is nearly used up:
+- Automated tests block all network calls to SerpAPI and use recorded data only.
+- Browser checks use saved trips.
+- Make one real call at the end for place search and one for place details, and ask first.
+- Briefs sent to agy must state all of this.
 
-Phải có test cho: đẩy giờ và khóa giờ, kết luận nhận xét, bảng quyền ở trên, hai người lưu cùng lúc, bản dùng thử không gọi SerpAPI.
+Tests are required for: shifting and locking times, the verdict, the access table above, two people saving at once, and the trial version never calling SerpAPI.
 
-## Thứ tự làm
+## Order of work
 
-1. Nền: API, đăng nhập, trang Lịch trình chỉ xem, đo thời gian tạo lịch.
-2. Tự sửa lịch: kéo thả, tính lại giờ, nhận xét, hoàn tác.
-3. Chia sẻ, phân quyền, cập nhật khi nhiều người cùng mở.
-4. Trang chủ đơn giản, lịch tour, Chuyến của tôi, Dùng thử.
-5. Chat nổi, thời tiết, tự sắp xếp ngày, key riêng của người dùng, .ics.
-6. Chuyển hẳn: bản Streamlit chạy song song tới khi bước 5 xong.
+1. Foundation: API, sign-in, read-only itinerary page, measuring planning time.
+2. Editing: drag and drop, recalculating times, verdict, undo.
+3. Sharing, permissions, updates when several people have a trip open.
+4. Simple home page, tour schedules, My trips, trial version.
+5. Floating chat, weather, automatic day ordering, personal keys, `.ics`.
+6. Full switch: the Streamlit version runs in parallel until step 5 is done.
 
-Mỗi bước giao agy code, neon high review, Claude kiểm tra, rồi hỏi trước khi push.
+Each step: agy writes the code, neon high reviews it, Claude checks it, then ask before pushing.
 
-## Việc cần chủ dự án tự làm
+## What the project owner has to do
 
-- Tạo dự án Vercel và nối với repo GitHub.
-- Bật đăng nhập Google trong Supabase, thêm địa chỉ web mới vào Google Cloud.
-- Chạy file SQL mới trong Supabase.
-- Nhập các key vào phần cài đặt của Vercel.
+- Create a Vercel project and connect it to the GitHub repo.
+- Turn on Google sign-in in Supabase and add the new web address in Google Cloud.
+- Run the new SQL file in Supabase.
+- Enter the keys in Vercel's settings.

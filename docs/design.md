@@ -1,54 +1,54 @@
-# Các quyết định thiết kế
+# Design decisions
 
-Tài liệu này ghi lý do đằng sau các lựa chọn chính. Cách từng bước chạy nằm ở [workflow.md](workflow.md), phần giao diện nằm ở [web/DESIGN.md](../web/DESIGN.md).
+Why the main choices were made. How each step runs is in [workflow.md](workflow.md), and the interface is covered in [web/DESIGN.md](../web/DESIGN.md).
 
-## Next.js và FastAPI, chung một tên miền
+## Next.js and FastAPI on one domain
 
-App ban đầu viết bằng Streamlit. Kéo thả, bản đồ và nhiều người cùng sửa đều vướng, vì Streamlit chạy lại cả trang sau mỗi thao tác. Bản hiện tại tách giao diện sang Next.js và giữ phần lập lịch bằng Python sau FastAPI.
+The app started out in Streamlit, which reruns the whole page after every action. That got in the way of drag and drop, the map and several people editing at once. The current version moves the interface to Next.js and keeps the planning code in Python behind FastAPI.
 
-Vercel chạy cả hai từ một repo ([vercel.json](../vercel.json)). Web gọi `/api/...` trên cùng tên miền, nên không cần cấu hình CORS.
+Vercel runs both from one repo ([vercel.json](../vercel.json)). The web app calls `/api/...` on its own domain, so no CORS setup is needed.
 
-## Trình duyệt không đụng thẳng vào database
+## The browser never touches the database directly
 
-Các bảng của Supabase bật row level security và chỉ máy chủ có quyền đọc, ghi bằng `SUPABASE_SERVICE_KEY`. Trình duyệt chỉ dùng Supabase để đăng nhập và nghe tin báo chuyến vừa thay đổi; nội dung chuyến luôn đi qua API, nơi kiểm tra quyền xem và quyền sửa.
+The Supabase tables use row level security, and only the server can read and write them, with `SUPABASE_SERVICE_KEY`. The browser uses Supabase only to sign in and to hear that a trip has changed. Trip content always goes through the API, which checks view and edit rights.
 
-## Lập lịch thành nhiều lần gọi ngắn
+## Planning as several short calls
 
-Một lần lập lịch có thể lâu hơn giới hạn 300 giây của Vercel. Thay vì thêm một hàng đợi riêng, trình duyệt gọi từng bước và Supabase giữ tiến độ. Đổi lại, lịch chỉ chạy tiếp khi có trang đang mở.
+Planning a trip can take longer than Vercel's 300-second limit. Instead of adding a separate queue, the browser calls one step at a time and Supabase keeps the progress. The trade-off is that planning only moves forward while a page is open.
 
-## Số phiên bản thay cho khóa
+## Version numbers instead of locks
 
-Mỗi chuyến có một số phiên bản. Trang chỉ gửi thao tác, API áp thao tác đó lên bản mới nhất rồi lưu nếu số phiên bản chưa đổi; nếu vừa đổi thì làm lại. Cách này đơn giản hơn sửa đồng thời kiểu Google Docs, và đủ dùng cho một nhóm bạn cùng sửa lịch.
+Each trip has a version number. The page sends only the operation. The API applies it to the latest version and saves if the version number hasn't changed; if it has, the API tries again. This is simpler than Google Docs style concurrent editing, and enough for a group of friends working on one itinerary.
 
-## AI trả về dữ liệu có khuôn, code kiểm tra lại
+## The AI returns structured data, and code checks it
 
-AI trả JSON theo model Pydantic. Tọa độ, đánh giá và giờ mở cửa lấy từ danh mục địa điểm, không để AI tự viết. Giờ giấc và quãng đường do code tính, nên sửa tay và sửa qua trợ lý cho kết quả như nhau.
+The AI returns JSON that follows a Pydantic model. Coordinates, ratings and opening hours come from the place catalogue, never from the AI. Code works out times and distances, so editing by hand and editing through the assistant give the same result.
 
-Trợ lý chỉ đề xuất thay đổi. Lịch chỉ đổi khi người dùng đồng ý.
+The assistant only proposes changes. The itinerary changes when the user accepts.
 
-## Danh mục địa điểm dùng chung
+## A shared place catalogue
 
-SerpAPI giới hạn số lượt mỗi tháng, nên địa điểm tìm được đều lưu vào Supabase và dùng lại cho mọi người. Ảnh và đánh giá cũng chỉ tải một lần cho mỗi địa điểm. Việc tải mới mặc định tắt (`LIVE_PLACE_DETAILS`), nên nhiều địa điểm chỉ có số sao mà chưa có bài đánh giá; app nói rõ điều đó và dẫn sang Google Maps.
+SerpAPI has a monthly quota, so every place found is saved to Supabase and reused for everyone. Photos and reviews are also fetched only once per place. Fetching new ones is off by default (`LIVE_PLACE_DETAILS`), so many places have a star rating but no written reviews. The app says so and links to Google Maps.
 
-## Key riêng không lưu ở máy chủ
+## Personal keys are not stored on the server
 
-Key người dùng nhập nằm trong trình duyệt và được gửi kèm từng lần gọi. Địa chỉ của nhà cung cấp AI được cố định, để không ai khiến máy chủ gửi yêu cầu tới nơi khác.
+Keys that users enter stay in their browser and are sent with each request. The AI provider's address is fixed, so nobody can make the server send requests elsewhere.
 
-## Chuyến mẫu không cần tài khoản
+## A sample trip without an account
 
-`/demo` dùng dữ liệu đóng gói sẵn, không gọi AI hay SerpAPI. Bản sửa chỉ nằm trên trình duyệt.
+`/demo` uses bundled data and never calls the AI or SerpAPI. Edits stay in the browser.
 
-## Các phần trong code
+## Code layout
 
-- `web/app`, `web/components`, `web/lib`: trang, thành phần giao diện, và phần tính toán không dính giao diện.
-- `api/`: nhận yêu cầu, kiểm tra đăng nhập và quyền.
-- `workflows/`: các bước lập lịch.
-- `services/`: tìm kiếm, địa điểm, đường đi, sửa lịch, lưu trữ.
-- `models/`, `prompts/`: kiểu dữ liệu và câu lệnh cho AI.
+- `web/app`, `web/components`, `web/lib`: pages, interface components, and logic that doesn't depend on the interface.
+- `api/`: receives requests, checks sign-in and permissions.
+- `workflows/`: the planning steps.
+- `services/`: search, places, routes, itinerary editing, storage.
+- `models/`, `prompts/`: data types and AI prompts.
 
-## Giới hạn hiện tại
+## Current limits
 
-- Chỉ lập lịch trong Việt Nam, mỗi chuyến một thành phố.
-- Chưa tìm chuyến bay và khách sạn trên web.
-- Chuyến cũ không tự xóa.
-- Dự báo thời tiết dùng gói miễn phí của Open-Meteo, chỉ dành cho mục đích phi thương mại.
+- Plans trips in Vietnam only, one city per trip.
+- No flight or hotel search on the web yet.
+- Old trips are not deleted automatically.
+- Weather uses Open-Meteo's free tier, which is for non-commercial use only.

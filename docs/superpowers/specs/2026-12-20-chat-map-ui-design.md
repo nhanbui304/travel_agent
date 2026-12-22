@@ -1,118 +1,120 @@
-# Đợt C+D: giao diện Lịch + Bản đồ, chat tư vấn và tải lịch tour lên
+# Phase C+D: itinerary + map interface, advice chat and tour schedule upload
 
 Date: 2026-12-20 · Status: awaiting user approval
 
+App strings are quoted in Vietnamese, as they appear on screen.
+
 ## Intent
-- **Sửa lịch bằng cách nói chuyện:** lịch đã có thì sửa qua chat, không phải lập lại từ đầu. Ví dụ hỏi về một quán thấy trên mạng: AI tra Google Maps, đánh giá quán có hợp với lịch không, đề xuất một chỗ cụ thể. Bạn bấm một nút là thêm vào.
-- **Tải lịch có sẵn lên:** gửi lịch tour (ảnh hoặc chữ) thì thành một trip có bản đồ và chặng đi. Gửi danh sách quán thì lưu vào kho.
-- **Nhập dữ liệu ngay trong chat:** bạn muốn tự bổ sung quán ăn, địa điểm cho các tỉnh. Kho tốt hơn thì lịch tốt hơn, ví dụ bữa sáng đúng là món sáng.
-- **Giao diện riêng:** user muốn "giống tripadvisor cũng được… chỉnh UI cho khác đi". Đã chọn bố cục **B. Lịch + bản đồ** trên bản phác.
+- **Edit the itinerary by talking:** an existing itinerary is changed through chat instead of being planned again. For example, ask about a restaurant seen online: the AI looks it up on Google Maps, judges whether it suits the itinerary and proposes a specific slot. One button adds it.
+- **Upload an existing schedule:** send a tour schedule (photo or text) and it becomes a trip with a map and legs. Send a list of restaurants and it is saved to the catalogue.
+- **Add data right in the chat:** the user wants to add restaurants and places for the provinces themselves. A better catalogue gives better itineraries, for example breakfasts that really are breakfast dishes.
+- **An interface of its own:** the user said something like TripAdvisor would be fine, but wants the UI to look different. They chose layout **B. Itinerary + map** from the sketches.
 
 ## Goals
-1. **Bố cục 3 vùng:** chat bên trái, lịch ở giữa, bản đồ bên phải. Trên màn hình hẹp, Streamlit tự xếp chồng các cột.
-2. **Màn hình đầu** gộp form và chat (user: "kết hợp cả 2"):
-   - một ô gõ chung có đính kèm ảnh, kèm các gợi ý bấm nhanh;
-   - form "Tùy chỉnh" giữ nguyên như hiện tại;
-   - gõ câu tự nhiên thì AI điền sẵn form, user kiểm tra rồi tự bấm "Lập kế hoạch".
-3. **Chat hiểu 5 loại tin nhắn:**
-   - yêu cầu lập lịch;
-   - hỏi về một quán hoặc địa điểm;
-   - lịch tour (ảnh hoặc chữ);
-   - danh sách quán hoặc địa điểm;
-   - câu hỏi hoặc yêu cầu sửa khác (trả lời bằng chữ).
-4. **Nút "＋ Thêm vào ngày X, HH:MM"** theo đề xuất của AI. Bấm thì chèn hoặc thay đúng chỗ, tính lại chặng, cập nhật bản đồ và lưu vào trip.
-5. **Lưu chat theo trip:** mở link `?trip=` thì thấy lại cả lịch lẫn cuộc chat.
-6. **Kho địa điểm có nhãn bữa ăn** (`meals`), và lúc lập lịch thì dùng các nhãn này.
+1. **Three-part layout:** chat on the left, itinerary in the middle, map on the right. On narrow screens Streamlit stacks the columns itself.
+2. **The first screen** combines the form and the chat (the user asked for both):
+   - one shared input with image attachment, plus quick suggestions;
+   - the "Tùy chỉnh" (Customize) form stays as it is;
+   - typing a plain sentence makes the AI fill in the form; the user checks it and presses "Lập kế hoạch" (Plan) themselves.
+3. **Chat understands 5 kinds of message:**
+   - a request to plan a trip;
+   - a question about a restaurant or place;
+   - a tour schedule (photo or text);
+   - a list of restaurants or places;
+   - any other question or edit request (answered in text).
+4. **A "＋ Thêm vào ngày X, HH:MM"** (Add to day X) button that follows the AI's proposal. Pressing it inserts or replaces in the right place, recalculates the legs, updates the map and saves to the trip.
+5. **Chat saved with the trip:** opening a `?trip=` link shows both the itinerary and the conversation.
+6. **Meal labels in the place catalogue** (`meals`), used when planning.
 
-## Non-goals (đợt này)
-- AI tự lập lại cả một ngày hay cả chuyến theo yêu cầu sửa lớn. Đợt này chỉ trả lời bằng chữ.
-- Kéo thả để sắp xếp, nút xóa từng hoạt động, nhiều ảnh trong một tin nhắn, PDF, giọng nói.
-- Tài khoản người dùng, danh sách "trip của tôi", chia quyền.
-- Giới hạn số tin nhắn chat. Theo quy tắc của user: đang dev thì không tối ưu quota.
+## Non-goals (this phase)
+- The AI replanning a whole day or trip for a large edit request. This phase only answers in text.
+- Drag-and-drop ordering, a delete button per activity, several images in one message, PDF, voice.
+- User accounts, a "my trips" list, permissions.
+- A limit on chat messages. The user's rule: no quota optimization during development.
 
-## Anti-goals (làm được mà vẫn coi là hỏng)
-- Kho bị rác: chỉ lưu những địa điểm tra được trên Google Maps.
-- Chat tự sửa lịch khi user chưa bấm nút.
-- Luồng lập lịch bằng form bị chậm đi hoặc hỏng.
-- Lỗi chat, đọc ảnh hay Maps làm sập trang. Chỉ báo bằng một tin nhắn lỗi thân thiện (`friendly_llm_error`).
+## Anti-goals (works, but still counts as a failure)
+- A polluted catalogue: only save places found on Google Maps.
+- Chat changing the itinerary before the user presses the button.
+- The form-based planning flow getting slower or breaking.
+- Errors in chat, image reading or Maps crashing the page. Show only a friendly error message (`friendly_llm_error`).
 
 ## Constraints
-- **Ngôn ngữ và công nghệ:** tiếng Việt; Streamlit 1.68, có `st.chat_input(accept_file=True, file_type=[...])`.
-- **LLM:** dùng `StructuredLLM` (lite trước, Gemma dự phòng), structured output, không cho LLM tự gọi công cụ. Lý do: lite gặp lỗi 400 `thought_signature` khi dùng công cụ.
-- **Đọc ảnh đã kiểm tra thật:**
-  - lite đọc ảnh lịch tour qua agno `images=[Image(content=..., format=...)]`: 1,6 giây, đúng loại và đủ 6 điểm dừng;
-  - Gemma quá 60 giây vẫn chưa xong, nên khi dự phòng bằng Gemma thì deadline đọc ảnh dùng `llm_fallback_timeout` (180 giây).
-- **Bản đồ:** pydeck có sẵn trong Streamlit, không cần key, nền bản đồ mặc định là Carto. Không thêm thư viện mới.
-- **Ảnh:** chỉ nhận png, jpg, jpeg, webp, tối đa 5 MB; ảnh không lưu. Tin nhắn chữ tối đa 2.000 ký tự.
-- **Lượt dùng thử:** chỉ việc lập lịch mới bị trừ lượt; tin nhắn chat thì không. Tạo trip từ lịch tour cũng không trừ lượt, vì đây là đọc lịch có sẵn chứ không phải lập lịch.
+- **Language and stack:** Vietnamese; Streamlit 1.68, which has `st.chat_input(accept_file=True, file_type=[...])`.
+- **LLM:** use `StructuredLLM` (lite first, Gemma as fallback) with structured output, and don't let the LLM call tools itself. Reason: lite hits a 400 `thought_signature` error when using tools.
+- **Image reading, tested for real:**
+  - lite read a tour schedule photo through agno `images=[Image(content=..., format=...)]` in 1.6 seconds, with the right kind and all 6 stops;
+  - Gemma hadn't finished after 60 seconds, so when falling back to Gemma the image deadline uses `llm_fallback_timeout` (180 seconds).
+- **Map:** pydeck ships with Streamlit, needs no key and uses the Carto basemap by default. No new libraries.
+- **Images:** png, jpg, jpeg and webp only, up to 5 MB; images are not stored. Text messages are limited to 2,000 characters.
+- **Trial runs:** only planning a new trip uses one; chat messages don't. Creating a trip from a tour schedule doesn't either, because it reads an existing schedule instead of planning one.
 
-## Approaches (user đã chọn)
-- **Bản đồ:**
-  - **pydeck (chọn):** miễn phí, có ghim đánh số và đường nối các điểm.
-  - Folium: phải thêm thư viện, tải lại chậm hơn.
-  - Google Maps nhúng: cần bật thanh toán.
-- **Cách chat hiểu ý:**
-  - **Code điều phối + structured output (chọn):** mỗi tin nhắn tốn 1–2 lượt gọi, ổn định, Gemma dự phòng vẫn dùng được.
-  - Để LLM tự gọi công cụ (agent): lite lỗi khi dùng công cụ, số lượt gọi khó đoán, Gemma rất chậm.
-- **Thêm vào lịch:** AI đề xuất ngày và khung giờ, code chèn hoặc thay đúng chỗ, không gọi LLM lập lại cả lịch.
+## Approaches (chosen by the user)
+- **Map:**
+  - **pydeck (chosen):** free, with numbered pins and lines between stops.
+  - Folium: needs a new library and reloads more slowly.
+  - Google Maps embed: needs billing enabled.
+- **How chat understands intent:**
+  - **Code routing + structured output (chosen):** 1–2 calls per message, stable, and the Gemma fallback still works.
+  - Letting the LLM call tools itself (agent): lite fails with tools, the number of calls is hard to predict, Gemma is very slow.
+- **Adding to the itinerary:** the AI proposes a day and time slot, and code inserts or replaces in the right place without calling the LLM to replan everything.
 
 ## Design
 
-### Bố cục
-- **Khung trang:** `layout="wide"`, dùng `st.columns([3, 4, 4])` chia thành chat, lịch và bản đồ. Phần đầu trang gọn: logo, tên trip và ô link trip của đợt B.
-- **Chọn ngày:** dùng `st.segmented_control`, không dùng tab, vì cần biết ngày đang chọn để vẽ bản đồ. Lịch và bản đồ cùng đổi theo ngày được chọn.
-- **Cột lịch:** giữ cách hiển thị hiện tại, gồm thẻ hoạt động, chặng đi, gợi ý "Áp dụng" và nút Google Maps. Mỗi hoạt động có số thứ tự trùng với số trên ghim bản đồ.
-- **Cột bản đồ** dùng pydeck:
-  - `ScatterplotLayer` cho các ghim, `TextLayer` cho số thứ tự, `PathLayer` cho đường nối theo thứ tự trong ngày;
-  - tự căn giữa theo các điểm của ngày;
-  - hoạt động không có tọa độ thì không vẽ, và ghi chú dưới bản đồ: "N điểm chưa có tọa độ".
-- **Màu:** xanh rêu `#1f6f5c`, cam đất `#f4a83a`, nền kem `#f7f5ef`, như bản phác.
-- **Khi chưa có lịch:**
-  - chat chiếm cột trái;
-  - cột phải (gộp cột 2 và 3) là màn hình đầu: tiêu đề "Bạn muốn đi đâu?", các gợi ý "Đà Lạt 3 ngày", "Hội An 2 ngày", "📷 Tải lịch tour", và form "Tùy chỉnh";
-  - ô chat dùng chung là `st.chat_input` ở cuối trang.
+### Layout
+- **Page frame:** `layout="wide"`, with `st.columns([3, 4, 4])` split into chat, itinerary and map. Compact header: logo, trip name and the trip link field from phase B.
+- **Choosing a day:** use `st.segmented_control`, not tabs, because the selected day must be known to draw the map. The itinerary and map both follow the selected day.
+- **Itinerary column:** keep the current display, with activity cards, legs, "Áp dụng" (Apply) suggestions and the Google Maps button. Each activity has a number matching its map pin.
+- **Map column** uses pydeck:
+  - `ScatterplotLayer` for pins, `TextLayer` for numbers, `PathLayer` for the line in the day's order;
+  - centers itself on the day's stops;
+  - activities without coordinates are not drawn, and a note under the map says "N điểm chưa có tọa độ" (N stops without coordinates).
+- **Colors:** moss green `#1f6f5c`, terracotta orange `#f4a83a`, cream background `#f7f5ef`, as in the sketch.
+- **Before there is an itinerary:**
+  - chat takes the left column;
+  - the right column (columns 2 and 3 merged) is the first screen: the heading "Bạn muốn đi đâu?" (Where do you want to go?), the suggestions "Đà Lạt 3 ngày", "Hội An 2 ngày", "📷 Tải lịch tour", and the "Tùy chỉnh" form;
+  - the shared chat input is `st.chat_input` at the bottom of the page.
 
-### Luồng xử lý một tin nhắn
-1. **Phân loại:** chữ (và ảnh nếu có) được gửi vào một lượt gọi structured với schema `ChatIntent`.
-   - Các trường: `kind` (`plan_request` | `place_question` | `tour_schedule` | `place_list` | `other`), `reply` (câu trả lời ngắn cho loại `other`), `plan` (destination, num_days, start_date, pace, transport), `place` (name, city), `stops[]` (day, time, name), `places[]` (name, category, meals[], dish).
-   - Prompt kèm tóm tắt trip hiện tại nếu có: thành phố, số ngày, các hoạt động gọn. Lịch sử chat chỉ gửi 6 tin gần nhất.
-2. **Code xử lý theo `kind`:**
-   - **`plan_request`:** điền vào form (cập nhật các giá trị trong `st.session_state`) rồi trả lời "Mình đã điền sẵn form, bạn kiểm tra rồi bấm Lập kế hoạch nhé". Không tự lập lịch.
+### Handling a message
+1. **Classify:** the text (and image, if any) goes into one structured call with the `ChatIntent` schema.
+   - Fields: `kind` (`plan_request` | `place_question` | `tour_schedule` | `place_list` | `other`), `reply` (a short answer for `other`), `plan` (destination, num_days, start_date, pace, transport), `place` (name, city), `stops[]` (day, time, name), `places[]` (name, category, meals[], dish).
+   - The prompt includes a summary of the current trip if there is one: city, number of days, compact activities. Only the last 6 chat messages are sent.
+2. **Code acts on `kind`:**
+   - **`plan_request`:** fill in the form (update the values in `st.session_state`), then reply "Mình đã điền sẵn form, bạn kiểm tra rồi bấm Lập kế hoạch nhé" (form filled in, please check it and press Plan). Never plan automatically.
    - **`place_question`:**
-     - Tra quán bằng `MapsSearchService.lookup_place(name, city, category, near=tâm của trip)`.
-     - Không tìm thấy: trả lời "Không tìm thấy trên Google Maps", không lưu gì.
-     - Tìm thấy: lưu vào kho với nguồn `chat`. Nếu đang có trip thì gọi thêm lượt 2 `PlaceAdvice` (`fit`: tốt / tạm / không hợp, `reason`, `day`, `action`: insert / replace, `time`, `replace_index`). Lượt này đưa vào khoảng cách từ quán tới từng hoạt động (code tính bằng haversine) để AI chọn chỗ gần.
-     - Câu trả lời gồm rating, số đánh giá, khoảng cách, lý do, và nút "＋ Thêm vào ngày X, HH:MM". Chưa có trip thì chỉ báo thông tin quán, không có nút.
+     - Look the place up with `MapsSearchService.lookup_place(name, city, category, near=trip center)`.
+     - Not found: reply "Không tìm thấy trên Google Maps" and save nothing.
+     - Found: save to the catalogue with source `chat`. If there is a trip, make a second call, `PlaceAdvice` (`fit`: good / okay / poor, `reason`, `day`, `action`: insert / replace, `time`, `replace_index`). It receives the distance from the place to each activity (haversine, computed in code) so the AI can choose somewhere close.
+     - The reply includes the rating, number of reviews, distance, reason and the "＋ Thêm vào ngày X, HH:MM" button. Without a trip it only gives the place's details, with no button.
    - **`tour_schedule`:**
-     - Tra từng điểm dừng trên Maps, chạy song song tối đa 5 luồng, nối vào trip theo đúng ngày giờ đã cho.
-     - Điểm không tra được vẫn giữ trong lịch nhưng không có tọa độ.
-     - Tính chặng bằng ORS, dùng lại logic hiện có của `_optimize_day`, tách ra thành hàm service để dùng chung.
-     - Tạo trip với `source="uploaded"`, đặt làm trip hiện tại và đổi `?trip=`. Các điểm tra được lưu vào kho với nguồn `tour_upload`.
-     - Trả lời: "Đã tạo trip từ lịch tour: N ngày, M điểm (K điểm chưa tìm thấy trên Google Maps)."
-   - **`place_list`:** tra từng địa điểm, lưu vào kho kèm `meals` và `category`, rồi trả lời "Đã lưu X/Y địa điểm vào kho cho {thành phố}". Chỉ lưu những gì tra được.
-   - **`other`:** trả lời bằng `reply`.
-3. **Bấm nút "Thêm vào lịch":** một hàm thuần `add_place_to_day(day, place, action, time, replace_index)`:
-   - tạo `ItineraryActivity` có tọa độ, rating, số đánh giá, `is_meal` khi là quán ăn;
-   - chèn theo giờ, hoặc thay hoạt động ở `replace_index`;
-   - gọi lại ORS cho ngày đó để có ma trận và chặng mới, xóa gợi ý đổi thứ tự cũ, rồi `update_itinerary`;
-   - lỗi ORS thì vẫn thêm nhưng không có chặng;
-   - nút dùng một lần: bấm rồi thì đổi thành "✓ Đã thêm".
+     - Look up each stop on Maps, with at most 5 parallel threads, and add them to a trip on the given days and times.
+     - Stops that can't be found stay in the itinerary without coordinates.
+     - Compute legs with ORS, reusing the existing logic in `_optimize_day`, extracted into a shared service function.
+     - Create a trip with `source="uploaded"`, make it the current trip and change `?trip=`. Stops that were found are saved to the catalogue with source `tour_upload`.
+     - Reply: "Đã tạo trip từ lịch tour: N ngày, M điểm (K điểm chưa tìm thấy trên Google Maps)." (trip created: N days, M stops, K not found on Google Maps)
+   - **`place_list`:** look up each place, save it to the catalogue with `meals` and `category`, then reply "Đã lưu X/Y địa điểm vào kho cho {city}" (X of Y places saved). Save only what was found.
+   - **`other`:** answer with `reply`.
+3. **Pressing the add button:** a pure function `add_place_to_day(day, place, action, time, replace_index)`:
+   - creates an `ItineraryActivity` with coordinates, rating, number of reviews, and `is_meal` for restaurants;
+   - inserts by time, or replaces the activity at `replace_index`;
+   - calls ORS again for that day to get new matrices and legs, clears old reordering suggestions, then calls `update_itinerary`;
+   - if ORS fails, still adds the place but without legs;
+   - the button works once: after a press it becomes "✓ Đã thêm" (Added).
 
-### Lưu dữ liệu
-- **Chạy 1 lần `docs/supabase_chat.sql`** (idempotent):
-  - `alter table places add column if not exists meals text[] not null default '{}'`, và hàm `upsert_places` cũng ghi `meals`: hợp nhất với nhãn cũ, không ghi đè thành rỗng;
-  - `alter table trip_messages add column if not exists payload jsonb`, dùng cho dữ liệu nút như place, day, action, time, đã bấm hay chưa.
-- **`Place.meals: list[str] = []`** đọc và ghi qua store. Khi `build_candidates` tạo danh sách ứng viên thì hợp nhất `meals` từ kho với nhãn từ bài nghiên cứu, nhờ đó quy tắc bữa sáng dùng được dữ liệu user tự nhập.
-- **`TripStore` thêm** `add_message(trip_id, role, content, payload=None)`, `list_messages(trip_id, limit=50)` và `update_message_payload(id, payload)` cho trạng thái "Đã thêm".
-- **Tin nhắn trước khi có trip** chỉ nằm trong phiên. Khi trip được tạo, từ form hay từ lịch tour, các tin nhắn đó được ghi vào trip. Mở `?trip=` thì nạp cả tin nhắn.
+### Storage
+- **Run `docs/supabase_chat.sql` once** (idempotent):
+  - `alter table places add column if not exists meals text[] not null default '{}'`, and `upsert_places` also writes `meals`, merging with existing labels and never overwriting them with an empty list;
+  - `alter table trip_messages add column if not exists payload jsonb`, for button data such as place, day, action, time and whether it was pressed.
+- **`Place.meals: list[str] = []`** is read and written through the store. When `build_candidates` makes the candidate list, it merges `meals` from the catalogue with labels from the research articles, so the breakfast rule can use data the user entered.
+- **`TripStore` gains** `add_message(trip_id, role, content, payload=None)`, `list_messages(trip_id, limit=50)` and `update_message_payload(id, payload)` for the "Added" state.
+- **Messages sent before there is a trip** live only in the session. When a trip is created, from the form or a tour schedule, they are written to it. Opening `?trip=` loads the messages too.
 
-### Lỗi và giới hạn
-- **LLM lỗi:** hiện một tin nhắn với `friendly_llm_error`, tin nhắn của user vẫn được giữ.
-- **Maps lỗi hoặc không có SerpAPI key:** báo "Chưa tra được Google Maps lúc này".
-- **Ảnh không hợp lệ** (sai định dạng hoặc quá 5 MB): báo ngay, không gọi LLM.
-- **Gemma dự phòng:** đọc ảnh với deadline 180 giây, và hiện cảnh báo dự phòng như ở phần lập lịch.
+### Errors and limits
+- **LLM error:** show a message with `friendly_llm_error`; the user's message is kept.
+- **Maps error or missing SerpAPI key:** show "Chưa tra được Google Maps lúc này" (can't check Google Maps right now).
+- **Invalid image** (wrong format or over 5 MB): say so right away, without calling the LLM.
+- **Gemma fallback:** read images with a 180-second deadline, and show the same fallback warning as in planning.
 
 ## Left to the builder
-- Tên các module mới. Gợi ý: `services/chat_service.py` (điều phối), `services/trip_editor.py` (thêm vào lịch, tính lại ngày), `ui/map_view.py`, `ui/chat_panel.py`, `prompts/chat_prompts.py`, `models/chat_schemas.py`.
-- Nội dung prompt chi tiết, CSS cụ thể, cách xử lý mỗi lần Streamlit chạy lại để nút chỉ có tác dụng một lần.
-- Cách chia các task trong kế hoạch.
+- Names of new modules. Suggested: `services/chat_service.py` (routing), `services/trip_editor.py` (adding to the itinerary, recalculating a day), `ui/map_view.py`, `ui/chat_panel.py`, `prompts/chat_prompts.py`, `models/chat_schemas.py`.
+- Prompt details, exact CSS, and how to handle Streamlit reruns so the button only takes effect once.
+- How to split the plan into tasks.

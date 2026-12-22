@@ -1,57 +1,59 @@
-# Web mới, bước 1: nền tảng và trang Lịch trình chỉ xem
+# New web app, step 1: foundation and read-only itinerary page
 
-> **For agentic workers:** task này do agy thực hiện qua skill `delegate`, từng task một. Steps dùng checkbox (`- [ ]`).
+> **For agentic workers:** agy carries out these tasks through the `delegate` skill, one at a time. Steps use checkboxes (`- [ ]`).
 
-**Goal:** Mở một chuyến đã lưu trên web Next.js mới (danh sách ngày, bản đồ, chuyển ngày kiểu GTA) và đăng nhập được bằng Google, chạy trên Vercel.
+App strings are quoted in Vietnamese, as they appear on screen.
 
-**Architecture:** Một dự án Vercel, hai service: `web/` (Next.js) và `src/` (FastAPI trong package `travel_agent`). `/api/*` vào FastAPI, còn lại vào Next.js. API dùng lại `trip_store`, `trip_codec`. Bản Streamlit không đổi.
+**Goal:** Open a saved trip on the new Next.js web app (list of days, map, GTA-style day changes) and sign in with Google, running on Vercel.
+
+**Architecture:** One Vercel project with two services: `web/` (Next.js) and `src/` (FastAPI inside the `travel_agent` package). `/api/*` goes to FastAPI and everything else to Next.js. The API reuses `trip_store` and `trip_codec`. The Streamlit version doesn't change.
 
 **Tech Stack:** Next.js 16 (App Router, TypeScript), MapLibre GL 5, `@supabase/ssr`, Vitest; FastAPI, PyJWT[crypto], Python 3.13.
 
 **Spec:** `docs/superpowers/specs/2026-12-22-web-app-editable-trips-design.md`
 
-## Phạm vi của bước này
+## Scope of this step
 
-Có: đọc chuyến, danh sách ngày, bản đồ, đăng nhập, link `?trip=` cũ, đo thời gian tạo lịch.
-Chưa có: sửa (bước 2), chia sẻ và phân quyền (bước 3), trang chủ và Dùng thử (bước 4), chat và .ics (bước 5).
-Chi tiết địa điểm xổ xuống chuyển sang bước 2, vì nó gọi SerpAPI. **Bước 1 không gọi SerpAPI lần nào.**
-Bước 2 tới 6 có kế hoạch riêng, viết khi bước trước xong.
+Included: reading trips, list of days, map, sign-in, old `?trip=` links, measuring planning time.
+Not yet: editing (step 2), sharing and permissions (step 3), home page and trial version (step 4), chat and .ics (step 5).
+Expandable place details move to step 2, because they call SerpAPI. **Step 1 never calls SerpAPI.**
+Steps 2 to 6 get their own plans, each written when the previous step is done.
 
 ## Global Constraints
 
-- Không gọi SerpAPI thật, trong test lẫn khi thử tay.
-- Không sửa `app.py`, `requirements.txt` ở gốc, và `src/travel_agent/ui/`.
-- `SUPABASE_SERVICE_KEY` và mọi key AI chỉ có ở service Python. Biến `NEXT_PUBLIC_*` chỉ gồm URL Supabase và publishable key.
-- Không in, log hay trả key, token, `owner_email` ra ngoài.
-- Chữ trên giao diện là tiếng Việt, không emoji trang trí. Màu: `#1f6f5c`, `#f4a83a`, `#f7f5ef`; màu từng ngày chép từ `DAY_COLORS` (`ui/trip_board.py:47`).
-- Python thụt bằng tab như code hiện có.
-- Không copy code của TREK (AGPL).
-- agy không commit, push hay deploy. Claude hỏi chủ dự án trước khi commit.
-- Test Python: `PYTHONPATH=src .venv/Scripts/python.exe -m pytest -q` (mốc: 305 passed, 3 xfailed). Test web: `npm test` trong `web/`.
+- No real SerpAPI calls, in tests or when trying things by hand.
+- Don't edit `app.py`, the root `requirements.txt` or `src/travel_agent/ui/`.
+- `SUPABASE_SERVICE_KEY` and all AI keys exist only in the Python service. `NEXT_PUBLIC_*` variables hold only the Supabase URL and publishable key.
+- Never print, log or return keys, tokens or `owner_email`.
+- Interface text is in Vietnamese, with no decorative emoji. Colors: `#1f6f5c`, `#f4a83a`, `#f7f5ef`; day colors copied from `DAY_COLORS` (`ui/trip_board.py:47`).
+- Python is indented with tabs, like the existing code.
+- Don't copy TREK's code (AGPL).
+- agy doesn't commit, push or deploy. Claude asks the project owner before committing.
+- Python tests: `PYTHONPATH=src .venv/Scripts/python.exe -m pytest -q` (baseline: 305 passed, 3 xfailed). Web tests: `npm test` in `web/`.
 
 ## Review Focus
 
-1. Chuyến cũ thiếu trường (không tọa độ, giờ, ảnh, `legs`): trang vẫn hiện, không trắng. (Task 3, 4)
-2. Bấm đổi ngày liên tục: dừng đúng ở ngày bấm sau cùng. (Task 4)
-3. Link sai hoặc chuyến đã xóa: báo rõ, khác với lỗi mạng. (Task 1, 3)
-4. Token hết hạn, sai dự án, hoặc ký kiểu khác: trả 401, không trả 500. (Task 2)
-5. Đăng nhập xong phải quay lại đúng chuyến đang xem, và không bị dẫn sang web khác. (Task 5)
+1. Old trips with missing fields (no coordinates, times, photos or `legs`): the page still shows, not blank. (Tasks 3, 4)
+2. Changing days repeatedly: stops on the last day clicked. (Task 4)
+3. A wrong link or deleted trip: a clear message, different from a network error. (Tasks 1, 3)
+4. A token that is expired, from the wrong project or signed another way: returns 401, not 500. (Task 2)
+5. After signing in, return to the trip being viewed, and never get sent to another site. (Task 5)
 
-## Cấu trúc file
+## File structure
 
 ```
-vercel.json                          định tuyến hai service
-src/requirements.txt                 thư viện cho API, không có Streamlit
+vercel.json                          routes the two services
+src/requirements.txt                 API libraries, without Streamlit
 src/.python-version                  3.13
-src/travel_agent/api/app.py          tạo FastAPI app, gắn router
-src/travel_agent/api/deps.py         settings, trip store, người dùng hiện tại
-src/travel_agent/api/trips.py        đọc chuyến
-src/travel_agent/api/auth.py         kiểm tra token Supabase
-scripts/measure_plan.py              đo thời gian tạo lịch
-tests/conftest.py                    chặn SerpAPI trong toàn bộ test
-web/app/page.tsx                     trang tạm, chuyển link ?trip= cũ
-web/app/trip/[id]/page.tsx           trang Lịch trình
-web/app/auth/callback/route.ts       nhận kết quả đăng nhập
+src/travel_agent/api/app.py          creates the FastAPI app, attaches routers
+src/travel_agent/api/deps.py         settings, trip store, current user
+src/travel_agent/api/trips.py        reads trips
+src/travel_agent/api/auth.py         checks Supabase tokens
+scripts/measure_plan.py              measures planning time
+tests/conftest.py                    blocks SerpAPI in every test
+web/app/page.tsx                     temporary page, forwards old ?trip= links
+web/app/trip/[id]/page.tsx           itinerary page
+web/app/auth/callback/route.ts       receives the sign-in result
 web/components/{DayTabs,DayList,TripMap,AuthButton}.tsx
 web/lib/{api,trip,mapCamera,nextPath}.ts
 web/lib/supabase/{client,server,proxy}.ts, web/proxy.ts
@@ -59,7 +61,7 @@ web/lib/supabase/{client,server,proxy}.ts, web/proxy.ts
 
 ---
 
-### Task 1: API đọc chuyến đi
+### Task 1: API for reading trips
 
 **Files:** Create `src/requirements.txt`, `src/.python-version`, `src/travel_agent/api/{__init__,app,deps,trips}.py`, `tests/conftest.py`, `tests/test_api_trips.py`
 
@@ -67,12 +69,12 @@ web/lib/supabase/{client,server,proxy}.ts, web/proxy.ts
 - Consumes: `SupabaseTripStore(url, key).get(trip_id) -> tuple[TripRequest, Itinerary] | None`, `request_to_dict`, `itinerary_to_dict`, `Settings.load()`
 - Produces:
   - `travel_agent.api.app:app`
-  - `deps.get_trip_store() -> TripStore` (FastAPI dependency, test thay bằng `app.dependency_overrides`)
+  - `deps.get_trip_store() -> TripStore` (FastAPI dependency, replaced in tests with `app.dependency_overrides`)
   - `GET /api/health` → `{"status": "ok"}`
   - `GET /api/trips/{trip_id}` → `{"id": str, "request": {...}, "itinerary": {...}}`
 
-- [ ] **Step 1: `tests/conftest.py`** có fixture `autouse` thay `socket.getaddrinfo`; host chứa `serpapi` thì ném `RuntimeError("SerpAPI bị chặn trong test")`, host khác đi qua bình thường.
-- [ ] **Step 2: Viết test fail** trong `tests/test_api_trips.py`, dùng `InMemoryTripStore`:
+- [ ] **Step 1: `tests/conftest.py`** has an `autouse` fixture replacing `socket.getaddrinfo`; a host containing `serpapi` raises `RuntimeError("SerpAPI bị chặn trong test")`, other hosts pass through as usual.
+- [ ] **Step 2: Write failing tests** in `tests/test_api_trips.py`, using `InMemoryTripStore`:
 
 ```python
 def test_serpapi_is_blocked():
@@ -97,27 +99,27 @@ def test_unknown_trip_is_404(client, trip_id):
 def test_store_failure_is_503_without_internals(failing_client):
 	response = failing_client.get(f"/api/trips/{uuid.uuid4()}")
 	assert response.status_code == 503
-	assert "secret-host" not in response.text  # lỗi giả của store chứa chuỗi này
+	assert "secret-host" not in response.text  # the store's fake error contains this string
 ```
 
-- [ ] **Step 3: Chạy test**, phải fail vì chưa có `travel_agent.api`.
-- [ ] **Step 4: Viết API.** Bỏ `duration_matrix` và `distance_matrix` khỏi từng ngày trước khi trả. Lỗi store: log loại lỗi, trả 503 `"Chưa tải được chuyến đi, thử lại sau."`. 404: `"Không tìm thấy chuyến đi này."`. Đặt route `def` thường, vì store dùng httpx đồng bộ. Tắt `/docs`, `/redoc`, `/openapi.json`.
-- [ ] **Step 5: `src/requirements.txt`**: `fastapi`, `PyJWT[crypto]`, `agno>=2.2.10`, `openai`, `tavily-python`, `google-search-results`, `icalendar`, `python-dotenv`, `langgraph`, `httpx`, `trafilatura`. Cài thêm `fastapi` và `uvicorn` vào `.venv`.
-- [ ] **Step 6: Chạy lại toàn bộ test.** Mong đợi: không test cũ nào fail.
+- [ ] **Step 3: Run the tests**; they must fail because `travel_agent.api` doesn't exist yet.
+- [ ] **Step 4: Write the API.** Remove `duration_matrix` and `distance_matrix` from each day before returning. Store errors: log the error type and return 503 `"Chưa tải được chuyến đi, thử lại sau."`. 404: `"Không tìm thấy chuyến đi này."`. Use plain `def` routes, because the store uses synchronous httpx. Turn off `/docs`, `/redoc`, `/openapi.json`.
+- [ ] **Step 5: `src/requirements.txt`**: `fastapi`, `PyJWT[crypto]`, `agno>=2.2.10`, `openai`, `tavily-python`, `google-search-results`, `icalendar`, `python-dotenv`, `langgraph`, `httpx`, `trafilatura`. Also install `fastapi` and `uvicorn` in `.venv`.
+- [ ] **Step 6: Run the whole test suite again.** Expected: no existing test fails.
 
-### Task 2: Kiểm tra đăng nhập ở API
+### Task 2: Checking sign-in in the API
 
 **Files:** Create `src/travel_agent/api/auth.py`, `tests/test_api_auth.py`; Modify `api/app.py`, `api/deps.py`
 
 **Interfaces:**
 - Produces:
   - `@dataclass(frozen=True) class User: id: str; email: str`
-  - `verify_token(token: str, *, signing_key, issuer: str) -> User`, ném `InvalidToken`
-  - `deps.optional_user() -> User | None`: không có header thì `None`, token sai thì 401
-  - `deps.require_user() -> User`: không có thì 401 `"Bạn cần đăng nhập."`
+  - `verify_token(token: str, *, signing_key, issuer: str) -> User`, raises `InvalidToken`
+  - `deps.optional_user() -> User | None`: `None` without a header, 401 for a bad token
+  - `deps.require_user() -> User`: 401 `"Bạn cần đăng nhập."` when there is none
   - `GET /api/me` → `{"email": str}`
 
-- [ ] **Step 1: Viết test fail**, tự tạo cặp khóa ES256 trong test:
+- [ ] **Step 1: Write failing tests**, creating an ES256 key pair in the test:
 
 ```python
 def test_valid_token_returns_lowercase_email(): ...   # "A@Gmail.com" -> "a@gmail.com"
@@ -127,32 +129,32 @@ def test_bad_token_is_401(bad): ...
 def test_jwks_unreachable_is_503(): ...
 ```
 
-- [ ] **Step 2: Viết code** với `jwt.PyJWKClient(f"{SUPABASE_URL}/auth/v1/.well-known/jwks.json")`, giữ một client dùng chung. Chỉ nhận `ES256`, `RS256`; `audience="authenticated"`; `issuer=f"{SUPABASE_URL}/auth/v1"`; bắt buộc có `exp`, `sub`, `email`.
-- [ ] **Step 3: Chạy test**, pass hết.
+- [ ] **Step 2: Write the code** with `jwt.PyJWKClient(f"{SUPABASE_URL}/auth/v1/.well-known/jwks.json")`, keeping one shared client. Accept only `ES256`, `RS256`; `audience="authenticated"`; `issuer=f"{SUPABASE_URL}/auth/v1"`; require `exp`, `sub`, `email`.
+- [ ] **Step 3: Run the tests**; all pass.
 
-### Task 3: Trang Lịch trình, phần danh sách
+### Task 3: Itinerary page, the list
 
-**Files:** Create `web/` bằng `create-next-app` (TypeScript, App Router, ESLint, không Tailwind), `web/lib/{api,trip}.ts`, `web/components/{DayTabs,DayList}.tsx`, `web/app/page.tsx`, `web/app/trip/[id]/page.tsx`, `web/lib/trip.test.ts`, `web/components/DayList.test.tsx`; Modify `.gitignore` (`web/node_modules/`, `web/.next/`, `web/.env*.local`, `.vercel/`)
+**Files:** Create `web/` with `create-next-app` (TypeScript, App Router, ESLint, no Tailwind), `web/lib/{api,trip}.ts`, `web/components/{DayTabs,DayList}.tsx`, `web/app/page.tsx`, `web/app/trip/[id]/page.tsx`, `web/lib/trip.test.ts`, `web/components/DayList.test.tsx`; Modify `.gitignore` (`web/node_modules/`, `web/.next/`, `web/.env*.local`, `.vercel/`)
 
 **Interfaces:**
 - Consumes: `GET /api/trips/{id}`
 - Produces:
-  - `web/lib/trip.ts`: kiểu `Trip`, `Day`, `Activity`, `Leg = [minutes: number, km: number] | null` khớp `trip_codec.py`; `type DaySelection = number | "all"`; `parseTrip(json: unknown): Trip`
+  - `web/lib/trip.ts`: types `Trip`, `Day`, `Activity`, `Leg = [minutes: number, km: number] | null` matching `trip_codec.py`; `type DaySelection = number | "all"`; `parseTrip(json: unknown): Trip`
   - `loadTrip(id: string): Promise<{ status: "ok"; trip: Trip } | { status: "missing" } | { status: "error" }>`
   - `<DayTabs days selected onSelect />`, `<DayList trip selected activeKey onActivate />`; `activityKey(day: number, index: number): string` → `"2-0"`
 
-- [ ] **Step 1: Viết test fail:**
-  - `parseTrip` với hoạt động chỉ có `title`: không ném lỗi, `start_time` là `undefined`, `legs` là `[]`.
-  - `DayList` của hoạt động đó: có tên, không có chữ `undefined`, `null`, `NaN`.
-  - `DayList` với `legs: [[12, 3.4]]`: hiện `12 phút · 3.4 km` giữa hai điểm.
-  - `warnings` của ngày được hiện.
-  - `loadTrip`: 404 → `missing`; 503 và mất mạng → `error`.
-- [ ] **Step 2: Viết code.** Đổi ngày chỉ đổi state ở trình duyệt, không tải lại dữ liệu. `missing`: "Không tìm thấy chuyến đi này. Có thể link sai hoặc chuyến đã bị xóa." `error`: "Chưa tải được chuyến đi." kèm nút "Thử lại".
-- [ ] **Step 3: Trang `/`**: có `?trip=<uuid hợp lệ>` thì chuyển sang `/trip/<uuid>`; nếu không thì hiện tên app và dòng "Trang chủ đang được làm."
-- [ ] **Step 4: Chạy local.** `next.config.ts` chuyển `/api/*` về `http://127.0.0.1:8000` chỉ khi `NODE_ENV` là `development`. Thêm vào `.claude/launch.json` hai cấu hình: `web` cổng 3000 và `api` (`uvicorn travel_agent.api.app:app --app-dir src --port 8000`). File này không commit.
-- [ ] **Step 5: Kiểm tra:** `npm test`, `npm run lint`, `npm run build` đều pass.
+- [ ] **Step 1: Write failing tests:**
+  - `parseTrip` with an activity that only has `title`: doesn't throw, `start_time` is `undefined`, `legs` is `[]`.
+  - `DayList` for that activity: shows the name, and never the text `undefined`, `null` or `NaN`.
+  - `DayList` with `legs: [[12, 3.4]]`: shows `12 phút · 3.4 km` between the two stops.
+  - The day's `warnings` are shown.
+  - `loadTrip`: 404 → `missing`; 503 and no network → `error`.
+- [ ] **Step 2: Write the code.** Changing days only changes browser state and doesn't reload data. `missing`: "Không tìm thấy chuyến đi này. Có thể link sai hoặc chuyến đã bị xóa." `error`: "Chưa tải được chuyến đi." with a "Thử lại" (Try again) button.
+- [ ] **Step 3: The `/` page**: with `?trip=<valid uuid>`, redirect to `/trip/<uuid>`; otherwise show the app name and the line "Trang chủ đang được làm."
+- [ ] **Step 4: Run locally.** `next.config.ts` forwards `/api/*` to `http://127.0.0.1:8000` only when `NODE_ENV` is `development`. Add two configurations to `.claude/launch.json`: `web` on port 3000 and `api` (`uvicorn travel_agent.api.app:app --app-dir src --port 8000`). Don't commit this file.
+- [ ] **Step 5: Check:** `npm test`, `npm run lint`, `npm run build` all pass.
 
-### Task 4: Bản đồ và chuyển ngày kiểu GTA
+### Task 4: Map and GTA-style day changes
 
 **Files:** Create `web/lib/mapCamera.ts`, `web/lib/mapCamera.test.ts`, `web/components/TripMap.tsx`; Modify `web/app/trip/[id]/page.tsx`
 
@@ -161,35 +163,35 @@ def test_jwks_unreachable_is_503(): ...
 - Produces:
   - `type Pin = { key: string; day: number; order: number; lat: number; lon: number; title: string; color: string }`
   - `pinsForDay(trip: Trip, selected: DaySelection): Pin[]`
-  - `runDayTransition(map: MapLike, from: Pin[], to: Pin[], opts: { reducedMotion: boolean; onReveal: () => void }): () => void`, giá trị trả về là hàm hủy
+  - `runDayTransition(map: MapLike, from: Pin[], to: Pin[], opts: { reducedMotion: boolean; onReveal: () => void }): () => void`, which returns a cancel function
   - `<TripMap trip selected activeKey onActivate />`
 
-- [ ] **Step 1: Viết test fail** với map giả và đồng hồ giả:
-  - `pinsForDay` bỏ điểm thiếu tọa độ, giữ đúng số thứ tự của điểm còn lại.
-  - Chuyển ngày bình thường gọi lần lượt: `easeTo` 650 ms, `onReveal` ở 650 ms, `flyTo` 900 ms ở 800 ms, `easeTo` về `pitch: 0` 400 ms ở 1700 ms.
-  - Gọi hàm hủy ở 700 ms: không còn lệnh nào chạy sau đó.
-  - `reducedMotion: true`: chỉ một lệnh nhảy thẳng, không hẹn giờ.
-  - `to` rỗng: không gọi lệnh camera nào, vẫn gọi `onReveal`.
-- [ ] **Step 2: Viết code**, lấy số liệu và thứ tự từ `state.runGtaDayTransition` (`ui/trip_board.py:2725`). Nền bản đồ: cùng URL OpenFreeMap như bản cũ. Tạo map một lần, đổi ngày không tạo lại. Tháo component thì hủy hoạt cảnh và gọi `map.remove()`.
-- [ ] **Step 3: Nối danh sách và bản đồ:** bấm thẻ thì ghim nổi lên và bản đồ lướt tới; bấm ghim thì thẻ cuộn vào tầm nhìn. Bản đồ lỗi thì danh sách vẫn dùng được, chỗ bản đồ ghi "Không tải được bản đồ."
-- [ ] **Step 4: Bố cục:** từ 900 px trở lên danh sách trái, bản đồ phải. Dưới 900 px bản đồ ở trên, danh sách ở dưới, không cuộn ngang.
-- [ ] **Step 5: Kiểm tra:** `npm test`, `npm run build` pass.
+- [ ] **Step 1: Write failing tests** with a fake map and fake clock:
+  - `pinsForDay` drops stops without coordinates and keeps the right numbers for the rest.
+  - A normal day change calls, in order: `easeTo` 650 ms, `onReveal` at 650 ms, `flyTo` 900 ms at 800 ms, `easeTo` to `pitch: 0` 400 ms at 1700 ms.
+  - Calling cancel at 700 ms: nothing runs after that.
+  - `reducedMotion: true`: a single direct jump, no timers.
+  - Empty `to`: no camera calls, but `onReveal` is still called.
+- [ ] **Step 2: Write the code**, taking values and order from `state.runGtaDayTransition` (`ui/trip_board.py:2725`). Basemap: the same OpenFreeMap URL as the old version. Create the map once and don't recreate it when the day changes. On unmount, cancel the animation and call `map.remove()`.
+- [ ] **Step 3: Connect the list and map:** clicking a card raises its pin and glides the map there; clicking a pin scrolls its card into view. If the map fails, the list still works and the map area says "Không tải được bản đồ."
+- [ ] **Step 4: Layout:** from 900 px up, list on the left and map on the right. Below 900 px, map on top and list below, with no horizontal scrolling.
+- [ ] **Step 5: Check:** `npm test`, `npm run build` pass.
 
-### Task 5: Đăng nhập Google
+### Task 5: Google sign-in
 
 **Files:** Create `web/lib/supabase/{client,server,proxy}.ts`, `web/proxy.ts`, `web/lib/nextPath.ts`, `web/lib/nextPath.test.ts`, `web/app/auth/callback/route.ts`, `web/components/AuthButton.tsx`, `web/.env.example`; Modify `web/app/layout.tsx`, `web/lib/api.ts`
 
 **Interfaces:**
 - Consumes: `GET /api/me`
-- Produces: `safeNextPath(value: string | null): string`; `apiFetch(path: string, init?: RequestInit): Promise<Response>` gắn `Authorization: Bearer` khi đã đăng nhập
+- Produces: `safeNextPath(value: string | null): string`; `apiFetch(path: string, init?: RequestInit): Promise<Response>`, which adds `Authorization: Bearer` when signed in
 
-- [ ] **Step 1: Test fail cho `safeNextPath`:** `"/trip/abc?x=1"` giữ nguyên; `null`, `""`, `"https://evil.com"`, `"//evil.com"`, `"/\\evil.com"`, `"trip/abc"` đều trả `"/"`.
-- [ ] **Step 2: Viết code** theo hướng dẫn Next.js của Supabase (`docs/guides/auth/server-side/creating-a-client`). `proxy.ts` chỉ làm mới phiên bằng `getClaims()`, **không** chuyển người chưa đăng nhập đi đâu, vì xem chuyến không cần đăng nhập. Matcher bỏ qua `/api`.
-- [ ] **Step 3: `AuthButton`:** chưa đăng nhập hiện "Đăng nhập"; đã đăng nhập hiện email và "Đăng xuất". Gọi `signInWithOAuth({ provider: "google" })` với `redirectTo` là `/auth/callback?next=<đường dẫn hiện tại>`. Lỗi ở callback thì về lại trang cũ với dòng "Đăng nhập chưa thành công, thử lại."
-- [ ] **Step 4: `web/.env.example`** chỉ có tên biến: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. Thiếu biến thì trang xem chuyến vẫn chạy, chỉ ẩn nút đăng nhập.
-- [ ] **Step 5: Kiểm tra:** `npm test`, `npm run build` pass, cả khi không có biến môi trường.
+- [ ] **Step 1: Failing tests for `safeNextPath`:** `"/trip/abc?x=1"` stays the same; `null`, `""`, `"https://evil.com"`, `"//evil.com"`, `"/\\evil.com"`, `"trip/abc"` all return `"/"`.
+- [ ] **Step 2: Write the code** following Supabase's Next.js guide (`docs/guides/auth/server-side/creating-a-client`). `proxy.ts` only refreshes the session with `getClaims()` and does **not** redirect signed-out visitors, because viewing a trip needs no sign-in. The matcher skips `/api`.
+- [ ] **Step 3: `AuthButton`:** signed out shows "Đăng nhập" (Sign in); signed in shows the email and "Đăng xuất" (Sign out). Call `signInWithOAuth({ provider: "google" })` with `redirectTo` set to `/auth/callback?next=<current path>`. If the callback fails, go back to the previous page with "Đăng nhập chưa thành công, thử lại."
+- [ ] **Step 4: `web/.env.example`** has variable names only: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. Without them the trip page still works and only the sign-in button is hidden.
+- [ ] **Step 5: Check:** `npm test`, `npm run build` pass, including without the environment variables.
 
-### Task 6: Đưa lên Vercel và đo thời gian tạo lịch
+### Task 6: Deploy to Vercel and measure planning time
 
 **Files:** Create `vercel.json`, `scripts/measure_plan.py`; Modify `README.md`
 
@@ -213,43 +215,43 @@ def test_jwks_unreachable_is_503(): ...
 }
 ```
 
-- [ ] **Step 2: `scripts/measure_plan.py --destination "Vũng Tàu" --days 3`** tạo lịch bằng kho địa điểm Supabase với `serpapi_api_key=""` và `trial_serpapi_api_key=""`, không lưu chuyến, in số giây từng bước (`on_step`) và tổng. Script từ chối chạy nếu key SerpAPI chưa rỗng.
-- [ ] **Step 3: Claude chạy script** một lần cho 3 ngày, một lần cho 7 ngày, rồi cộng thêm các mức chờ tối đa trong `Settings` (`llm_plan_timeout` 60 giây, `llm_fallback_timeout` 180 giây) để ra trường hợp xấu nhất. Xấu nhất trên 240 giây thì kế hoạch bước 4 phải chia việc tạo lịch thành nhiều lượt gọi. Ghi số đo vào cuối file này.
-- [ ] **Step 4: README** thêm mục chạy web mới ở máy và danh sách biến môi trường, chỉ ghi tên biến.
-- [ ] **Step 5: Chủ dự án làm** (Claude hướng dẫn từng bước, không nhập key thay):
-  1. Tạo dự án Vercel từ repo, thư mục gốc là gốc repo, preset "Services".
-  2. Nhập biến môi trường: `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. Các key AI để tới bước 4.
-  3. Supabase: bật Google trong Authentication, chuyển sang JWT signing keys nếu đang dùng khóa kiểu cũ, thêm địa chỉ Vercel và `http://localhost:3000/**` vào Redirect URLs.
-  4. Google Cloud: thêm địa chỉ callback mà Supabase hiển thị.
-- [ ] **Step 6: Claude kiểm tra bản trên Vercel.** Services đang là bản Beta. Nếu build không chạy được với cấu hình trên thì chuyển sang hai dự án Vercel, `web` dùng rewrite tới địa chỉ của `api`; code không đổi.
+- [ ] **Step 2: `scripts/measure_plan.py --destination "Vũng Tàu" --days 3`** plans with the Supabase place catalogue and `serpapi_api_key=""`, `trial_serpapi_api_key=""`, doesn't save the trip, and prints the seconds for each step (`on_step`) and in total. The script refuses to run if the SerpAPI keys are not empty.
+- [ ] **Step 3: Claude runs the script** once for 3 days and once for 7 days, then adds the maximum waits in `Settings` (`llm_plan_timeout` 60 seconds, `llm_fallback_timeout` 180 seconds) to get the worst case. If the worst case is over 240 seconds, the step 4 plan must split planning into several calls. Record the measurements at the end of this file.
+- [ ] **Step 4: README** gets a section on running the new web app locally and a list of environment variables, names only.
+- [ ] **Step 5: The project owner does this** (Claude guides each step and never enters keys for them):
+  1. Create a Vercel project from the repo, with the repo root as the root directory and the "Services" preset.
+  2. Enter the environment variables: `SUPABASE_URL`, `SUPABASE_SERVICE_KEY`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. The AI keys wait until step 4.
+  3. Supabase: turn on Google in Authentication, switch to JWT signing keys if the old key type is in use, and add the Vercel address and `http://localhost:3000/**` to Redirect URLs.
+  4. Google Cloud: add the callback address that Supabase shows.
+- [ ] **Step 6: Claude checks the version on Vercel.** Services is in Beta. If the build doesn't work with the configuration above, switch to two Vercel projects, with `web` using a rewrite to the `api` address; the code doesn't change.
 
-## Claude nghiệm thu bước 1
+## Claude's acceptance checks for step 1
 
-- [ ] Tự chạy test Python và web.
-- [ ] Trên trình duyệt với chuyến Vũng Tàu đã lưu: 1440x900 và 375x812, đổi ngày nhanh nhiều lần, bấm thẻ và ghim, link sai, `/?trip=<id>`.
-- [ ] Đăng nhập, quay lại đúng chuyến, `/api/me` trả đúng email, đăng xuất. Chủ dự án tự đăng nhập.
-- [ ] Mã gửi xuống trình duyệt không chứa `SUPABASE_SERVICE_KEY`.
-- [ ] Bản Streamlit vẫn mở được.
+- [ ] Run the Python and web tests.
+- [ ] In the browser with the saved Vũng Tàu trip: 1440x900 and 375x812, change days quickly many times, click cards and pins, a wrong link, `/?trip=<id>`.
+- [ ] Sign in, return to the same trip, `/api/me` returns the right email, sign out. The project owner signs in themselves.
+- [ ] The code sent to the browser doesn't contain `SUPABASE_SERVICE_KEY`.
+- [ ] The Streamlit version still opens.
 
-## Số đo thời gian tạo lịch
+## Planning time measurements
 
-Đo ngày 2026-12-22 ở máy local, Vũng Tàu, kho địa điểm đã lưu, không gọi SerpAPI. Khi có gọi SerpAPI sẽ lâu hơn.
+Measured on 2026-12-22 on a local machine, Vũng Tàu, with the saved place catalogue and no SerpAPI calls. Runs that call SerpAPI take longer.
 
-| Bước | 3 ngày | 7 ngày |
+| Step | 3 days | 7 days |
 |---|---|---|
-| Nghiên cứu | 18,2s | 34,5s |
-| Lấy địa điểm | 2,6s | 1,5s |
-| Lập lịch | 19,2s | 44,8s |
-| Tính đường đi | 11,2s | 17,6s |
-| Tổng | 51,1s | 98,4s |
+| Research | 18.2s | 34.5s |
+| Collect places | 2.6s | 1.5s |
+| Plan the itinerary | 19.2s | 44.8s |
+| Work out routes | 11.2s | 17.6s |
+| Total | 51.1s | 98.4s |
 
-Cả hai lần Gemini đều có lượt báo quá tải (503) và phải thử lại. Lần 7 ngày, hai câu trả lời lập lịch đầu bị cắt giữa chừng.
+In both runs Gemini reported being overloaded (503) at times and had to be retried. In the 7-day run, the first two planning answers were cut off partway.
 
-Xấu nhất: riêng bước lập lịch có thể chờ 4 lần x 60 giây rồi thêm model dự phòng 180 giây, vượt 300 giây. Vì vậy bước 4 phải chia việc tạo lịch thành nhiều lượt gọi.
+Worst case: the planning step alone can wait 4 x 60 seconds and then 180 seconds for the fallback model, which is over 300 seconds. Step 4 therefore has to split planning into several calls.
 
-## Khác với kế hoạch
+## Differences from the plan
 
-- Không làm `apiFetch` ở bước này, vì chưa có gì trên web cần gửi token. Chuyển sang bước 2.
-- Khoảng cách viết kiểu Việt Nam: "12 phút, 3,4 km".
-- Script đo thay Google Maps bằng bản giả thay vì để trống key, vì key trống thì app bỏ luôn kho địa điểm.
-- Chủ dự án yêu cầu Claude tự code, không giao agy.
+- `apiFetch` was not built in this step, because nothing on the web needs to send a token yet. Moved to step 2.
+- Distances use Vietnamese formatting: "12 phút, 3,4 km".
+- The measuring script replaces Google Maps with a fake instead of leaving the key empty, because with an empty key the app skips the place catalogue altogether.
+- The project owner asked Claude to write the code itself instead of delegating to agy.
