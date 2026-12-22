@@ -46,8 +46,17 @@ export function useExtras(tripId: string, enabled: boolean) {
     status,
     load,
     add: (drafts: Draft[]) => settle(addExtras(tripId, drafts), ({ items: made }) => setItems((all) => [...all, ...made])),
-    change: (item: Extra) =>
-      settle(changeExtra(tripId, item), (saved) => setItems((all) => all.map((old) => (old.id === saved.id ? saved : old)))),
+    /** Shown at once. When it fails the list is loaded again, and put back by hand in case that fails too. */
+    change: (item: Extra) => {
+      const before = items.find((old) => old.id === item.id);
+      const swap = (was: Extra, now: Extra) => setItems((all) => all.map((old) => (old === was ? now : old)));
+      if (before) swap(before, item);
+      // Changed again meanwhile, the newer one stays.
+      return settle(changeExtra(tripId, item), (saved) => swap(item, saved)).then((problem) => {
+        if (problem && before) swap(item, before);
+        return problem;
+      });
+    },
     remove: (id: string) => settle(deleteExtra(tripId, id), () => setItems((all) => all.filter((item) => item.id !== id))),
     changePeople: (wanted: number) => {
       const before = people;

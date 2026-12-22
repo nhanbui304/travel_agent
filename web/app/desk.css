@@ -133,6 +133,27 @@
 .cost-missing { font-size: 15px; line-height: 1.7; }
 .cost-missing .link { text-align: left; }
 
+/* Packing list */
+.packing h2:focus { outline: 0; }
+.pack-road { height: 14px; margin-top: 10px; border-radius: 7px; background: var(--line); overflow: hidden; }
+/* The stretch of road that is done. */
+.pack-road span { display: block; height: 100%; border-radius: 7px; background: repeating-linear-gradient(90deg, #fff 0 14px, transparent 14px 28px) left / 100% 2.500px no-repeat, var(--asphalt); transition: width .4s var(--settle); }
+.packing h3 { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font: 700 23px/1.15 var(--sign-font); overflow-wrap: anywhere; }
+.packing h3 span { flex: none; color: var(--soft); font-weight: 600; font-size: 19px; }
+.desk .pack-list { gap: 0; padding: 4px 0; border-radius: 12px; background: #fff; }
+.pack-list:empty { display: none; }
+.pack-list li { display: flex; align-items: center; }
+.pack-list label { display: flex; flex: 1; align-items: center; gap: 12px; min-width: 0; min-height: 44px; padding: 6px 0 6px 14px; font-size: 16px; line-height: 1.35; overflow-wrap: anywhere; cursor: pointer; }
+.pack-list input { flex: none; width: 21px; height: 21px; accent-color: var(--sign); }
+.pack-list .is-done { color: var(--soft); text-decoration: line-through; text-decoration-thickness: 1.5px; }
+.pack-list button { display: grid; flex: none; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 8px; background: none; color: var(--soft); }
+.pack-list button svg { width: 13px; height: 13px; }
+.pack-list button:hover { background: var(--hover); color: var(--ink); }
+.pack-add { display: flex; gap: 8px; margin-top: 8px; }
+.pack-add input { flex: 1; min-width: 0; min-height: 44px; padding: 0 14px; border: 1.5px dashed var(--field); border-radius: 9px; background: none; font-size: 16px; }
+.pack-add input:focus { border-style: solid; background: #fff; }
+.pack-undo { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 10px 14px; border-radius: 9px; background: #E0EAF2; font-size: 15px; }
+
 /* Rooms on the map. White, because the coloured signs are the stops. */
 .pin-side { position: relative; display: flex; flex-direction: column; align-items: center; padding: 0 0 7px; border: 0; background: none; color: var(--ink); filter: drop-shadow(0 2px 3px rgb(20 32 43 / .4)); }
 .pin-side::after { content: ""; position: absolute; bottom: 1px; left: 50%; width: 12px; height: 7px; background: #fff; clip-path: polygon(0 0, 100% 0, 50% 100%); transform: translateX(-50%); }
@@ -175,6 +196,11 @@
 .loved strong { font: 700 20px/1.15 var(--sign-font); overflow-wrap: anywhere; }
 
 /* No room for the words next to the button on the right. */
+@media (hover: hover) {
+  .pack-list button { opacity: 0; }
+  .pack-list li:hover button, .pack-list button:focus-visible { opacity: 1; }
+}
+
 @media (max-width: 1120px) and (min-width: 821px), (max-width: 339px) {
   .kind-filter.is-map span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .kind-filter.is-map button { padding: 4px 11px; }

@@ -59,6 +59,7 @@ import { Dots, Mark } from "./icons";
 import KeepTrip from "./KeepTrip";
 import KindFilter from "./KindFilter";
 import Menu from "./Menu";
+import Packing from "./Packing";
 import PartTabs, { type Part } from "./PartTabs";
 import ShareDialog from "./ShareDialog";
 import SoundToggle from "./SoundToggle";
@@ -78,6 +79,7 @@ const FEW_STOPS = 4;
 const PRIVATE_PARTS: Record<Exclude<Part, "plan">, string> = {
   bookings: "Vé máy bay, khách sạn, bàn ăn đã đặt để chung một chỗ với lịch, tìm phòng và vé ngay tại đây.",
   costs: "App cộng giá các điểm, vé và phòng thành số tiền dự kiến cho mỗi người.",
+  packing: "Danh sách đồ mang soạn theo nơi đến, thời tiết và cách đi lại, xếp món nào đánh dấu món đó.",
 };
 
 type Props = {
@@ -644,7 +646,7 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
             {part !== "plan" && keepsExtras && extras.status === "loading" && <p className="desk-empty">Đang tải…</p>}
             {part !== "plan" && keepsExtras && extras.status === "failed" && (
               <div className="desk" role="alert">
-                <p>Chưa tải được đặt chỗ và chi phí. Lịch trình vẫn dùng bình thường.</p>
+                <p>Chưa tải được phần này. Lịch trình vẫn dùng bình thường.</p>
                 <div className="form-actions">
                   <button type="button" className="quiet" onClick={extras.load}>
                     Thử lại
@@ -670,6 +672,7 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
             {ready && part === "costs" && (
               <Costs trip={trip} extras={extras} onGoToDay={selectDay} onGoToStop={goToStop} onOpenBooking={openBooking} />
             )}
+            {ready && part === "packing" && <Packing trip={trip} extras={extras} weather={weather} />}
             {/* A new key for each day, so the list comes in again while the camera flies. */}
             <div key={selected} hidden={part !== "plan"} className={from ? `days is-from-${from}` : "days"}>
               <DayList

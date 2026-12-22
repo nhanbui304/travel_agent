@@ -251,3 +251,57 @@ it("goes back to the plan when a stop on the map is chosen", async () => {
   act(() => map.props.onActivate("b"));
   expect(within(screen.getByRole("navigation", { name: "Phần của chuyến đi" })).getByText("Lịch trình").closest("button")!.getAttribute("aria-current")).toBe("page");
 });
+
+const thing = (id: string, title: string, more: Partial<Extra> = {}): Extra => ({ id, kind: "packing", title, group: "Đồ dùng", done: false, ...more });
+
+it("starts the packing list with things for this trip", async () => {
+  render(<TripEditor original={trip()} />);
+  tab("Đồ mang");
+  answers["POST /extras"] = [{ status: 201, body: { items: [thing("p", "Sạc điện thoại")] } }];
+  fireEvent.click(await screen.findByText("Lấy danh sách soạn sẵn"));
+  expect(await screen.findByText("Còn 1 món chưa bỏ vào vali")).toBeTruthy();
+  const { items } = sentTo("POST /extras")[0].body as { items: Extra[] };
+  expect(items.length).toBeGreaterThan(8);
+  expect(items[0]).toEqual({ kind: "packing", title: "Căn cước công dân", group: "Giấy tờ và tiền", done: false });
+});
+
+it("ticks things off at once, and takes the tick back when it was not saved", async () => {
+  answers["GET /extras"] = [{ body: { items: [thing("p", "Sạc"), thing("q", "Kem", { done: true })], people: 2 } }];
+  render(<TripEditor original={trip()} />);
+  tab("Đồ mang");
+  const box = () => screen.getByLabelText<HTMLInputElement>("Sạc");
+  await screen.findByText("Còn 1 món chưa bỏ vào vali");
+  answers["PUT /extras/p"] = [{ status: 503, body: { detail: "Chưa lưu được" } }];
+  fireEvent.click(box());
+  expect(box().checked).toBe(true);
+  expect(screen.getByText("Đủ đồ rồi, đi thôi!")).toBeTruthy();
+  expect((await screen.findByRole("alert")).textContent).toContain("Chưa lưu được");
+  await waitFor(() => expect(box().checked).toBe(false));
+
+  answers["PUT /extras/p"] = [{ body: thing("p", "Sạc", { done: true }) }];
+  fireEvent.click(box());
+  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  expect(box().checked).toBe(true);
+  expect(sentTo("PUT /extras/p")[1].body).toEqual({ kind: "packing", title: "Sạc", group: "Đồ dùng", done: true });
+});
+
+it("adds to a group, makes a new one, and brings back what was taken out", async () => {
+  answers["GET /extras"] = [{ body: { items: [thing("p", "Sạc")], people: 2 } }];
+  render(<TripEditor original={trip()} />);
+  tab("Đồ mang");
+  await screen.findByText("Còn 1 món chưa bỏ vào vali");
+  answers["POST /extras"] = [{ status: 201, body: { items: [thing("r", "Tã", { group: "Cho bé" })] } }, { status: 201, body: { items: [thing("s", "Sạc")] } }];
+  type("Tên nhóm mới", "Cho bé");
+  fireEvent.submit(screen.getByLabelText("Tên nhóm mới"));
+  await screen.findByRole("heading", { name: "Cho bé" });
+  type("Thêm vào Cho bé", " Tã ");
+  fireEvent.submit(screen.getByLabelText("Thêm vào Cho bé"));
+  await screen.findByLabelText("Tã");
+  expect(sentTo("POST /extras")[0].body).toEqual({ items: [{ kind: "packing", title: "Tã", group: "Cho bé", done: false }] });
+
+  answers["DELETE /extras/p"] = [{ body: {} }];
+  fireEvent.click(screen.getByLabelText("Bỏ Sạc"));
+  fireEvent.click(await screen.findByText("Lấy lại"));
+  await screen.findByLabelText("Sạc");
+  expect(sentTo("POST /extras")[1].body).toEqual({ items: [{ kind: "packing", title: "Sạc", group: "Đồ dùng", done: false }] });
+});
