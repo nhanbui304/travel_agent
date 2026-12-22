@@ -92,3 +92,11 @@ def test_no_answer_format_asks_for_dong():
 
 	for schema in (PlanDraft, PlaceAdvice, StopPriceEstimates):
 		assert "VND" not in json.dumps(schema.model_json_schema(), ensure_ascii=False)
+
+
+def test_schedule_rules_mention_the_flights():
+	assert "sân bay" not in schedule_rules(_prefs())
+	rules = schedule_rules(_prefs(arrive_time=time(10, 30), leave_time=time(15, 0)))
+	assert "Ngày 1 chỉ xếp từ 12:30" in rules and "Ngày 3 chỉ xếp trước 12:00" in rules
+	none_left = schedule_rules(_prefs(arrive_time=time(23, 30), leave_time=time(1, 0)))
+	assert "Ngày 1 để trống" in none_left and "Ngày 3 để trống" in none_left

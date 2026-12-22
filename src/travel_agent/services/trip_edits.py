@@ -527,6 +527,8 @@ def replan_single_day(
 		dinner_time=request.meal_times[2],
 		transport=transport,  # type: ignore[arg-type]
 		country=request.country,
+		arrive_time=request.arrive_time if day_number == 1 else None,
+		leave_time=request.leave_time if day_number == len(itinerary.days) else None,
 	)
 	zoned = assign_zones(candidates, num_days=1)
 	schedulable_raw, _ = split_candidates_by_distance(zoned, request_text=instruction)
@@ -561,7 +563,7 @@ def replan_single_day(
 	)
 	if len(draft.days) == 1:
 		draft.days[0].day = 1
-	problem = draft_problems(draft, 1)
+	problem = draft_problems(draft, 1, prefs)
 	if problem:
 		retry_prompt = f"{full_prompt}\n\nLần trước bị lỗi: {problem}. Hãy sửa và trả lại đúng 1 ngày (day=1)."
 		draft = llm.run(
@@ -574,7 +576,7 @@ def replan_single_day(
 		)
 		if len(draft.days) == 1:
 			draft.days[0].day = 1
-		problem = draft_problems(draft, 1)
+		problem = draft_problems(draft, 1, prefs)
 		if problem:
 			raise EditOpError(problem)
 

@@ -713,3 +713,58 @@ def test_fix_draft_clears_price_when_replacing_breakfast_or_duplicate_meal(prefs
 	assert (d1_lu.price_min, d1_lu.price_max) == (100_000, 150_000)
 	assert d2_lu.place_ref == "P4"
 	assert (d2_lu.price_min, d2_lu.price_max) == (None, None)
+
+
+# ---------- flight times ----------
+
+
+def _flying(**kwargs):
+	return TravelPreferences("Singapore", kwargs.pop("num_days", 3), date(2027, 1, 1), **kwargs)
+
+
+def _full_day(day):
+	return PlannedDay(
+		day=day,
+		title="",
+		activities=[
+			PlannedActivity(time="07:30", kind="breakfast", title="Ăn sáng"),
+			PlannedActivity(time="09:00", kind="visit", title=f"Sáng {day}"),
+			PlannedActivity(time="12:00", kind="lunch", title="Ăn trưa"),
+			PlannedActivity(time="14:00", kind="visit", title=f"Chiều {day}"),
+			PlannedActivity(time="18:30", kind="dinner", title="Ăn tối"),
+		],
+	)
+
+
+def _times(fixed):
+	return [[act.time for act in day.activities] for day in fixed.days]
+
+
+def test_day_window():
+	prefs = _flying(arrive_time=time(10, 30), leave_time=time(15, 0))
+	assert [prefs.day_window(day) for day in (1, 2, 3)] == [(750, 1440), (0, 1440), (0, 720)]
+	assert _flying(num_days=1, arrive_time=time(6, 0), leave_time=time(22, 0)).day_window(1) == (480, 1140)
+	assert _flying().day_window(1) == (0, 1440)
+
+
+def test_arrival_and_departure_days_are_lighter():
+	draft = PlanDraft(days=[_full_day(day) for day in (1, 2, 3)])
+	fixed = fix_draft(draft, [], _flying(arrive_time=time(10, 30), leave_time=time(15, 0)))
+	assert _times(fixed) == [["14:00", "18:30"], ["07:30", "09:00", "12:00", "14:00", "18:30"], ["07:30", "09:00"]]
+
+
+def test_a_missing_meal_is_only_added_when_there_is_time_for_it():
+	draft = PlanDraft(days=[PlannedDay(day=1, title="", activities=[PlannedActivity(time="14:00", kind="visit", title="A")])])
+	assert _times(fix_draft(draft, [], _flying(num_days=1, arrive_time=time(10, 30)))) == [["14:00", "18:30"]]
+
+
+def test_a_day_without_any_time_left_is_empty():
+	prefs = _flying(num_days=2, arrive_time=time(23, 30), leave_time=time(1, 0))
+	assert _times(fix_draft(PlanDraft(days=[_full_day(1), _full_day(2)]), [], prefs)) == [[], []]
+
+
+def test_an_empty_day_is_only_a_problem_when_there_was_time():
+	draft = PlanDraft(days=[PlannedDay(day=1, title="", activities=[]), _full_day(2)])
+	assert draft_problems(draft, 2)
+	assert draft_problems(draft, 2, _flying(num_days=2, leave_time=time(9, 0)))
+	assert draft_problems(draft, 2, _flying(num_days=2, arrive_time=time(23, 30))) is None

@@ -3,6 +3,7 @@ from collections.abc import Sequence
 import httpx
 
 from travel_agent.models.travel_preferences import Transport
+from travel_agent.services.transit import estimate_transit
 
 # api.openrouteservice.org was shut down in Nov 2026 (HTTP 410); HeiGIT moved ORS to
 # api.heigit.org. Existing keys and auth work unchanged.
@@ -30,6 +31,7 @@ _ABORT_STATUS_CODES = frozenset({401, 403, 429})
 _PROFILES: dict[str, str] = {
 	"motorbike": "driving-car",
 	"car": "driving-car",
+	"taxi": "driving-car",
 	"walk": "foot-walking",
 }
 
@@ -154,6 +156,12 @@ class RoutingService:
 		transport: Transport = "motorbike",
 	) -> tuple[list[list[float | None]], list[list[float | None]]] | None:
 		"""Fetch (durations_seconds, distances_meters) matrices for a sequence of (lat, lon) points."""
+		if transport == "transit" and len(coords) >= 2:
+			legs = [[estimate_transit(a, b) for b in coords] for a in coords]
+			return (
+				[[leg.minutes * 60 for leg in row] for row in legs],
+				[[round(leg.km * 1000) for leg in row] for row in legs],
+			)
 		if self._disabled or not self.api_key or len(coords) < 2:
 			return None
 

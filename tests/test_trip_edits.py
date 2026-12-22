@@ -401,6 +401,15 @@ def test_replan_day_with_stub_planner_and_single_day_llm(monkeypatch):
 		3, "x", abroad, it, llm=ScriptedPlanner(), places_store=store, maps=None, config=Settings(llm_plan_timeout=60)
 	)
 	assert seen[0]["transport"] == "transit"
+
+	flying = replace(abroad, arrive_time=time(10, 30), leave_time=time(15, 0))
+	windows = {}
+	for number in (1, 2, 3):
+		replan_single_day(
+			number, "x", flying, it, llm=ScriptedPlanner(), places_store=store, maps=None, config=Settings(llm_plan_timeout=60)
+		)
+		windows[number] = real(**seen[-1]).day_window(1)
+	assert windows == {1: (750, 1440), 2: (0, 1440), 3: (0, 720)}
 	assert "SGD/người" in captured[-1][0] and "VND" not in captured[-1][0]
 
 

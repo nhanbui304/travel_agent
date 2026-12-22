@@ -460,13 +460,23 @@ def _parse_draft_time(value: str | None) -> time | None:
 	return time(hour=hour, minute=minute)
 
 
-def draft_problems(draft: PlanDraft, num_days: int) -> str | None:
+def _has_time(preferences: TravelPreferences | None, day: int) -> bool:
+	if preferences is None:
+		return True
+	start, end = preferences.day_window(day)
+	return start < min(end, 24 * 60)
+
+
+def draft_problems(
+	draft: PlanDraft, num_days: int, preferences: TravelPreferences | None = None
+) -> str | None:
+	"""preferences: allows an empty day when the flights leave no time for it."""
 	day_numbers = [day.day for day in draft.days]
 	expected = list(range(1, num_days + 1))
 	if sorted(day_numbers) != expected:
 		return f"Cần đúng {num_days} ngày đánh số từ 1 đến {num_days}, nhưng nhận được {day_numbers}."
 	for day in draft.days:
-		if not day.activities:
+		if not day.activities and _has_time(preferences, day.day):
 			return f"Ngày {day.day} chưa có hoạt động nào."
 	return None
 
@@ -542,7 +552,18 @@ def fix_draft(
 				act.place_ref = None
 				act.place_name = act.place_name or None
 
-	# 2. Exactly one breakfast, lunch, dinner per day at user meal times.
+	def in_time(day: PlannedDay, clock: str) -> bool:
+		if not _has_time(preferences, day.day):
+			return False
+		start, end = preferences.day_window(day.day)
+		parsed = _parse_draft_time(clock)
+		return parsed is None or start <= parsed.hour * 60 + parsed.minute < end
+
+	# 2. Exactly one breakfast, lunch, dinner per day at user meal times, where the flights leave time for it.
+	for day in days:
+		day.activities = [
+			act for act in day.activities if in_time(day, meal_time_map.get(act.kind, act.time))
+		]
 	used_refs = _collect_used_refs(days)
 	for day in days:
 		seen_meals: set[str] = set()
@@ -555,7 +576,7 @@ def fix_draft(
 				act.time = meal_time_map[act.kind]
 			kept.append(act)
 		for meal in _MEAL_KINDS:
-			if meal in seen_meals:
+			if meal in seen_meals or not in_time(day, meal_time_map[meal]):
 				continue
 			cand = _best_meal_candidate(candidates, meal, used_refs)
 			if cand is not None:

@@ -101,7 +101,7 @@ class TripSteps:
 			if activity.place_id in found:
 				# The web shows this as the stop's name; the tour's own words stay in the title.
 				activity.location = found[activity.place_id].name
-		if self.config.ors_api_key:
+		if self.config.ors_api_key or request.transport == "transit":
 			routing = RoutingService(self.config.ors_api_key, request.country)
 			route_days(itinerary, city, request.transport, routing)
 		check_days(itinerary, {place.place_id: place.hours for place in found.values() if place.hours})

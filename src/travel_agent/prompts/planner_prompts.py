@@ -18,7 +18,7 @@ PLANNER_DESCRIPTION = (
 PLANNER_INSTRUCTIONS = [
 	"Viết tiêu đề hoạt động tự nhiên bằng tiếng Việt, không dùng tiếng Anh, không dùng AM/PM/SA/CH (chỉ giờ 24h HH:MM).",
 	"Tạo đúng số ngày yêu cầu, đánh số từ 1 đến hết.",
-	"Mỗi ngày có đủ 3 bữa ăn (breakfast, lunch, dinner) đúng giờ người dùng chọn và số điểm tham quan (visit) nằm trong nhịp độ.",
+	"Mỗi ngày (trừ ngày bị giới hạn giờ vì chuyến bay) có đủ 3 bữa ăn (breakfast, lunch, dinner) đúng giờ người dùng chọn và số điểm tham quan (visit) nằm trong nhịp độ.",
 	"Ưu tiên chọn địa điểm bằng place_ref từ danh sách ứng viên; không lặp địa điểm trong toàn chuyến đi.",
 	"Nếu có ứng viên ghi bữa: sáng thì bữa sáng bắt buộc dùng ứng viên đó.",
 	"Mỗi ngày chỉ đi trong một khu hoặc hai khu liền kề nhau; đặt tiêu đề ngày (title) theo tên khu vực tự nhiên (ví dụ: \"Bãi Trước và Bạch Dinh\"), KHÔNG ghi mã \"Khu A\", \"Khu B\" vào tiêu đề.",
@@ -44,7 +44,24 @@ def schedule_rules(preferences: TravelPreferences) -> str:
 		"trải nghiệm, chưa tính bữa ăn.\n"
 		f"   - Mỗi ngày có 3 bữa ăn đúng giờ: ăn sáng {breakfast}, ăn trưa {lunch}, ăn tối {dinner}. "
 		"Dòng bữa ăn bắt đầu bằng \"Ăn sáng\", \"Ăn trưa\" hoặc \"Ăn tối\" và gợi ý quán/món cụ thể."
+		+ _flight_rules(preferences)
 	)
+
+
+def _flight_rules(preferences: TravelPreferences) -> str:
+	rules = ""
+	for day in sorted({1, preferences.num_days}):
+		start, end = preferences.day_window(day)
+		if (start, end) == (0, 24 * 60):
+			continue
+		if start >= min(end, 24 * 60):
+			rules += f"\n   - Ngày {day} để trống activities vì không còn giờ nào ngoài chuyến bay."
+			continue
+		if start:
+			rules += f"\n   - Ngày {day} chỉ xếp từ {start // 60:02d}:{start % 60:02d} vì vừa từ sân bay về, đi nhẹ."
+		if end < 24 * 60:
+			rules += f"\n   - Ngày {day} chỉ xếp trước {end // 60:02d}:{end % 60:02d} để kịp ra sân bay."
+	return rules and f"{rules}\n   - Ngày có giới hạn giờ thì chỉ có các bữa và điểm nằm trong giờ đó."
 
 
 def build_plan_prompt(
@@ -83,7 +100,7 @@ def build_plan_prompt(
 
 	rules = [
 		f"Tạo chính xác {num_days} ngày, đánh số liên tục từ 1 đến {num_days}.",
-		"Mỗi ngày có đủ 3 bữa (breakfast, lunch, dinner) đúng giờ đã cho và số điểm tham quan (visit) đúng nhịp độ.",
+		"Mỗi ngày (trừ ngày bị giới hạn giờ vì chuyến bay) có đủ 3 bữa (breakfast, lunch, dinner) đúng giờ đã cho và số điểm tham quan (visit) đúng nhịp độ.",
 		*place_rules,
 		"Không lặp lại địa điểm nào trong suốt chuyến đi.",
 		"Viết tiêu đề hoạt động tự nhiên bằng tiếng Việt, không dùng tiếng Anh, không dùng AM/PM/SA/CH.",

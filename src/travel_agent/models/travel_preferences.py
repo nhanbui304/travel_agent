@@ -5,6 +5,10 @@ from typing import Literal
 Pace = Literal["relaxed", "balanced", "packed"]
 Transport = Literal["motorbike", "car", "walk", "transit", "taxi"]
 
+# Border control, luggage and the way into town, and the same in reverse.
+AFTER_LANDING_MINUTES = 120
+BEFORE_TAKEOFF_MINUTES = 180
+
 # Sightseeing stops per day, not counting meals.
 PACE_STOPS: dict[str, tuple[int, int]] = {
 	"relaxed": (2, 3),
@@ -35,6 +39,15 @@ class TravelPreferences:
 	@property
 	def end_date(self) -> date:
 		return self.start_date + timedelta(days=self.num_days)
+
+	def day_window(self, day: int) -> tuple[int, int]:
+		"""Minutes after midnight between which this day can be planned. Empty when start >= end."""
+		start, end = 0, 24 * 60
+		if day == 1 and self.arrive_time:
+			start = self.arrive_time.hour * 60 + self.arrive_time.minute + AFTER_LANDING_MINUTES
+		if day == self.num_days and self.leave_time:
+			end = self.leave_time.hour * 60 + self.leave_time.minute - BEFORE_TAKEOFF_MINUTES
+		return start, end
 
 	@property
 	def meal_times(self) -> tuple[time, time, time]:

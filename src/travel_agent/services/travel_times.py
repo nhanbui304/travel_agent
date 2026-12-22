@@ -1,16 +1,15 @@
 """Travel times between stops, remembered so a drag does not ask the routing service again."""
 
 from collections.abc import Sequence
-import math
 import threading
 
 from travel_agent.models.itinerary import ItineraryActivity, Leg
+from travel_agent.services.transit import estimate_transit, road_km
 
 Point = tuple[float, float]
 
 _MAX_REMEMBERED = 20_000
-_ROAD_FACTOR = 1.3
-_KM_PER_HOUR = {"walk": 4.5, "motorbike": 25.0, "car": 25.0}
+_KM_PER_HOUR = {"walk": 4.5, "motorbike": 25.0, "car": 25.0, "taxi": 25.0}
 
 
 def _point(activity: ItineraryActivity) -> Point | None:
@@ -20,10 +19,9 @@ def _point(activity: ItineraryActivity) -> Point | None:
 
 
 def _estimate(a: Point, b: Point, transport: str) -> Leg:
-	lat = math.radians((a[0] + b[0]) / 2)
-	x = math.radians(b[1] - a[1]) * math.cos(lat)
-	y = math.radians(b[0] - a[0])
-	km = 6371 * math.hypot(x, y) * _ROAD_FACTOR
+	if transport == "transit":
+		return estimate_transit(a, b)
+	km = road_km(a, b)
 	speed = _KM_PER_HOUR.get(transport, 25.0)
 	return Leg(minutes=round(km / speed * 60), km=round(km, 1))
 
@@ -61,7 +59,7 @@ class TravelTimes:
 	) -> tuple[list[Leg | None], bool]:
 		"""Legs between neighbours, and whether any of them is only an estimate."""
 		legs: list[Leg | None] = []
-		estimated = False
+		estimated = transport == "transit"
 		for first, second in zip(activities, activities[1:]):
 			a, b = _point(first), _point(second)
 			if a is None or b is None:

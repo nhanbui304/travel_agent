@@ -370,7 +370,7 @@ class TravelGraph:
 			description=PLANNER_DESCRIPTION,
 			instructions=PLANNER_INSTRUCTIONS,
 		)
-		problem = draft_problems(draft, preferences.num_days)
+		problem = draft_problems(draft, preferences.num_days, preferences)
 		if problem:
 			retry_prompt = f"{prompt}\n\nLần trước bị lỗi: {problem}. Hãy sửa và trả lại toàn bộ lịch."
 			draft = self.llm.run(
@@ -381,7 +381,7 @@ class TravelGraph:
 				description=PLANNER_DESCRIPTION,
 				instructions=PLANNER_INSTRUCTIONS,
 			)
-			problem = draft_problems(draft, preferences.num_days)
+			problem = draft_problems(draft, preferences.num_days, preferences)
 			if problem:
 				raise ValueError(f"LLM không trả về lịch trình hợp lệ: {problem}")
 
@@ -404,10 +404,12 @@ class TravelGraph:
 
 	def _optimize_routes(self, state: TravelWorkflowState) -> dict:
 		itinerary = state.get("itinerary")
-		if not itinerary or not self.config.ors_api_key:
+		if not itinerary:
 			return {"itinerary": itinerary} if itinerary is not None else {}
 
 		preferences = state["preferences"]
+		if not self.config.ors_api_key and preferences.transport != "transit":
+			return {"itinerary": itinerary}
 		routing = RoutingService(self.config.ors_api_key, preferences.country)
 		for day in itinerary.days:
 			try:
