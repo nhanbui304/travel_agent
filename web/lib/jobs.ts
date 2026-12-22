@@ -20,12 +20,21 @@ export type PlanForm = {
   num_days: number;
   start_date: string;
   pace: string;
-  transport: string;
+  /** Null leaves it to what is usual there. */
+  transport: string | null;
+  /** Two letters, when this page already knows the country. */
+  country?: string;
+  /** Landing on the first day and take-off on the last one, "10:30". */
+  arrive_time?: string;
+  leave_time?: string;
 };
+
+/** Cities to choose from, when a country too big for one trip was typed. */
+export type CityChoice = { country: string; choose: string[] };
 
 const path = (id: string) => `/api/jobs/${encodeURIComponent(id)}`;
 
-export const startPlan = (form: PlanForm): Promise<Answer<{ id: string }>> => 
+export const startPlan = (form: PlanForm): Promise<Answer<{ id: string } | CityChoice>> => 
   call("POST", "/api/jobs", form, keyHeaders());
 export const startTour = (form: FormData): Promise<Answer<{ id: string }>> => 
   call("POST", "/api/jobs/tour", form, keyHeaders());

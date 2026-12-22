@@ -8,6 +8,8 @@ export type City = {
   also?: string[];
   /** Has a sign on the home page's map: 1 always, 2 only where there is room. */
   sign?: 1 | 2;
+  /** Two letters. Left out for Việt Nam. */
+  country?: string;
 };
 
 /** Destinations whose place on the map is known. Any other one is fine for a trip, the map just stays where it is. */
@@ -70,6 +72,21 @@ export const CITIES: City[] = [
   { name: "Sóc Trăng", lon: 105.97, lat: 9.6 },
   { name: "Bạc Liêu", lon: 105.72, lat: 9.29 },
   { name: "Cà Mau", lon: 105.15, lat: 9.18 },
+  { name: "Singapore", lon: 103.82, lat: 1.35, country: "SG" },
+  { name: "Hong Kong", lon: 114.17, lat: 22.32, also: ["Hồng Kông"], country: "HK" },
+  { name: "Bangkok", lon: 100.5, lat: 13.76, country: "TH" },
+  { name: "Chiang Mai", lon: 98.98, lat: 18.79, country: "TH" },
+  { name: "Phuket", lon: 98.39, lat: 7.88, country: "TH" },
+  { name: "Kuala Lumpur", lon: 101.69, lat: 3.14, country: "MY" },
+  { name: "Bali", lon: 115.19, lat: -8.41, country: "ID" },
+  { name: "Seoul", lon: 126.98, lat: 37.57, country: "KR" },
+  { name: "Busan", lon: 129.08, lat: 35.18, country: "KR" },
+  { name: "Tokyo", lon: 139.69, lat: 35.68, country: "JP" },
+  { name: "Osaka", lon: 135.5, lat: 34.69, country: "JP" },
+  { name: "Kyoto", lon: 135.77, lat: 35.01, country: "JP" },
+  { name: "Đài Bắc", lon: 121.56, lat: 25.03, also: ["Taipei"], country: "TW" },
+  { name: "Paris", lon: 2.35, lat: 48.86, country: "FR" },
+  { name: "London", lon: -0.13, lat: 51.51, country: "GB" },
 ];
 
 /** "ho-chi-minh" from "TP. Hồ Chí Minh". */

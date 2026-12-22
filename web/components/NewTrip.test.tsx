@@ -81,7 +81,90 @@ it("sends the form and opens the progress page", async () => {
     start_date: "2027-01-05",
     pace: "balanced",
     transport: "motorbike",
+    country: "VN",
   });
+});
+
+const goingBy = () => (planForm().elements.namedItem("transport") as HTMLSelectElement).value;
+
+it("suggests how to get around until the visitor chooses", async () => {
+  home();
+  await screen.findByText("Lập lịch");
+  expect(goingBy()).toBe("");
+  fill("Điểm đến", "Singapore");
+  expect(goingBy()).toBe("transit");
+  fill("Điểm đến", "Huế");
+  expect(goingBy()).toBe("motorbike");
+  fill("Điểm đến", "Lisbon");
+  expect(goingBy()).toBe("");
+  fireEvent.change(planForm().elements.namedItem("transport") as HTMLSelectElement, { target: { value: "taxi" } });
+  fill("Điểm đến", "Huế");
+  expect(goingBy()).toBe("taxi");
+});
+
+it("leaves the country and how to get around to the server for a place it does not know", async () => {
+  answers["POST /api/jobs"] = [{ status: 201, body: { id: "j1" } }];
+  home();
+  await screen.findByText("Lập lịch");
+  fill("Điểm đến", "Lisbon");
+  fireEvent.submit(planForm());
+  await waitFor(() => expect(router.push).toHaveBeenCalled());
+  expect(sentTo("POST /api/jobs")[0].body).toEqual({
+    destination: "Lisbon",
+    num_days: 3,
+    start_date: "2027-01-05",
+    pace: "balanced",
+    transport: null,
+  });
+});
+
+it("asks which city when a big country was typed", async () => {
+  answers["POST /api/jobs"] = [
+    { body: { country: "Nhật Bản", choose: ["Tokyo", "Sapporo"] } },
+    { status: 201, body: { id: "j1" } },
+  ];
+  home();
+  await screen.findByText("Lập lịch");
+  fill("Điểm đến", "Nhật Bản");
+  fill("Số ngày", "4");
+  fill("Hạ cánh lúc", "10:30");
+  fill("Bay về lúc", "15:00");
+  fireEvent.submit(planForm());
+  fireEvent.click(await screen.findByText("Tokyo"));
+  await waitFor(() => expect(router.push).toHaveBeenCalledWith("/new/j1"));
+  expect((screen.getByLabelText("Điểm đến") as HTMLInputElement).value).toBe("Tokyo");
+  expect(sentTo("POST /api/jobs")[1].body).toEqual({
+    destination: "Tokyo",
+    num_days: 4,
+    start_date: "2027-01-05",
+    pace: "balanced",
+    transport: "transit",
+    country: "JP",
+    arrive_time: "10:30",
+    leave_time: "15:00",
+  });
+});
+
+it("names the country of a chosen city it does not know", async () => {
+  answers["POST /api/jobs"] = [{ body: { country: "Nhật Bản", choose: ["Sapporo"] } }];
+  home();
+  await screen.findByText("Lập lịch");
+  fill("Điểm đến", "Nhật Bản");
+  fireEvent.submit(planForm());
+  fireEvent.click(await screen.findByText("Sapporo"));
+  await waitFor(() => expect(sentTo("POST /api/jobs")).toHaveLength(2));
+  expect(sentTo("POST /api/jobs")[1].body).toMatchObject({ destination: "Sapporo, Nhật Bản" });
+});
+
+it("drops the cities to choose from when another place is typed", async () => {
+  answers["POST /api/jobs"] = [{ body: { country: "Nhật Bản", choose: ["Tokyo"] } }];
+  home();
+  await screen.findByText("Lập lịch");
+  fill("Điểm đến", "Nhật Bản");
+  fireEvent.submit(planForm());
+  await screen.findByText("Tokyo");
+  fill("Điểm đến", "Huế");
+  expect(screen.queryByText("Tokyo")).toBeNull();
 });
 
 it("says why a trip was refused and lets the visitor try again", async () => {
@@ -104,6 +187,8 @@ it("keeps what was typed while signing in, except a day that has passed", async 
   expect(me.signIn).not.toHaveBeenCalled();
   fill("Điểm đến", "Đà Lạt");
   fill("Nhịp đi", "packed");
+  fill("Hạ cánh lúc", "10:30");
+  fill("Bay về lúc", "15:00");
   fireEvent.submit(planForm());
   await waitFor(() => expect(me.signIn).toHaveBeenCalled());
   expect(sent).toEqual([]);
@@ -111,6 +196,9 @@ it("keeps what was typed while signing in, except a day that has passed", async 
   home("2027-01-09");
   expect((screen.getByLabelText("Điểm đến") as HTMLInputElement).value).toBe("Đà Lạt");
   expect((screen.getByLabelText("Nhịp đi") as HTMLSelectElement).value).toBe("packed");
+  expect((screen.getByLabelText("Hạ cánh lúc") as HTMLInputElement).value).toBe("10:30");
+  expect((screen.getByLabelText("Bay về lúc") as HTMLInputElement).value).toBe("15:00");
+  expect(screen.getByText("Có giờ bay?").closest("details")!.open).toBe(true);
   expect((screen.getAllByLabelText("Ngày đi")[0] as HTMLInputElement).value).toBe("2027-01-09");
 });
 

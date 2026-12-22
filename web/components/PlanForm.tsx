@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useEffectEvent, useRef, useState, type SubmitEvent } from "react";
-import { readQuota, startPlan } from "@/lib/jobs";
+import { findCity } from "@/lib/cities";
+import { readQuota, startPlan, type CityChoice } from "@/lib/jobs";
 import { makesTripsFree, readKeys } from "@/lib/ownKeys";
 import { signIn, type Me } from "@/lib/supabase/session";
 
@@ -24,6 +25,12 @@ export function forgetForm() {
   } catch {
     // Nothing was kept then either.
   }
+}
+
+/** How people usually get around there. Empty when this page does not know the place. */
+function usualTransport(destination: string): string {
+  const city = findCity(destination);
+  return city ? (city.country ? "transit" : "motorbike") : "";
 }
 
 function restoreForm(form: HTMLFormElement) {
@@ -52,6 +59,10 @@ export default function PlanForm({ me, today, onDestination }: Props) {
   const form = useRef<HTMLFormElement>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [cities, setCities] = useState<CityChoice | null>(null);
+  const [flying, setFlying] = useState(false);
+  /** Chosen by the visitor, so it no longer follows the destination. */
+  const chosen = useRef(false);
   const [ownKeys, setOwnKeys] = useState(false);
   const [quota, setQuota] = useState<{ remaining: number; weekly: number } | null>(null);
 
@@ -60,7 +71,11 @@ export default function PlanForm({ me, today, onDestination }: Props) {
   useEffect(() => {
     if (!form.current) return;
     restoreForm(form.current);
-    restored(String(new FormData(form.current).get("destination") ?? ""));
+    const kept = new FormData(form.current);
+    const destination = String(kept.get("destination") ?? "");
+    chosen.current = kept.get("transport") !== usualTransport(destination);
+    if (kept.get("arrive_time") || kept.get("leave_time")) setFlying(true);
+    restored(destination);
   }, []);
   useEffect(() => {
     if (!me) return;
@@ -68,6 +83,22 @@ export default function PlanForm({ me, today, onDestination }: Props) {
     setOwnKeys(makesTripsFree(readKeys()));
     readQuota().then((answer) => answer.ok && setQuota(answer.body));
   }, [me]);
+
+  const toDestination = (text: string) => {
+    setCities(null);
+    const transport = form.current?.elements.namedItem("transport");
+    if (!chosen.current && transport instanceof HTMLSelectElement) transport.value = usualTransport(text);
+    onDestination?.(text);
+  };
+
+  const chooseCity = (city: string, country: string) => {
+    const field = form.current?.elements.namedItem("destination");
+    if (!(field instanceof HTMLInputElement)) return;
+    // The country saves the server from guessing which Nice is meant.
+    field.value = findCity(city) ? city : `${city}, ${country}`;
+    toDestination(field.value);
+    form.current?.requestSubmit();
+  };
 
   const submit = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -79,19 +110,25 @@ export default function PlanForm({ me, today, onDestination }: Props) {
     }
     setBusy(true);
     setProblem(null);
+    setCities(null);
     keepForm(target);
     if (!me) {
       if (!(await signIn())) setProblem("Chưa mở được trang đăng nhập, thử lại nhé.");
     } else {
+      const city = findCity(value("destination"));
       const answer = await startPlan({
         destination: value("destination"),
         num_days: Number(value("num_days")),
         start_date: value("start_date"),
         pace: value("pace"),
-        transport: value("transport"),
+        transport: value("transport") || null,
+        country: city ? (city.country ?? "VN") : undefined,
+        arrive_time: value("arrive_time") || undefined,
+        leave_time: value("leave_time") || undefined,
       });
-      if (answer.ok) return router.push(`/new/${answer.body.id}`);
-      setProblem(answer.message);
+      if (!answer.ok) setProblem(answer.message);
+      else if ("id" in answer.body) return router.push(`/new/${answer.body.id}`);
+      else setCities(answer.body);
     }
     setBusy(false);
   };
@@ -104,11 +141,21 @@ export default function PlanForm({ me, today, onDestination }: Props) {
           name="destination"
           required
           maxLength={100}
-          placeholder="Tên thành phố hoặc tỉnh"
+          placeholder="Tên thành phố hoặc nước"
           autoComplete="off"
-          onChange={(event) => onDestination?.(event.target.value)}
+          onChange={(event) => toDestination(event.target.value)}
         />
       </label>
+      {cities && (
+        <div className="wide city-choice" role="status">
+          <p>{cities.country} rộng quá cho một chuyến. Bạn muốn đi đâu?</p>
+          {cities.choose.map((city) => (
+            <button key={city} type="button" className="quiet" onClick={() => chooseCity(city, cities.country)}>
+              {city}
+            </button>
+          ))}
+        </div>
+      )}
       <label>
         Số ngày
         <input name="num_days" type="number" inputMode="numeric" required min={1} max={14} defaultValue={3} />
@@ -127,12 +174,28 @@ export default function PlanForm({ me, today, onDestination }: Props) {
       </label>
       <label>
         Đi bằng
-        <select name="transport" defaultValue="motorbike">
+        <select name="transport" defaultValue="" onChange={(event) => (chosen.current = event.target.value !== "")}>
+          <option value="">Tùy nơi đến</option>
           <option value="motorbike">Xe máy</option>
           <option value="car">Ô tô</option>
+          <option value="transit">Metro, xe buýt + đi bộ</option>
+          <option value="taxi">Taxi</option>
           <option value="walk">Đi bộ</option>
         </select>
       </label>
+      <details className="wide flights" open={flying} onToggle={(event) => setFlying(event.currentTarget.open)}>
+        <summary>Có giờ bay?</summary>
+        <div>
+          <label>
+            Hạ cánh lúc
+            <input name="arrive_time" type="time" />
+          </label>
+          <label>
+            Bay về lúc
+            <input name="leave_time" type="time" />
+          </label>
+        </div>
+      </details>
       {problem && (
         <p className="problem wide" role="alert">
           {problem}

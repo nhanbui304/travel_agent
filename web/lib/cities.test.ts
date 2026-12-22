@@ -7,5 +7,11 @@ it("finds a city however its name is typed", () => {
 });
 
 it("does not guess", () => {
-  for (const text of ["", "Đà", "Đà Lạt và Nha Trang", "Paris"]) expect(findCity(text)).toBeNull();
+  for (const text of ["", "Đà", "Đà Lạt và Nha Trang", "Atlantis"]) expect(findCity(text)).toBeNull();
+});
+
+it("knows cities abroad and their country", () => {
+  expect(findCity("Singapore")?.country).toBe("SG");
+  expect(findCity("taipei")).toBe(findCity("Đài Bắc"));
+  expect(findCity("Huế")?.country).toBeUndefined();
 });
