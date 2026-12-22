@@ -1,6 +1,8 @@
 from datetime import date, datetime, time, timedelta, timezone
 import json
 
+import pytest
+
 from travel_agent.config.settings import Settings
 from travel_agent.models.itinerary import Itinerary, ItineraryActivity, ItineraryDay
 from travel_agent.models.llm_schemas import PlanDraft, PlannedActivity, PlannedDay, ResearchFindings, ResearchPlace
@@ -789,3 +791,30 @@ def test_match_itinerary_places_copies_thumbnail_and_category():
 	assert activity.place_id == place.place_id
 	assert activity.thumbnail == "https://example.com/hg.jpg"
 	assert activity.category == "sight"
+
+
+def _found(place_id, category, lat, lon):
+	return Place(place_id, place_id, category, "Singapore", lat, lon)
+
+
+@pytest.mark.parametrize("sights", [[("Merlion", 1.287, 103.855)], []])
+def test_places_of_the_same_name_far_away_are_neither_used_nor_saved(monkeypatch, sights):
+	class FakeMaps:
+		def __init__(self, api_key, country="VN"):
+			pass
+
+		def search_places(self, query, city, category):
+			if category == "sight":
+				return [_found(name, "sight", lat, lon) for name, lat, lon in sights]
+			if category == "food":
+				near = [_found("Lau Pa Sat", "food", 1.281, 103.85), _found("Zam Zam", "food", 1.302, 103.859)]
+				return [_found("Cơm gà Singapore Quận 3", "food", 10.78, 106.68), *near]
+			return []
+
+	monkeypatch.setattr(travel_graph, "MapsSearchService", FakeMaps)
+	graph = object.__new__(TravelGraph)
+	graph.config, graph.places_store = Settings(serpapi_api_key="k"), InMemoryPlacesStore()
+	prefs = TravelPreferences("Singapore", 2, date(2027, 1, 8), country="SG")
+	names = {candidate.name for candidate in graph._collect_places({"preferences": prefs})["candidates"]}
+	assert names == {"Lau Pa Sat", "Zam Zam", *(name for name, *_ in sights)}
+	assert {place.name for place in graph.places_store.fresh_places("Singapore", "food")} == {"Lau Pa Sat", "Zam Zam"}

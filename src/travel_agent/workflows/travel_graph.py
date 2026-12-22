@@ -21,7 +21,7 @@ from travel_agent.prompts.planner_prompts import (
 from travel_agent.services.day_routing import refresh_day_routes
 from travel_agent.services.countries import get_country
 from travel_agent.services.itinerary_service import match_place
-from travel_agent.services.maps_search_service import MapsSearchService
+from travel_agent.services.maps_search_service import MapsSearchService, haversine_km
 from travel_agent.services.places_store import InMemoryPlacesStore, PlacesStore
 from travel_agent.services.plan_builder import (
 	assign_zones,
@@ -52,6 +52,8 @@ _CATEGORY_QUERIES: tuple[tuple[str, str], ...] = (
 	("cafe", "quán cà phê đẹp {city}"),
 )
 _MIN_FRESH_PLACES = 15
+# Farther than this is another place with the city in its name, like "Cơm gà Singapore" in TP HCM.
+_MAX_SAVE_KM = 200
 
 
 def _guess_category(activity) -> str:
@@ -67,6 +69,12 @@ def _median_coords(places: list[Place]) -> tuple[float, float] | None:
 	lats = sorted(place.lat for place in places)
 	lons = sorted(place.lon for place in places)
 	return (lats[len(lats) // 2], lons[len(lons) // 2])
+
+
+def _in_the_area(fetched: list[Place], known: list[Place]) -> list[Place]:
+	"""Without the places far from those already known, or from most of the others when none are."""
+	center = _median_coords(known or fetched)
+	return [place for place in fetched if haversine_km(center, (place.lat, place.lon)) <= _MAX_SAVE_KM]
 
 
 def _request_text_from_state(state: TravelWorkflowState) -> str:
@@ -212,6 +220,7 @@ class TravelGraph:
 				query = query_template.format(city=city)
 				try:
 					fetched = maps_service.search_places(query, city, category)
+					fetched = _in_the_area(fetched, list(candidates_by_id.values()))
 				except Exception as exc:
 					logger.warning("collect_places search %s failed: %s", category, type(exc).__name__)
 					fetched = []
