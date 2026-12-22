@@ -161,8 +161,6 @@
 .stop-tools button:hover:enabled { background: var(--hover); color: var(--ink); }
 .stop-tools .grip { cursor: grab; touch-action: none; }
 
-.photo { display: block; overflow: hidden; border-radius: 8px; background: var(--blank); }
-.photo img { display: block; width: 100%; height: 100%; object-fit: cover; transition: transform .6s var(--settle); }
 .photo-large { height: 176px; margin-top: 10px; }
 .photo-small { width: 92px; height: 72px; }
 .is-hot .photo-large img { transform: scale(1.035); }

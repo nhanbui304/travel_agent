@@ -4,6 +4,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { exactPrice, type Draft } from "@/lib/extras";
 import { findStays, googleHotels, kmToStops, sortStays, stayDates, stayDraft, type StayFound, type StayOrder, type StayQuery } from "@/lib/travelSearch";
 import { formatKm, formatRating, httpsUrl, photoUrl, type Trip } from "@/lib/trip";
+import { useResultsInView } from "@/lib/useResultsInView";
 import { Star } from "./icons";
 import Photo from "./Photo";
 
@@ -28,6 +29,7 @@ export default function StayFinder({ trip, people, onKeep, onBack, onFound, hot,
   const [busy, setBusy] = useState(false);
   const [keeping, setKeeping] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const results = useResultsInView<HTMLDivElement>(found);
   const list = useRef<HTMLUListElement>(null);
 
   const tell = useEffectEvent(onFound);
@@ -88,7 +90,7 @@ export default function StayFinder({ trip, people, onKeep, onBack, onFound, hot,
           </a>
         </div>
       </form>
-      <div role="status">
+      <div role="status" ref={results}>
         {busy && <p className="place-muted">Đang hỏi giá trên Google, mất khoảng 10 giây…</p>}
         {!busy && found?.stays.length === 0 && (
           <p className="place-muted">Không thấy chỗ nào cho những ngày này. Bạn thử bỏ khu vực hoặc đổi ngày nhé.</p>

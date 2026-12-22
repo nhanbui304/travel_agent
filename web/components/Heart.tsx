@@ -1,5 +1,6 @@
 "use client";
 
+import "@/app/favourites.css";
 import { useState } from "react";
 import { toggleFavourite, useFavourites } from "@/lib/favourites";
 import { signIn } from "@/lib/supabase/session";

@@ -38,6 +38,12 @@ export default function TripGuide({ sample, readOnly, onShow, onSheet, onClose }
       text: "Tìm theo tên hoặc chấm một chỗ trên bản đồ. Ngày nào đi lòng vòng thì bấm “Sắp lại ngày” để app tìm đường gọn hơn.",
       arrive: plan,
     },
+    {
+      at: ".part-tabs",
+      title: "Vé, tiền và vali",
+      text: "Đặt chỗ giữ vé và phòng, tìm giá ngay tại đó. Chi phí cộng ra số tiền mỗi người. Đồ mang nhắc bạn xếp vali.",
+      arrive: plan,
+    },
   ];
   const stops: GuideStop[] = [
     {
@@ -52,7 +58,7 @@ export default function TripGuide({ sample, readOnly, onShow, onSheet, onClose }
       at: ".map",
       above: phone ? ".trip-side" : undefined,
       title: "Cả chuyến trên bản đồ",
-      text: "Số trên ghim là thứ tự trong ngày. Bấm ghim để mở điểm đó trong lịch.",
+      text: "Số trên ghim là thứ tự trong ngày. Bấm ghim để mở điểm đó trong lịch, bấm nút ở góc trên để chỉ xem quán ăn, cà phê hay chỗ tham quan.",
       arrive: map,
     },
     {

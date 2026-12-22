@@ -35,10 +35,10 @@ export default function Favourites() {
           <ul>
             {saved.map((place) => (
               <li key={place.place_id}>
-                <Photo className="photo-option" src={photoUrl(place.thumbnail, 160, 160)} />
+                <Photo className="photo-saved" src={photoUrl(place.thumbnail, 160, 160)} />
                 <div>
                   <strong>{place.name}</strong>
-                  <p className="option-facts">
+                  <p className="saved-facts">
                     {isKind(place.category) && <span>{KINDS[place.category]}</span>}
                     {place.rating !== undefined && (
                       <span>

@@ -59,8 +59,8 @@ const drive = () => {
 it("shows a new visitor around once", () => {
   const first = render(<TripEditor original={trip()} welcome />);
   const signs = drive();
-  expect(signs).toHaveLength(7);
-  expect(new Set(signs).size).toBe(7);
+  expect(signs).toHaveLength(8);
+  expect(new Set(signs).size).toBe(8);
   expect(screen.getByText("Tới nơi rồi")).toBeTruthy();
   press("Xem tiếp chuyến mẫu");
   expect(document.querySelector(".guide")).toBeNull();
@@ -119,7 +119,7 @@ it("shows the whole trip on the map, and one day everywhere else", async () => {
   press("Đi thôi");
   const chosen = () => document.querySelector(".day-tabs [aria-pressed=true]")!.textContent;
   expect(chosen()).toBe("Ngày 1");
-  for (let n = 0; n < 3; n++) press("Tiếp");
+  for (let n = 0; n < 4; n++) press("Tiếp");
   await waitFor(() => expect(chosen()).toBe("Cả chuyến"));
   press("Tiếp");
   await waitFor(() => expect(chosen()).toBe("Ngày 1"));

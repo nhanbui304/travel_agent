@@ -186,17 +186,6 @@
 .option.is-hot { box-shadow: 0 0 0 2.5px var(--sign); }
 .option-actions { display: flex; gap: 8px; margin-top: 8px; }
 .option .option-actions .quiet { margin-top: 0; }
-.quiet.heart { display: inline-flex; align-items: center; justify-content: center; gap: 7px; }
-.heart[aria-pressed="true"] { border-color: var(--line); background: #fff; }
-.heart[aria-pressed="true"] svg { fill: var(--wrong); color: var(--wrong); }
-
-.loved { margin-top: 36px; }
-.loved h2 + p { max-width: 46ch; margin-top: 6px; color: var(--soft); }
-.loved > .quiet { margin-top: 10px; }
-.loved h3 { margin: 18px 0 8px; font: 700 23px/1.2 var(--sign-font); }
-.loved ul { display: grid; gap: 8px; }
-.loved li { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 8px 12px 8px 8px; border-radius: 12px; background: #fff; }
-.loved strong { font: 700 20px/1.15 var(--sign-font); overflow-wrap: anywhere; }
 
 /* No room for the words next to the button on the right. */
 @media (hover: hover) {
@@ -216,7 +205,6 @@
   .kind-filter.is-map button { min-height: 40px; padding: 4px 9px 4px 7px; gap: 5px; font-size: 14px; }
   .kind-filter.is-list { display: flex; }
   .map-back { top: 96px; }
-  .heart.square { width: 44px; }
   .part-tabs { margin-top: 0; }
   .trip-list:has(> .trip-total) { padding-bottom: 76px; }
   /* At the end of the list: the bottom of the screen is for the map and the assistant. */

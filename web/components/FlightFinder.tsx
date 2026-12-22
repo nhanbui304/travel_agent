@@ -5,6 +5,7 @@ import { AIRPORTS, airportNear, COUNTRIES } from "@/lib/airports";
 import { dateOfDay, exactPrice, shortDate, type Draft } from "@/lib/extras";
 import { findFlights, flightDrafts, formatMinutes, googleFlights, type FlightFound, type FlightQuery } from "@/lib/travelSearch";
 import { httpsUrl, type Trip } from "@/lib/trip";
+import { useResultsInView } from "@/lib/useResultsInView";
 
 const HOME = "home-airport";
 
@@ -102,6 +103,7 @@ export default function FlightFinder({ trip, people, onKeep, onBack }: Props) {
   const [found, setFound] = useState<{ query: FlightQuery; flights: FlightFound[]; there?: FlightFound } | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const results = useResultsInView<HTMLDivElement>(found);
   const change = (more: Partial<FlightQuery>) => setQuery((old) => ({ ...old, ...more }));
 
   const search = async (wanted: FlightQuery, there?: FlightFound) => {
@@ -181,7 +183,7 @@ export default function FlightFinder({ trip, people, onKeep, onBack }: Props) {
           </a>
         </div>
       </form>
-      <div role="status">
+      <div role="status" ref={results}>
         {busy && <p className="place-muted">{choosingBack || found ? "Đang làm…" : "Đang hỏi giá trên Google, mất khoảng 10 giây…"}</p>}
         {!busy && found?.flights.length === 0 && (
           <p className="place-muted">Không thấy chuyến nào. Bạn thử ngày khác, hoặc sân bay khác gần đó nhé.</p>
