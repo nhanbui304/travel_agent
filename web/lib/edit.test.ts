@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearDraft, readDraft, saveDraft } from "./draft";
-import { changedFields, dropTarget, moveLocally, sendEdit } from "./edit";
+import { changedFields, describeEdit, dropTarget, gapAt, moveLocally, sendEdit } from "./edit";
 import { loadTrip } from "./api";
 import type { TripData } from "./trip";
 
@@ -37,6 +37,46 @@ describe("dropTarget", () => {
     "%s onto %s changes nothing",
     (active, over) => expect(dropTarget(days, active, over)).toBeNull(),
   );
+});
+
+describe("dropping on a day tab", () => {
+  it("puts the stop where its time fits", () => {
+    const days = [
+      { day_number: 1, activities: [{ id: "a", title: "A", start_time: "10:00" }] },
+      { day_number: 2, activities: [{ id: "b", title: "B", start_time: "09:00" }, { id: "c", title: "C", start_time: "12:00" }] },
+    ] as never;
+    expect(dropTarget(days, "a", "tab-2")).toEqual({ day: 2, index: 1 });
+    expect(dropTarget(days, "a", "end-2")).toEqual({ day: 2, index: 2 });
+  });
+});
+
+describe("gapAt", () => {
+  // Stops of 100px with 20px between them, day after day.
+  const tops: Record<string, number> = { a: 0, b: 120, c: 240, "end-1": 340, d: 500, "end-2": 600, "end-3": 700 };
+  const rect = (id: string) => (id in tops ? { top: tops[id], bottom: tops[id] + 100 } : undefined);
+  const days = data().itinerary.days as never;
+  it.each([
+    ["a", 10, null], // its own place
+    ["a", 125, null], // right below itself
+    ["a", 230, { day: 1, index: 1 }], // between b and c
+    ["a", 345, { day: 1, index: 2 }],
+    ["c", 130, { day: 1, index: 1 }],
+    ["c", 5, { day: 1, index: 0 }],
+    ["a", 490, { day: 2, index: 0 }],
+    ["a", 610, { day: 2, index: 1 }],
+    ["a", 720, { day: 3, index: 0 }],
+  ])("%s held at %d", (active, y, expected) => {
+    expect(dropTarget(days, active, gapAt(days, active, y, rect))).toEqual(expected);
+  });
+  it("only counts days that are shown", () => {
+    expect(gapAt(days, "a", 900, (id) => (id === "d" || id.startsWith("end-") ? undefined : rect(id)))).toBe("c");
+  });
+});
+
+it("names places in what it says about an edit", () => {
+  const trip = data();
+  trip.itinerary.days![0].activities![0].location = "Bạch Dinh";
+  expect(describeEdit(trip, trip, { type: "remove", id: "a" })).toBe("Đã bỏ Bạch Dinh");
 });
 
 describe("moveLocally", () => {

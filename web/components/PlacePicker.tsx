@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { searchPlaces, type PlaceSummary } from "@/lib/api";
 import { formatRating } from "@/lib/trip";
+import { Star } from "./icons";
 
 type Props = {
   city: string;
@@ -64,7 +65,9 @@ export default function PlacePicker({ city, label, busy, onChoose, onCancel }: P
               <button type="button" disabled={busy} onClick={() => onChoose(place)}>
                 <span className="picker-name">{place.name}</span>
                 {place.rating !== null && (
-                  <span className="place-muted">★ {formatRating(place.rating, place.reviews ?? undefined)}</span>
+                  <span className="place-muted">
+                    <Star /> {formatRating(place.rating, place.reviews ?? undefined)}
+                  </span>
                 )}
                 {place.address && <span className="place-muted picker-address">{place.address}</span>}
               </button>

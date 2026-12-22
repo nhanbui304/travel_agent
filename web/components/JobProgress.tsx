@@ -4,9 +4,11 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { readJob, runJob, type Job, type Step } from "@/lib/jobs";
-import { signIn } from "@/lib/supabase/session";
 import { useMe } from "@/lib/supabase/useMe";
+import { Check } from "./icons";
 import { forgetForm } from "./PlanForm";
+import Scene from "./Scene";
+import SignInButton from "./SignInButton";
 
 const STEPS: Record<Job["kind"], [Step, string][]> = {
   plan: [
@@ -69,60 +71,71 @@ export default function JobProgress({ id }: { id: string }) {
     };
   }, [id, me, router, round]);
 
+  // The map and card stay in place while what they say changes.
   if (me === null) {
     return (
-      <main className="notice">
-        <h1>Đăng nhập để xem tiếp</h1>
+      <Scene title="Đăng nhập để xem tiếp">
         <p>Chỉ người lập lịch này mới mở được trang này.</p>
-        <button type="button" className="primary" onClick={() => signIn()}>
-          Đăng nhập
-        </button>
-      </main>
+        <div className="form-actions">
+          <SignInButton />
+        </div>
+      </Scene>
     );
   }
   if (problem || job?.step === "failed") {
     return (
-      <main className="notice">
-        <h1>Chưa lập được lịch</h1>
-        <p role="alert">{problem ?? job?.error}</p>
-        {job?.step === "failed" && job.kind === "plan" && <p>Lượt này không bị trừ.</p>}
-        {problem && (
-          <button
-            type="button"
-            className="primary"
-            onClick={() => {
-              setProblem(null);
-              setRound(round + 1);
-            }}
-          >
-            Thử lại
-          </button>
-        )}
-        <p>
-          <Link href="/">Về trang chủ</Link>
-          {", "}
-          <Link href="/keys">xem Key riêng</Link>
+      <Scene title="Chưa lập được lịch" destination={job?.destination}>
+        <p className="problem" role="alert">
+          {problem ?? job?.error}
         </p>
-      </main>
+        {job?.step === "failed" && job.kind === "plan" && <p>Lượt này không bị trừ.</p>}
+        <div className="form-actions">
+          {problem && (
+            <button
+              type="button"
+              className="solid"
+              onClick={() => {
+                setProblem(null);
+                setRound(round + 1);
+              }}
+            >
+              Thử lại
+            </button>
+          )}
+          <Link href="/" className={problem ? "quiet" : "solid"}>
+            Về trang chủ
+          </Link>
+          <Link href="/keys" className="quiet">
+            Xem Key riêng
+          </Link>
+        </div>
+      </Scene>
     );
   }
   const steps = job && STEPS[job.kind];
   const now = steps && job.step === "done" ? steps.length : (steps?.findIndex(([step]) => step === job?.step) ?? 0);
   return (
-    <main className="notice" aria-busy="true">
-      <h1>{job ? `Đang lập lịch ${job.destination}` : "Đang lập lịch"}</h1>
-      <p>Thường mất 1 đến 2 phút. Lỡ đóng trang thì mở lại từ Chuyến của tôi để làm tiếp.</p>
+    <Scene title={job ? `Đang lập lịch ${job.destination}`.trim() : "Đang lập lịch"} destination={job?.destination} busy>
       {steps && (
-        <ol className="steps">
-          {steps.map(([step, label], index) => (
-            <li key={step} className={index < now ? "is-done" : index === now ? "is-now" : undefined}>
-              {label}
-              {index < now && <span>Xong</span>}
-              {index === now && <span role="status">Đang làm…</span>}
-            </li>
-          ))}
-        </ol>
+        <>
+          <ol className="steps">
+            {steps.map(([step, label], index) => (
+              <li key={step} className={index < now ? "is-done" : index === now ? "is-now" : undefined}>
+                <span className="plate" aria-hidden="true">
+                  {index < now ? <Check /> : index + 1}
+                </span>
+                <span>{label}</span>
+                {index < now && <span className="step-state">Xong</span>}
+                {index === now && <span className="step-state">Đang làm…</span>}
+              </li>
+            ))}
+          </ol>
+          <p className="sr-only" role="status">
+            {steps[now] ? `Đang làm: ${steps[now][1]}` : "Xong, đang mở lịch"}
+          </p>
+        </>
       )}
-    </main>
+      <p>Thường mất 1 đến 2 phút. Lỡ đóng trang thì mở lại từ Chuyến của tôi để làm tiếp.</p>
+    </Scene>
   );
 }

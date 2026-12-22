@@ -41,6 +41,7 @@ export type Trip = {
   id: string;
   destination: string;
   startDate?: string;
+  transport?: string;
   days: Day[];
   options: PlaceOption[];
 };
@@ -51,7 +52,7 @@ export type TripData = {
   /** Missing on a trip that only lives in this browser. */
   access?: { role: "owner" | "edit" | "view"; sign_in_to_edit: boolean };
   version?: number;
-  request: { destination?: string; start_date?: string };
+  request: { destination?: string; start_date?: string; transport?: string };
   itinerary: {
     start_date?: string;
     days?: Partial<Day>[];
@@ -62,20 +63,25 @@ export type TripData = {
 
 export type DaySelection = number | "all";
 
+const same = (a: string, b: string) => a.trim().localeCompare(b.trim(), "vi", { sensitivity: "accent" }) === 0;
 const list = <T>(value: unknown): T[] => (Array.isArray(value) ? (value as T[]) : []);
 
 export function parseTrip(json: unknown): Trip {
   const data = json as TripData | null;
   if (!data?.id || !data.request || !data.itinerary) throw new Error("Not a trip");
+  const destination = data.request.destination ?? "";
   return {
     id: data.id,
-    destination: data.request.destination ?? "",
+    destination,
     startDate: data.itinerary.start_date ?? data.request.start_date,
+    transport: data.request.transport,
     days: list<Partial<Day>>(data.itinerary.days).map((day, index) => ({
       day_number: day.day_number ?? index + 1,
       title: day.title ?? "",
       activities: list<Activity>(day.activities).map((activity, position) => ({
         ...activity,
+        // The city itself says nothing about which place is meant.
+        location: activity.location && !same(activity.location, destination) ? activity.location.trim() : undefined,
         id: activity.id ?? `${day.day_number ?? index + 1}-${position}`,
       })),
       legs: list<Leg>(day.legs),
@@ -85,8 +91,57 @@ export function parseTrip(json: unknown): Trip {
   };
 }
 
-// Same colours as DAY_COLORS in src/travel_agent/ui/trip_board.py.
-const DAY_COLORS = ["#1f6f5c", "#1d4ed8", "#b91c1c", "#334155", "#9d174d"];
+/** What a stop is called: the place itself where it is known, otherwise what the plan calls it. */
+export const placeName = (activity: Pick<Activity, "title" | "location">) => activity.location || activity.title;
+
+/** What the plan says to do there, when it says more than the place's name. */
+export const planText = (activity: Pick<Activity, "title" | "location">): string | undefined =>
+  same(activity.title, placeName(activity)) ? undefined : activity.title;
+
+export type DayPart = "Sáng" | "Trưa" | "Chiều" | "Tối";
+
+export function dayPart(clock: string | undefined): DayPart | undefined {
+  if (!clock) return undefined;
+  return clock < "11:00" ? "Sáng" : clock < "13:30" ? "Trưa" : clock < "18:00" ? "Chiều" : "Tối";
+}
+
+const MEALS: Record<DayPart, string> = { Sáng: "Bữa sáng", Trưa: "Bữa trưa", Chiều: "Ăn chiều", Tối: "Bữa tối" };
+export function mealName(clock: string | undefined): string {
+  const part = dayPart(clock);
+  return part ? MEALS[part] : "Bữa ăn";
+}
+
+/** Where a stop fits among a day's stops by its start time; at the end when that is unknown. */
+export function indexByTime(day: Day, clock: string | undefined): number {
+  const index = clock ? day.activities.findIndex((other) => (other.start_time ?? "") > clock) : -1;
+  return index < 0 ? day.activities.length : index;
+}
+
+/** "7 điểm, 13,1 km"; "hơn" when part of the way is not known. */
+export function daySummary(day: Day): string {
+  const known = day.legs.filter((leg) => leg !== null);
+  const km = known.reduce((sum, leg) => sum + leg[1], 0);
+  const whole = known.length >= day.activities.length - 1;
+  return `${day.activities.length} điểm${known.length ? `, ${whole ? "" : "hơn "}${formatKm(km)}` : ""}`;
+}
+
+export const TRANSPORT: Record<string, string> = { motorbike: "đi xe máy", car: "đi ô tô", walk: "đi bộ" };
+
+/** "20/12 đến 22/12, đi xe máy" */
+export function tripSummary({ startDate, days, transport }: Trip): string {
+  const short = (day: number) => formatDayDate(startDate, day)?.split(", ")[1];
+  const [first, last] = [short(1), short(days.length)];
+  const when = !first || !days.length ? `${days.length} ngày` : days.length > 1 ? `${first} đến ${last}` : first;
+  return [when, transport && TRANSPORT[transport]].filter(Boolean).join(", ");
+}
+
+/** Google serves its photos in whatever size the address asks for. */
+export const photoUrl = (url: string | undefined, width: number, height: number): string | undefined =>
+  httpsUrl(url)?.replace(/^(https:\/\/lh\d\.googleusercontent\.com\/.*=)w\d+-h\d+/, `$1w${width}-h${height}`);
+
+const DAY_COLORS = ["#C8202B", "#0B4F9E", "#0E7A4B", "#6B3FA0", "#B4500A"];
+/** Used where no single day is chosen. */
+export const ALL_DAYS_COLOR = "#3B4853";
 export const dayColor = (index: number) => DAY_COLORS[index % DAY_COLORS.length];
 
 const oneDecimal = new Intl.NumberFormat("vi-VN", {
@@ -131,8 +186,6 @@ export function httpsUrl(url: string | undefined): string | undefined {
 export function extraDescription(
   activity: Pick<Activity, "title" | "location" | "description">,
 ): string {
-  const same = (a: string, b: string) =>
-    a.localeCompare(b, "vi", { sensitivity: "accent" }) === 0;
   const names = [activity.title, activity.location ?? ""].map((name) => name.trim()).filter(Boolean);
   return (activity.description ?? "")
     .replace(/^\s*\d{1,2}[:hH]\d{2}(:\d{2})?\s*[-–—:|]?\s*/, "")

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { pinsForDay, runDayTransition, type MapLike, type Pin } from "./mapCamera";
+import { descend, keepView, pinsForDay, runDayTransition, takeView, type MapLike, type Pin } from "./mapCamera";
 import { parseTrip } from "./trip";
 
 const pin = (key: string, lat: number, lon: number): Pin => ({
@@ -37,6 +37,45 @@ describe("pinsForDay", () => {
   });
 });
 
+describe("descend", () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  it("comes down, shows the pins and levels out", () => {
+    const { map, calls } = fakeMap();
+    const onReveal = vi.fn();
+    descend(map, to, { onReveal });
+    expect(calls.map(([name]) => name)).toEqual(["flyTo"]);
+    expect(onReveal).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(2300);
+    expect(onReveal).toHaveBeenCalledOnce();
+    vi.advanceTimersByTime(500);
+    expect(calls.at(-1)).toEqual(["easeTo", { pitch: 0, duration: 700, essential: true }]);
+  });
+
+  it("stops where it is", () => {
+    const { map, calls } = fakeMap();
+    const onReveal = vi.fn();
+    descend(map, to, { onReveal })();
+    vi.advanceTimersByTime(5000);
+    expect(onReveal).not.toHaveBeenCalled();
+    expect(calls.map(([name]) => name)).toEqual(["flyTo", "stop"]);
+  });
+});
+
+it("hands a view to the next page once, and only for a short while", () => {
+  vi.useFakeTimers();
+  const view = { center: [108, 16] as [number, number], zoom: 5 };
+  expect(takeView()).toBeNull();
+  keepView(view);
+  expect(takeView()).toEqual(view);
+  expect(takeView()).toBeNull();
+  keepView(view);
+  vi.advanceTimersByTime(20_000);
+  expect(takeView()).toBeNull();
+  vi.useRealTimers();
+});
+
 describe("runDayTransition", () => {
   beforeEach(() => void vi.useFakeTimers());
   afterEach(() => void vi.useRealTimers());
@@ -45,15 +84,15 @@ describe("runDayTransition", () => {
     const { map, calls } = fakeMap();
     const onReveal = vi.fn();
     runDayTransition(map, from, to, { reducedMotion: false, onReveal });
-    expect(calls.map((c) => [c[0], c[1].duration])).toEqual([["easeTo", 650]]);
-    vi.advanceTimersByTime(649);
+    expect(calls.map((c) => [c[0], c[1].duration])).toEqual([["easeTo", 600]]);
+    vi.advanceTimersByTime(599);
     expect(onReveal).not.toHaveBeenCalled();
     vi.advanceTimersByTime(1);
     expect(onReveal).toHaveBeenCalledOnce();
-    vi.advanceTimersByTime(150);
-    expect(calls[1]).toMatchObject(["flyTo", { duration: 900 }]);
-    vi.advanceTimersByTime(900);
-    expect(calls[2]).toMatchObject(["easeTo", { pitch: 0, duration: 400 }]);
+    vi.advanceTimersByTime(80);
+    expect(calls[1]).toMatchObject(["flyTo", { duration: 950 }]);
+    vi.advanceTimersByTime(950);
+    expect(calls[2]).toMatchObject(["easeTo", { pitch: 0, duration: 450 }]);
   });
 
   it("does nothing more once cancelled", () => {

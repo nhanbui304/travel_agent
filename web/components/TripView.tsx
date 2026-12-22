@@ -1,28 +1,33 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { loadTrip, type TripResult } from "@/lib/api";
-import { currentUser, signIn, type Me } from "@/lib/supabase/session";
+import { useMe } from "@/lib/supabase/useMe";
+import Opening from "./Opening";
+import Scene from "./Scene";
+import SignInButton from "./SignInButton";
 import TripEditor from "./TripEditor";
 
+const Home = () => (
+  <Link href="/" className="quiet">
+    Về trang chủ
+  </Link>
+);
+
 function Restricted() {
-  const [me, setMe] = useState<Me | null | undefined>(undefined);
-  useEffect(() => {
-    currentUser().then(setMe);
-  }, []);
+  const me = useMe();
   return (
-    <main className="notice">
-      <h1>Chuyến này chỉ dành cho người được mời</h1>
+    <Scene title="Chuyến này chỉ dành cho người được mời">
       {me && <p>Bạn đang đăng nhập bằng {me.email}. Nhờ chủ chuyến mời đúng email này nhé.</p>}
-      {me === null && (
-        <>
-          <p>Nếu bạn đã được mời, hãy đăng nhập bằng email đó.</p>
-          <button type="button" className="primary" onClick={() => signIn()}>
-            Đăng nhập
-          </button>
-        </>
-      )}
-    </main>
+      {me === null && <p>Nếu bạn đã được mời, hãy đăng nhập bằng email đó.</p>}
+      <div className="form-actions">
+        {me === null && (
+          <SignInButton />
+        )}
+        <Home />
+      </div>
+    </Scene>
   );
 }
 
@@ -40,32 +45,39 @@ export default function TripView({ id }: { id: string }) {
     };
   }, [id, attempt]);
 
-  if (!result) return <main className="notice" aria-busy="true">Đang mở chuyến đi…</main>;
+  if (!result) return <Opening>Đang mở chuyến đi…</Opening>;
   if (result.status === "forbidden") return <Restricted />;
   if (result.status === "missing") {
     return (
-      <main className="notice">
-        <h1>Không tìm thấy chuyến đi này</h1>
+      <Scene title="Không tìm thấy chuyến đi này">
         <p>Có thể link sai hoặc chuyến đã bị xóa.</p>
-      </main>
+        <div className="form-actions">
+          <Link href="/trips" className="solid">
+            Chuyến của tôi
+          </Link>
+          <Home />
+        </div>
+      </Scene>
     );
   }
   if (result.status === "error") {
     return (
-      <main className="notice">
-        <h1>Chưa tải được chuyến đi</h1>
-        <p>Kiểm tra kết nối mạng rồi thử lại.</p>
-        <button
-          type="button"
-          className="primary"
-          onClick={() => {
-            setResult(null);
-            setAttempt((count) => count + 1);
-          }}
-        >
-          Thử lại
-        </button>
-      </main>
+      <Scene title="Chưa tải được chuyến đi">
+        <p role="alert">Kiểm tra kết nối mạng rồi thử lại.</p>
+        <div className="form-actions">
+          <button
+            type="button"
+            className="solid"
+            onClick={() => {
+              setResult(null);
+              setAttempt((count) => count + 1);
+            }}
+          >
+            Thử lại
+          </button>
+          <Home />
+        </div>
+      </Scene>
     );
   }
   return <TripEditor original={result.data} onGone={setResult} />;

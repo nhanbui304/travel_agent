@@ -1,0 +1,188 @@
+/* The home page, and the page that waits for a trip. Their map, header and first heading share one blue surface. */
+body:has(.home) { background: var(--ink); }
+body:has(.home) > .top { position: absolute; z-index: 3; inset: 0 0 auto; background: none; }
+
+.hero {
+  position: relative;
+  display: grid;
+  grid-template-rows: 1fr auto auto 1.15fr;
+  --column: clamp(480px, 44vw, 640px);
+  --edge: clamp(16px, 4vw, 56px);
+  grid-template-columns: var(--column) minmax(0, 1fr);
+  column-gap: 24px;
+  min-height: 100svh;
+  padding: 76px var(--edge) 48px;
+  background: var(--land);
+}
+.hero-text { z-index: 1; grid-area: 2 / 1; color: #fff; pointer-events: none; }
+.hero h1 { max-width: 11ch; font: 700 clamp(56px, 8.4vw, 124px)/1.02 var(--sign-font); letter-spacing: -.015em; text-wrap: balance; }
+.hero-text p { max-width: 32em; margin-top: 16px; color: #E3EEF9; font-size: 19px; text-wrap: pretty; }
+/* Left free for the map, which measures it. */
+.hero-gap { grid-area: 1 / 2 / -1 / 3; margin-bottom: -20px; }
+
+.hero .plan-form { grid-template-columns: .7fr 1.25fr 1fr 1fr; }
+.hero :is(.plan-form, .hero-card) { z-index: 1; grid-area: 3 / 1; margin-top: 32px; padding: 18px; border-radius: 14px; background: #fff; box-shadow: 0 18px 44px rgb(4 26 56 / .38); }
+.plan-form label { gap: 2px; }
+.plan-form input:not([type="checkbox"]), .plan-form select { height: 46px; padding: 0 10px; border-width: 1.5px; border-radius: 8px; font-weight: 500; }
+.plan-form .plan-to input:not([type="checkbox"]) { height: 62px; padding: 0 14px; font: 600 32px/1.3 var(--sign-font); }
+.plan-to input::placeholder { color: #63727E; font-weight: 500; }
+.plan-form .form-actions { align-items: center; gap: 8px 16px; margin-top: 6px; }
+.plan-form .solid { min-height: 52px; padding: 0 28px; font-size: 18px; }
+.plan-form .form-actions .wide { flex-basis: 100%; }
+
+.hero-map, .hero-map > div { position: absolute; inset: 0; }
+/* Close up, the white country can lie under the words, so they get the blue back. */
+.hero-map::after { content: ""; position: absolute; inset: 0; background: linear-gradient(var(--land) 48px, transparent 116px), linear-gradient(90deg, var(--land) calc(var(--edge) + var(--column) - 20px), rgb(22 92 174 / .7) calc(var(--edge) + var(--column) + 50px), rgb(22 92 174 / .2) calc(var(--edge) + var(--column) + 140px), transparent calc(var(--edge) + var(--column) + 220px)); opacity: 0; transition: opacity .6s; pointer-events: none; }
+.hero-map[data-to]::after { opacity: 1; }
+.hero-map .maplibregl-ctrl-attrib { font-size: 11px; }
+.city b { position: relative; display: block; margin-bottom: 6px; padding: 4px 8px 5px; border-radius: 5px; background: var(--sign); box-shadow: inset 0 0 0 1.5px var(--sign), inset 0 0 0 2.5px #fff, 0 3px 8px rgb(4 26 56 / .35); color: #fff; font: 600 15px/1.1 var(--sign-font); white-space: nowrap; }
+.city b, .sample-pin .plate { animation: sign-rise .55s var(--settle) var(--wait, 0s) both; transform-origin: bottom; }
+.city b::after, .sample-pin .plate::after, .tour-pin .plate::after { content: ""; position: absolute; top: calc(100% - 1px); left: 50%; width: 12px; height: 7px; background: inherit; clip-path: polygon(0 0, 100% 0, 50% 100%); transform: translateX(-50%); }
+.city.is-small b { padding: 3px 6px 4px; font-size: 13px; }
+.city.is-to { z-index: 3; }
+.city.is-to b { padding: 8px 14px 9px; background: #C8202B; box-shadow: inset 0 0 0 2px #C8202B, inset 0 0 0 3.5px #fff, 0 6px 16px rgb(4 26 56 / .45); font-size: 24px; }
+/* A person's own trips push the other places off the map. */
+.city.is-own b { transition: background-color .15s, color .15s, scale .25s var(--settle); }
+.city.is-own.is-hot { z-index: 4; }
+.city.is-own.is-hot b { background: var(--paint); box-shadow: inset 0 0 0 1.5px var(--paint), inset 0 0 0 3px var(--ink), 0 6px 16px rgb(4 26 56 / .45); color: var(--ink); scale: 1.25; }
+.trips-map:has(.is-own) .city:not(.is-own) { display: none; }
+.city.is-still b { animation: none; }
+@keyframes sign-rise { from { opacity: 0; transform: translateY(-18px) scale(.5); } }
+
+.sample-pin { --day: #C8202B; position: relative; display: block; color: var(--ink); text-decoration: none; transition: opacity .2s, visibility .2s; }
+.sample-pin .plate { --size: 44px; --wait: 2s; position: relative; margin-bottom: 7px; }
+.sample-text { position: absolute; bottom: 4px; left: calc(100% + 10px); padding: 8px 12px; border-radius: 8px; background: #fff; box-shadow: 0 6px 18px rgb(4 26 56 / .4); font: 600 17px/1.2 var(--sign-font); white-space: nowrap; }
+.sample-text u { display: block; color: var(--sign); text-underline-offset: 3px; }
+.sample-pin:hover u { text-decoration-thickness: 2px; }
+/* The place being asked for comes first. */
+.hero-map[data-to] .sample-pin { opacity: 0; visibility: hidden; }
+
+/* Waiting for a trip: each step of the server is a sign along the road, which is paved as far as it has got. */
+.scene .hero h1 { max-width: none; font-size: clamp(56px, 6.4vw, 92px); overflow-wrap: anywhere; }
+.scene .hero h1.is-long { font-size: clamp(36px, 3.9vw, 56px); line-height: 1.1; }
+.scene .hero-card { padding: 24px; }
+.hero-card > p { color: var(--soft); }
+.hero-card > .problem { margin-bottom: 4px; color: var(--wrong); font-size: 18px; font-weight: 500; overflow-wrap: anywhere; }
+.hero-card .form-actions { margin-top: 18px; }
+.hero-card button.solid { min-height: 48px; padding: 0 22px; font-size: 17px; }
+.home .hero-card .form-actions a { min-height: 48px; padding: 0 18px; font-size: 16px; }
+.steps { margin-bottom: 14px; }
+.steps li { --day: #6B7985; position: relative; display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; gap: 14px; align-items: start; min-height: 62px; padding-bottom: 14px; color: var(--soft); font-size: 18px; }
+.steps li::before { content: ""; position: absolute; top: 0; bottom: 0; left: 12px; width: 14px; background: linear-gradient(#fff 50%, transparent 0) center 0 / 2px 24px repeat-y, #B3C0C9; }
+.steps li:first-child::before { top: 4px; border-radius: 7px 7px 0 0; }
+.steps li:last-child { min-height: 58px; }
+.steps li:last-child::before { border-radius: 0 0 7px 7px; }
+.steps .plate { --size: 38px; position: relative; }
+/* In line with the middle of its sign. */
+.steps .plate + span { padding-top: 7px; line-height: 24px; }
+.steps .is-done, .steps .is-now { color: var(--ink); }
+.steps .is-done { --day: var(--sign); }
+.steps .is-done::before, .steps .is-now::before { background-color: var(--asphalt); }
+.steps .is-now { font-weight: 600; }
+.steps .is-now .plate { background: var(--paint); box-shadow: inset 0 0 0 2.5px var(--paint), inset 0 0 0 4.7px var(--ink); color: var(--ink); }
+.steps .is-now::before { background-image: linear-gradient(var(--paint) 50%, transparent 0); animation: road-run 1.2s linear infinite; }
+@keyframes road-run { to { background-position: center 24px; } }
+.step-state { padding-top: 7px; line-height: 24px; color: var(--soft); font-weight: 500; font-size: 15px; }
+
+.band { width: min(1240px, 100%); margin: 0 auto; padding: 88px clamp(16px, 4vw, 40px); }
+.band h2 { font: 700 clamp(38px, 4.6vw, 60px)/1.08 var(--sign-font); letter-spacing: -.01em; text-wrap: balance; }
+.band h2 + p { max-width: 40em; margin-top: 12px; color: var(--soft); font-size: 18px; text-wrap: pretty; }
+
+.home > .band, .home > .tour { position: relative; }
+.home { background: var(--ground); }
+.sample-head { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 20px; }
+.home a.solid { display: inline-flex; align-items: center; min-height: 48px; padding: 0 22px; font-size: 17px; text-decoration: none; }
+.home a.solid:hover { border-color: var(--sign-deep); background: var(--sign-deep); }
+.sample section { margin-top: 48px; }
+.strip-title { display: flex; align-items: center; gap: 14px; }
+.strip-title .plate { --size: 44px; }
+.strip-title h3 { font: 600 28px/1.15 var(--sign-font); text-wrap: balance; }
+.strip-title p { color: var(--soft); }
+.strip { overflow-x: auto; scroll-snap-type: x proximity; scrollbar-color: var(--asphalt) transparent; scrollbar-width: thin; padding: 16px 0 14px; }
+.strip ol { display: flex; width: max-content; }
+.strip li { flex: none; width: 270px; scroll-snap-align: start; }
+.strip .is-meal { width: 150px; }
+.strip-photo { display: grid; height: 176px; margin-right: 12px; overflow: hidden; border-radius: 8px; background: var(--blank); color: var(--soft); font-size: 15px; }
+.strip-photo:empty { place-items: center; }
+.strip-photo:empty::before { content: "Chưa có ảnh"; }
+.strip-photo .photo, .strip-photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
+/* The road between the stops, with how far it is to the next one. */
+.strip-road { position: relative; height: 14px; margin: 12px 0 10px; background: repeating-linear-gradient(90deg, #fff 0 14px, transparent 14px 26px) 0 6px / 100% 2px no-repeat, var(--asphalt); }
+.strip li:first-child .strip-road { border-radius: 7px 0 0 7px; }
+.strip li:last-child .strip-road { margin-right: 12px; border-radius: 0 7px 7px 0; }
+.strip-road span { position: absolute; top: 50%; left: 50%; padding: 1px 7px; border-radius: 4px; background: var(--ground); font: 600 15px/1.2 var(--sign-font); white-space: nowrap; transform: translate(-50%, -50%); }
+.strip time { color: var(--soft); font: 500 16px/1.2 var(--sign-font); }
+.strip li p { display: -webkit-box; overflow: hidden; padding: 0 14px 4px 0; font: 600 19px/1.2 var(--sign-font); -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+
+.tour { background: #E3ECF3; }
+.tour-example { display: grid; grid-template-columns: minmax(0, .8fr) auto minmax(0, 1.2fr); gap: 32px; align-items: center; margin: 44px 0 40px; }
+.tour-example figure { margin: 0; }
+.tour figcaption { margin-top: 14px; color: var(--soft); font-size: 15px; }
+.leaflet { padding: 24px 26px; border: 1px solid #BFCBD4; background: #fff; box-shadow: 0 14px 30px rgb(20 32 43 / .16); font-size: 15px; line-height: 1.55; transform: rotate(-1.6deg); }
+.leaflet h3 { font-size: 17px; text-align: center; }
+.leaflet p { margin-top: 8px; }
+.tour-arrow { width: 64px; color: var(--sign); }
+.tour-result { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 280px); overflow: hidden; border-radius: 12px; background: #fff; }
+.tour-result ol { align-self: center; padding: 16px 20px; }
+.tour-result li { display: grid; grid-template-columns: 32px 48px 1fr; gap: 12px; align-items: center; padding: 8px 0; font: 600 20px/1.2 var(--sign-font); }
+.tour-result time { color: var(--soft); font-weight: 500; font-size: 18px; }
+.tour-map { position: relative; align-self: center; background: #EDF1F0; }
+.tour-map img { display: block; width: 100%; height: auto; }
+.tour-pin { position: absolute; transform: translate(-50%, calc(-100% - 6px)); }
+.tour-pin .plate { position: relative; filter: drop-shadow(0 2px 4px rgb(20 32 43 / .35)); }
+.tour-pin.is-meal .plate::after { background: var(--day); }
+
+.tour .solid { min-height: 48px; padding: 0 22px; font-size: 17px; }
+.tour .form { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 16px 24px; padding: 22px; border-radius: 14px; background: #fff; }
+.tour .form > .drop, .tour .form > label.wide { grid-column: auto; }
+.tour .problem { margin-top: 14px; font-weight: 500; }
+.drop { display: flex; flex-wrap: wrap; align-content: center; align-items: center; gap: 10px 12px; padding: 18px; border: 2px dashed var(--field); border-radius: 8px; }
+.drop.is-over { border-color: var(--ink); background: var(--paint); }
+.drop p { flex: 1 1 100%; min-width: 0; overflow-wrap: anywhere; }
+.drop-name { font-weight: 600; }
+@media (hover: none) { .by-mouse { display: none; } }
+
+.foot { display: flex; flex-wrap: wrap; gap: 4px 28px; padding: 18px clamp(16px, 4vw, 56px); background: var(--ink); }
+.foot a { display: flex; align-items: center; min-height: 44px; color: #fff; }
+
+@media (max-width: 1279px) {
+  .city.is-small { display: none; }
+  .hero .plan-form { grid-template-columns: 64px 150px 1fr 1fr; }
+}
+@media (max-width: 1199px) {
+  .tour-example { grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 20px; }
+  .tour-example figure { width: min(620px, 100%); }
+  .tour-arrow { width: 48px; margin: 8px 0; transform: rotate(90deg); }
+}
+@media (max-width: 820px) {
+  .hero { grid-template-rows: auto minmax(230px, 1fr) auto; grid-template-columns: minmax(0, 1fr); padding: 66px 16px 44px; }
+  .hero-text { grid-area: 1 / 1; }
+  .hero h1 { max-width: none; font-size: clamp(44px, 13.4vw, 72px); }
+  .hero-text p { margin-top: 6px; font-size: 16px; }
+  .hero-gap { grid-area: 2 / 1; margin: 34px 0 10px; }
+  .hero .plan-form { grid-template-columns: 1fr 1fr; gap: 8px 10px; }
+  .hero :is(.plan-form, .hero-card) { margin-top: 0; padding: 14px; }
+  .scene .hero-map::after { background: linear-gradient(var(--land) 116px, transparent 166px); }
+  .scene .hero h1 { font-size: 44px; }
+  .steps li { font-size: 16px; }
+  .scene .hero h1.is-long { font-size: 32px; }
+  .plan-form .plan-to input:not([type="checkbox"]) { height: 54px; font-size: 28px; }
+  /* A line of its own, so the words below stay in place when the label changes after signing in is known. */
+  .plan-form .solid { flex: 1 1 100%; }
+  .hero-map::after { background: linear-gradient(var(--land) 196px, transparent 256px); }
+  .city b { font-size: 14px; }
+  .sample-pin .plate { --size: 34px; }
+  .sample-text { right: calc(100% + 8px); left: auto; padding: 6px 9px; font-size: 15px; }
+  .band { padding-top: 56px; padding-bottom: 56px; }
+  .strip-title h3 { font-size: 24px; }
+  .strip { margin-right: -16px; }
+  .plan-form .place-muted a { display: inline-block; margin: -11px 0; padding: 11px 0; }
+  .strip li { width: 240px; }
+  .strip .is-meal { width: 142px; }
+  .strip-photo { height: 158px; }
+}
+@media (max-width: 599px) {
+  .tour .form { grid-template-columns: minmax(0, 1fr); padding: 16px; }
+  .tour .form > * { grid-column: 1; }
+  .tour-result { grid-template-columns: minmax(0, 1fr); }
+}

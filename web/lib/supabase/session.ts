@@ -1,3 +1,4 @@
+import { saveKeys } from "../ownKeys";
 import { browserSupabase } from "./client";
 
 export type Me = { id: string; email: string; name: string };
@@ -30,4 +31,12 @@ export async function signIn(): Promise<boolean> {
     options: { redirectTo: callback.toString() },
   });
   return !error;
+}
+
+export async function signOut(): Promise<void> {
+  await browserSupabase()?.auth.signOut({ scope: "local" });
+  // The next person on this computer must not find them.
+  saveKeys({});
+  // What this page may show depends on who is signed in.
+  window.location.reload();
 }

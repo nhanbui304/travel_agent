@@ -3,8 +3,9 @@
 import { useEffect, useState, type SubmitEvent } from "react";
 import { call, forgetPlaces } from "@/lib/api";
 import { KEY_NAMES, keyHeaders, makesTripsFree, readKeys, saveKeys, type KeyName, type OwnKeys } from "@/lib/ownKeys";
-import { signIn } from "@/lib/supabase/session";
 import { useMe } from "@/lib/supabase/useMe";
+import { Check as CheckMark } from "./icons";
+import SignInButton from "./SignInButton";
 
 const ABOUT: Record<KeyName, { label: string; use: string; url: string }> = {
   gemini: { label: "Gemini", use: "Lập lịch và trả lời chat.", url: "https://aistudio.google.com/apikey" },
@@ -65,20 +66,20 @@ export default function KeysForm() {
 
   return (
     <main className="mine keys">
-      <h1>Key riêng</h1>
-      <p>
-        Có đủ key Gemini và Tavily thì lập lịch không tính vào lượt miễn phí. Khi đó app không dùng SerpAPI chung nữa: thiếu
-        key SerpAPI thì lịch chỉ lấy địa điểm app đã lưu.
-      </p>
-      <p className="place-muted">
-        Key chỉ lưu trong trình duyệt này. App dùng key khi bạn lập lịch, chat hoặc tải ảnh địa điểm, không lưu trên máy chủ.
-        Đăng xuất thì key cũng bị xóa.
-      </p>
-      {me === null && (
-        <button type="button" className="primary" onClick={() => signIn()}>
-          Đăng nhập để dùng key riêng
-        </button>
-      )}
+      <div className="keys-about">
+        <h1>Key riêng</h1>
+        <p>
+          Có đủ key Gemini và Tavily thì lập lịch không tính vào lượt miễn phí. Khi đó app không dùng SerpAPI chung nữa: thiếu
+          key SerpAPI thì lịch chỉ lấy địa điểm app đã lưu.
+        </p>
+        <p className="place-muted">
+          Key chỉ lưu trong trình duyệt này. App dùng key khi bạn lập lịch, chat hoặc tải ảnh địa điểm, không lưu trên máy chủ.
+          Đăng xuất thì key cũng bị xóa.
+        </p>
+        {me === null && (
+          <SignInButton>Đăng nhập để dùng key riêng</SignInButton>
+        )}
+      </div>
       {me && (
         <form className="form" onSubmit={submit} autoComplete="off">
           {KEY_NAMES.map((name) => (
@@ -100,8 +101,13 @@ export default function KeysForm() {
                   Lấy key
                 </a>
               </p>
-              <p className={checks[name] === "wrong" ? "problem" : undefined}>
-                {status(name)}{" "}
+              <p className={checks[name] === "wrong" ? "key-state problem" : "key-state"}>
+                {keys[name] && checks[name] !== "wrong" && (
+                  <span className="plate" aria-hidden="true">
+                    <CheckMark />
+                  </span>
+                )}
+                <span role="status">{status(name)}</span>
                 {keys[name] && (
                   <button
                     type="button"
@@ -128,7 +134,7 @@ export default function KeysForm() {
               {busy ? "Đang kiểm tra…" : "Kiểm tra và lưu"}
             </button>
           </div>
-          <p className="wide" role="status">
+          <p className="wide key-free" role="status">
             {makesTripsFree(keys) && "Lập lịch đang dùng key riêng của bạn."}
           </p>
         </form>

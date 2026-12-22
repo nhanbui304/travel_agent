@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { loadTrip } from "./api";
-import { extraDescription, formatKm, formatRating, httpsUrl, parseTrip } from "./trip";
+import { dayPart, extraDescription, formatKm, formatRating, httpsUrl, parseTrip, photoUrl, tripSummary } from "./trip";
 
 const minimal = {
   id: "t1",
@@ -76,5 +76,27 @@ describe("extraDescription", () => {
   it("keeps what the description adds", () => {
     expect(extraDescription({ title, description: `07:30 - ${title} | Gọi tô đặc biệt` })).toBe("Gọi tô đặc biệt");
     expect(extraDescription({ title, description: "Nên đi sớm" })).toBe("Nên đi sớm");
+  });
+});
+
+describe("for the trip page", () => {
+  it("sums a trip up with what is known", () => {
+    const of = (request: object, days = 3) =>
+      tripSummary(parseTrip({ id: "t", request, itinerary: { days: Array.from({ length: days }, () => ({})) } }));
+    expect(of({ start_date: "2026-12-30", transport: "motorbike" })).toBe("30/12 đến 1/1, đi xe máy");
+    expect(of({ start_date: "2026-12-30" }, 1)).toBe("30/12");
+    expect(of({ transport: "?" })).toBe("3 ngày");
+  });
+
+  it("divides the day", () => {
+    expect(["07:30", "11:00", "13:30", "18:00", undefined].map(dayPart)).toEqual(["Sáng", "Trưa", "Chiều", "Tối", undefined]);
+  });
+
+  it("asks Google for a photo of the right size and leaves other addresses alone", () => {
+    expect(photoUrl("https://lh3.googleusercontent.com/p/a=w92-h92-k-no", 840, 380)).toBe(
+      "https://lh3.googleusercontent.com/p/a=w840-h380-k-no",
+    );
+    expect(photoUrl("https://x.com/a=w92-h92.jpg", 840, 380)).toBe("https://x.com/a=w92-h92.jpg");
+    expect(photoUrl("http://lh3.googleusercontent.com/a=w1-h1", 2, 2)).toBeUndefined();
   });
 });

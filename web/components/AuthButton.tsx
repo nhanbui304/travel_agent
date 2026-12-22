@@ -2,9 +2,10 @@
 
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { saveKeys } from "@/lib/ownKeys";
 import { browserSupabase } from "@/lib/supabase/client";
-import { signIn } from "@/lib/supabase/session";
+import { signIn, signOut } from "@/lib/supabase/session";
+import { Dots } from "./icons";
+import Menu from "./Menu";
 
 const ERROR = "Đăng nhập chưa thành công, thử lại.";
 
@@ -29,21 +30,19 @@ export default function AuthButton() {
     return (
       <div className="auth">
         <span className="auth-email">{email}</span>
-        <button type="button" onClick={async () => {
-            await supabase.auth.signOut({ scope: "local" });
-            // The next person on this computer must not find them.
-            saveKeys({});
-            // What this page may show depends on who is signed in.
-            window.location.reload();
-          }}>
+        <button type="button" className="auth-out" onClick={signOut}>
           Đăng xuất
         </button>
+        {/* Instead of the two above on a phone. */}
+        <Menu label={`Tài khoản ${email}`} className="auth-menu" items={[{ label: "Đăng xuất", onSelect: signOut }]}>
+          <Dots />
+        </Menu>
       </div>
     );
   }
 
   return (
-    <div className="auth">
+    <div className="auth is-out">
       {failed && <span role="alert">{ERROR}</span>}
       <button type="button" onClick={async () => setStartFailed(!(await signIn()))}>
         Đăng nhập

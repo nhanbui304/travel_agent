@@ -4,6 +4,7 @@ import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "rea
 import type { Answer } from "@/lib/api";
 import { dismissChange, type Change, type ChatMessage } from "@/lib/chat";
 import type { Chat } from "@/lib/useChat";
+import { Close } from "./icons";
 
 const EXAMPLES = ["Ngày 2 nhẹ nhàng hơn", "Thay bữa tối ngày 1 bằng quán hải sản", "Thêm một quán cà phê vào chiều ngày 1"];
 const STATUS = { applied: "Đã áp dụng", dismissed: "Đã bỏ qua" };
@@ -65,13 +66,14 @@ export default function ChatBox({ tripId, chat, open, onOpen, closed, busy, onAp
   // How many messages there were when the box was last open.
   const [seen, setSeen] = useState<number | null>(null);
   const log = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const launcher = useRef<HTMLButtonElement>(null);
   const loadNow = useEffectEvent(load);
 
   useEffect(() => {
     if (!open) return;
-    input.current?.focus();
+    (input.current ?? box.current)?.focus();
     // Loaded each time it opens, because others may have written something.
     if (usable) loadNow();
   }, [open, usable]);
@@ -102,6 +104,8 @@ export default function ChatBox({ tripId, chat, open, onOpen, closed, busy, onAp
   }
   return (
     <section
+      ref={box}
+      tabIndex={-1}
       className={`chat ${usable ? "" : "is-note"}`}
       aria-label="Trợ lý"
       onKeyDown={(event) => {
@@ -110,8 +114,8 @@ export default function ChatBox({ tripId, chat, open, onOpen, closed, busy, onAp
     >
       <header>
         <h2>Trợ lý</h2>
-        <button type="button" onClick={minimise}>
-          Thu nhỏ
+        <button type="button" aria-label="Thu nhỏ trợ lý" onClick={minimise}>
+          <Close />
         </button>
       </header>
       {!usable ? (

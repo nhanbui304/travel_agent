@@ -1,12 +1,16 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { demoTrip } from "@/lib/demo";
 import { parseTrip } from "@/lib/trip";
-import DemoBar from "./DemoBar";
 import Home from "./Home";
 import JobProgress from "./JobProgress";
+import KeepTrip from "./KeepTrip";
+import ErrorPage from "@/app/error";
+import NotFound from "@/app/not-found";
 import MyTrips from "./MyTrips";
 import PlaceDetails from "./PlaceDetails";
+import SampleTrip from "./SampleTrip";
+import TourExample from "./TourExample";
 
 const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
 const me = vi.hoisted(() => ({ user: null as object | null, signIn: vi.fn(async () => true) }));
@@ -33,6 +37,9 @@ beforeEach(() => {
   HTMLDialogElement.prototype.showModal = function () {
     this.open = true;
   };
+  HTMLDialogElement.prototype.close = function () {
+    this.open = false;
+  };
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, init?: RequestInit) => {
@@ -54,7 +61,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const home = () => render(<Home today="2027-01-05" demo={{ destination: "Vũng Tàu", days: ["Bãi Trước", "Hải đăng"] }} />);
+const home = (today = "2027-01-05") => render(<Home today={today} sample={null} />);
 const fill = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 const planForm = () => screen.getByLabelText("Điểm đến").closest("form")!;
 
@@ -99,7 +106,7 @@ it("keeps what was typed while signing in, except a day that has passed", async 
   await waitFor(() => expect(me.signIn).toHaveBeenCalled());
   expect(sent).toEqual([]);
   cleanup();
-  render(<Home today="2027-01-09" demo={{ destination: "Vũng Tàu", days: [] }} />);
+  home("2027-01-09");
   expect((screen.getByLabelText("Điểm đến") as HTMLInputElement).value).toBe("Đà Lạt");
   expect((screen.getByLabelText("Nhịp đi") as HTMLSelectElement).value).toBe("packed");
   expect((screen.getAllByLabelText("Ngày đi")[0] as HTMLInputElement).value).toBe("2027-01-09");
@@ -127,6 +134,29 @@ it("sends a tour picture with its text", async () => {
   expect([(form.get("image") as File).name, form.get("text")]).toEqual(["tour.png", "Đà Nẵng"]);
 });
 
+it("shows the sample trip with its real times and distances", () => {
+  const trip = parseTrip(demoTrip);
+  render(<SampleTrip trip={trip} />);
+  expect(screen.getByText("Vũng Tàu, 3 ngày đi xe máy")).toBeTruthy();
+  expect(screen.getByText(/^21 điểm dừng/)).toBeTruthy();
+  const first = within(screen.getByLabelText("Các điểm của ngày 1")).getAllByRole("listitem");
+  expect(first).toHaveLength(7);
+  expect(first[0].textContent).toBe("3,9 km07:30Quán Hủ tiếu mực Vũng Tàu");
+  expect((screen.getByText("Mở chuyến mẫu") as HTMLAnchorElement).getAttribute("href")).toBe("/demo");
+});
+
+it("labels the tour schedule as an example", () => {
+  render(<TourExample day={parseTrip(demoTrip).days[1]} />);
+  expect(screen.getByText("Ví dụ tờ lịch bạn gửi vào")).toBeTruthy();
+  expect(screen.getByText(/^Ví dụ lịch bạn nhận lại/)).toBeTruthy();
+  expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+    "107:30Bánh khọt Dì Hương",
+    "209:00Hải đăng Vũng Tàu",
+    "310:30Tượng Chúa Kitô Vua",
+    "414:00Mũi Nghinh Phong",
+  ]);
+});
+
 const job = (step: string, more = {}) => ({
   body: { id: "j1", kind: "plan", destination: "Huế", step, busy: false, trip_id: null, error: null, ...more },
 });
@@ -149,6 +179,7 @@ it("waits while another page works on it and after a lost connection", async () 
   await act(async () => void (await vi.advanceTimersByTimeAsync(100)));
   expect(screen.getByText("Đang lập lịch Huế")).toBeTruthy();
   expect(screen.getAllByText("Xong")).toHaveLength(2);
+  expect(screen.getByRole("status").textContent).toBe("Đang làm: Xếp lịch từng ngày");
   expect(sentTo("POST /api/jobs/j1/run")).toHaveLength(1);
   await act(async () => void (await vi.advanceTimersByTimeAsync(4000)));
   expect(sentTo("POST /api/jobs/j1/run")).toHaveLength(2);
@@ -172,6 +203,7 @@ it("shows why a trip failed, and gives up when the job is not theirs", async () 
   render(<JobProgress id="j1" />);
   await screen.findByText("Gemini đang quá tải.");
   expect(screen.getByText("Lượt này không bị trừ.")).toBeTruthy();
+  expect(screen.getByText("Về trang chủ").getAttribute("href")).toBe("/");
   cleanup();
   answers["POST /api/jobs/j2/run"] = [{ status: 404, body: { detail: "Không tìm thấy lịch đang lập này." } }];
   render(<JobProgress id="j2" />);
@@ -206,19 +238,52 @@ it("lists trips and deletes only after asking", async () => {
   fireEvent.click(screen.getByText("Xóa chuyến"));
   await waitFor(() => expect(screen.queryByText("Nơi a")).toBeNull());
   expect(screen.getByText("Nơi b")).toBeTruthy();
+  // The keyboard does not start over at the top of the page.
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 })));
+});
+
+it("says so when the sign-in page does not open", async () => {
+  me.user = null;
+  me.signIn.mockResolvedValueOnce(false);
+  render(<MyTrips />);
+  const button = await screen.findByText("Đăng nhập");
+  fireEvent.click(button);
+  expect((await screen.findByRole("alert")).textContent).toContain("Chưa mở được trang đăng nhập");
+  fireEvent.click(button);
+  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+});
+
+it("shows the way to a first trip when there is none, and asks again after a failure", async () => {
+  answers["GET /api/trips"] = [{ status: 503, body: { detail: "Máy chủ đang bận." } }, { body: { trips: [] } }];
+  answers["GET /api/jobs"] = [{ body: { jobs: [] } }];
+  render(<MyTrips />);
+  expect((await screen.findByRole("alert")).textContent).toContain("Máy chủ đang bận.");
+  fireEvent.click(screen.getByText("Thử lại"));
+  expect((await screen.findByText("Lập chuyến đầu tiên")).getAttribute("href")).toBe("/");
+  expect(screen.getByText("Xem chuyến mẫu").getAttribute("href")).toBe("/demo");
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("offers a way on from a missing page and from a broken one", () => {
+  render(<NotFound />);
+  expect(screen.getByText("Về trang chủ").getAttribute("href")).toBe("/");
+  cleanup();
+  const reset = vi.fn();
+  render(<ErrorPage error={new Error("x")} reset={reset} />);
+  fireEvent.click(screen.getByText("Thử lại"));
+  expect(reset).toHaveBeenCalledOnce();
 });
 
 it("saves the sample trip as an own trip, after signing in", async () => {
   answers["POST /api/trips"] = [{ status: 201, body: { id: "t5" } }];
-  me.user = null;
-  render(<DemoBar data={demoTrip} stored>{null}</DemoBar>);
+  const { rerender } = render(<KeepTrip data={demoTrip} me={null} onProblem={vi.fn()} />);
   fireEvent.click(await screen.findByText("Đăng nhập để lưu"));
   await waitFor(() => expect(me.signIn).toHaveBeenCalled());
   expect(sent).toEqual([]);
-  cleanup();
-  me.user = { id: "u" };
-  render(<DemoBar data={demoTrip} stored>{null}</DemoBar>);
-  fireEvent.click(await screen.findByText("Lưu thành chuyến của tôi"));
+  const user = { id: "u", email: "me@x.com", name: "Minh" };
+  await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button").disabled).toBe(false));
+  rerender(<KeepTrip data={demoTrip} me={user} onProblem={vi.fn()} />);
+  fireEvent.click(screen.getByText("Lưu chuyến này"));
   await waitFor(() => expect(router.push).toHaveBeenCalledWith("/trip/t5"));
   expect(sentTo("POST /api/trips")[0].body).toEqual({ request: demoTrip.request, itinerary: demoTrip.itinerary });
 });

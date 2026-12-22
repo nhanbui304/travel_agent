@@ -1,12 +1,25 @@
 "use client";
 
 import "maplibre-gl/dist/maplibre-gl.css";
-import type { Map as MapLibreMap, Marker } from "maplibre-gl";
+import type { Map as MapLibreMap, Marker, StyleSpecification } from "maplibre-gl";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
-import { pinsForDay, runDayTransition, showPins, type MapLike } from "@/lib/mapCamera";
+import {
+  DESCENT_MS,
+  descend,
+  FLIGHT_MS,
+  MAP_WORDS,
+  pinsForDay,
+  runDayTransition,
+  showPins,
+  takeView,
+  type MapLike,
+  type Padding,
+  type Pin,
+} from "@/lib/mapCamera";
+import { pops, whoosh } from "@/lib/sound";
 import type { DaySelection, Trip } from "@/lib/trip";
-
-const STYLE_URL = "https://tiles.openfreemap.org/styles/positron";
+import { reducedMotion } from "@/lib/useFlash";
+import { isPhone } from "@/lib/useSheet";
 
 export type Point = { lat: number; lon: number };
 
@@ -14,26 +27,66 @@ type Props = {
   trip: Trip;
   selected: DaySelection;
   activeKey: string | null;
+  /** The stop pointed at in the list. Its pin stands out, but the map does not move. */
+  hotKey: string | null;
   onActivate: (key: string) => void;
+  onHot: (key: string | null) => void;
+  /** Pixels of the map hidden under the list on a phone. */
+  covered: () => number;
   /** While true, a click on the map chooses a point. */
   picking: boolean;
   picked: Point | null;
   onPick: (point: Point) => void;
 };
 
-type Loaded = { map: MapLibreMap; Marker: typeof Marker; markers: Map<string, Marker> };
+/** How long the way down waits for the country to be drawn. */
+const MAX_DRAW_MS = 2000;
 
-const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+type Loaded = {
+  map: MapLibreMap;
+  Marker: typeof Marker;
+  markers: Map<string, Marker>;
+  /** Starts where the map of the page before was, so the camera can come down from there. */
+  fromAbove: boolean;
+};
 
+/** A small road sign, with the photo and name that come up when it is pointed at. */
 function createPin(): HTMLButtonElement {
   const element = document.createElement("button");
   element.type = "button";
-  element.className = "pin";
-  element.append(document.createElement("span"));
+  const see = document.createElement("span");
+  see.className = "pin-see";
+  see.append(document.createElement("b"));
+  const plate = document.createElement("span");
+  plate.className = "plate";
+  element.append(see, plate);
   return element;
 }
 
-export default function TripMap({ trip, selected, activeKey, onActivate, picking, picked, onPick }: Props) {
+function drawPin(element: HTMLElement, pin: Pin): void {
+  const see = element.querySelector(".pin-see")!;
+  const photo = see.querySelector("img");
+  if (!pin.photo) photo?.remove();
+  else if (photo?.getAttribute("src") !== pin.photo) {
+    const image = document.createElement("img");
+    image.alt = "";
+    image.loading = "lazy";
+    image.referrerPolicy = "no-referrer";
+    image.onerror = () => image.remove();
+    image.src = pin.photo;
+    photo?.remove();
+    see.prepend(image);
+  }
+  see.querySelector("b")!.textContent = pin.title;
+  element.querySelector(".plate")!.textContent = String(pin.order);
+  element.classList.toggle("is-meal", Boolean(pin.meal));
+  element.style.setProperty("--day", pin.color);
+  element.style.setProperty("--wait", `${(pin.order - 1) * 55}ms`);
+  element.setAttribute("aria-label", `${pin.order}. ${pin.title}, ngày ${pin.day}`);
+}
+
+export default function TripMap(props: Props) {
+  const { trip, selected, activeKey, hotKey, onActivate, onHot, covered, picking, picked, onPick } = props;
   const boxRef = useRef<HTMLDivElement>(null);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [failed, setFailed] = useState(false);
@@ -45,25 +98,50 @@ export default function TripMap({ trip, selected, activeKey, onActivate, picking
   const activate = useEffectEvent((key: string) => {
     if (!picking) onActivate(key);
   });
+  const point = useEffectEvent((key: string | null) => onHot(key));
   const pick = useEffectEvent(onPick);
+  // Room at the top for the photo above a pin.
+  const padding = useEffectEvent((): Padding => {
+    if (!isPhone()) return { top: 160, bottom: 70, left: 96, right: 96 };
+    return { top: 150, left: 56, right: 56, bottom: Math.min(window.innerHeight * 0.55, covered() + 60) };
+  });
+  const coveredNow = useEffectEvent(covered);
 
   useEffect(() => {
     let disposed = false;
     let map: MapLibreMap | undefined;
     (async () => {
-      const maplibre = await import("maplibre-gl");
+      // The plan is painted first: starting the map keeps a slow phone busy for a second or more.
+      await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
+      if (disposed) return;
+      const [maplibre, style] = await Promise.all([import("maplibre-gl"), import("@/lib/mapStyle.json")]);
       if (disposed || !boxRef.current) return;
+      const before = takeView();
       map = new maplibre.Map({
         container: boxRef.current,
-        style: STYLE_URL,
-        center: [107.5, 16],
-        zoom: 4.5,
+        style: style.default as unknown as StyleSpecification,
+        // The whole country with both archipelagos, until the pins are known.
+        ...(before ?? {
+          bounds: [[102.1, 7.6], [114.8, 23.4]],
+          fitBoundsOptions: { padding: { top: 24, left: 16, right: 16, bottom: 24 + coveredNow() } },
+        }),
+        maxPitch: 60,
+        renderWorldCopies: false,
         attributionControl: false,
+        locale: MAP_WORDS,
       });
       // The bottom right corner belongs to the assistant.
       map.addControl(new maplibre.AttributionControl({ compact: true }), "bottom-left");
       map.addControl(new maplibre.NavigationControl({ showCompass: false }), "top-right");
-      setLoaded({ map, Marker: maplibre.Marker, markers: new Map() });
+      // Starts folded on a phone, where it would lie across the whole map; a tap opens it.
+      if (isPhone()) {
+        map.once("load", () => {
+          const credit = boxRef.current?.querySelector(".maplibregl-ctrl-attrib");
+          credit?.classList.remove("maplibregl-compact-show");
+          credit?.removeAttribute("open");
+        });
+      }
+      setLoaded({ map, Marker: maplibre.Marker, markers: new Map(), fromAbove: before !== null });
     })().catch(() => {
       if (!disposed) setFailed(true);
     });
@@ -86,17 +164,24 @@ export default function TripMap({ trip, selected, activeKey, onActivate, picking
       let marker = markers.get(pin.key);
       if (!marker) {
         const element = createPin();
+        element.className = "pin";
         element.dataset.pin = pin.key;
-        element.addEventListener("click", () => activate(pin.key));
-        marker = new loaded.Marker({ element }).setLngLat([pin.lon, pin.lat]).addTo(map);
+        element.addEventListener("click", (event) => {
+          event.stopPropagation();
+          activate(pin.key);
+        });
+        element.addEventListener("pointerenter", (event) => event.pointerType === "mouse" && point(pin.key));
+        element.addEventListener("pointerleave", () => point(null));
+        element.addEventListener("focus", () => point(pin.key));
+        element.addEventListener("blur", () => point(null));
+        marker = new loaded.Marker({ element, anchor: "bottom" }).setLngLat([pin.lon, pin.lat]).addTo(map);
         markers.set(pin.key, marker);
       }
       marker.setLngLat([pin.lon, pin.lat]);
-      const element = marker.getElement();
-      element.style.setProperty("--day", pin.color);
-      element.setAttribute("aria-label", `${pin.title}, ngày ${pin.day}`);
-      element.firstElementChild!.textContent = String(pin.order);
-      element.classList.toggle("is-hidden", shownDay.current !== "all" && shownDay.current !== pin.day);
+      drawPin(marker.getElement(), pin);
+      marker
+        .getElement()
+        .classList.toggle("is-hidden", shownDay.current !== "all" && shownDay.current !== pin.day);
     }
     for (const key of gone) {
       markers.get(key)?.remove();
@@ -113,18 +198,60 @@ export default function TripMap({ trip, selected, activeKey, onActivate, picking
       // Asked again here, because an edit may have changed the day during the move.
       const visible = new Set(pinsOf(selected).map((pin) => pin.key));
       for (const [key, marker] of loaded.markers) {
-        marker.getElement().classList.toggle("is-hidden", !visible.has(key));
+        const { classList } = marker.getElement();
+        classList.toggle("is-hidden", !visible.has(key));
+        classList.toggle("is-rising", visible.has(key));
       }
     };
+    if (shownDay.current === null && loaded.fromAbove && pins.length && !reducedMotion()) {
+      let halt = () => {};
+      const fall = () => {
+        clearTimeout(late);
+        loaded.map.off("idle", fall);
+        const quiet = whoosh(DESCENT_MS / 1000);
+        const stop = descend(map, pins, {
+          padding: padding(),
+          onReveal: () => {
+            reveal();
+            pops(pins.length);
+          },
+        });
+        halt = () => {
+          stop();
+          quiet();
+        };
+      };
+      // Coming down before the country is drawn would show nothing but bare ground.
+      const late = setTimeout(fall, MAX_DRAW_MS);
+      loaded.map.on("idle", fall);
+      const cancel = () => {
+        clearTimeout(late);
+        loaded.map.off("idle", fall);
+        halt();
+      };
+      cancelMove.current = cancel;
+      return cancel;
+    }
     if (shownDay.current === null) {
       reveal();
-      showPins(map, pins);
+      // Without a place on this day, the area of the whole trip.
+      showPins(map, pins.length ? pins : pinsOf("all"), padding());
       return;
     }
-    const cancel = runDayTransition(map, pinsOf(shownDay.current), pins, {
-      reducedMotion: reducedMotion(),
-      onReveal: reveal,
+    const calm = reducedMotion();
+    const quiet = calm || !pins.length ? () => {} : whoosh(FLIGHT_MS / 1000);
+    const stop = runDayTransition(map, pinsOf(shownDay.current), pins, {
+      reducedMotion: calm,
+      padding: padding(),
+      onReveal: () => {
+        reveal();
+        if (!calm) pops(pins.length);
+      },
     });
+    const cancel = () => {
+      stop();
+      quiet();
+    };
     cancelMove.current = cancel;
     return cancel;
   }, [loaded, selected]);
@@ -132,18 +259,26 @@ export default function TripMap({ trip, selected, activeKey, onActivate, picking
   useEffect(() => {
     if (!loaded) return;
     for (const [key, marker] of loaded.markers) {
-      marker.getElement().classList.toggle("is-active", key === activeKey);
+      marker.getElement().classList.toggle("is-hot", key === (hotKey ?? activeKey));
     }
+  }, [loaded, allPins, hotKey, activeKey]);
+
+  useEffect(() => {
+    if (!loaded) return;
     const pin = pinsOf("all").find((candidate) => candidate.key === activeKey);
     if (!pin) return;
     // Reveal the day first if its transition is cut short here.
     if (shownDay.current !== selected) return;
     cancelMove.current();
+    cancelMove.current = () => {};
     loaded.map.easeTo({
       center: [pin.lon, pin.lat],
-      zoom: Math.max(loaded.map.getZoom(), 14),
+      zoom: Math.max(loaded.map.getZoom(), 14.6),
       pitch: 0,
-      duration: reducedMotion() ? 0 : 600,
+      // Below the middle of what is visible, so the photo above the pin fits as well.
+      offset: [0, 60 - coveredNow() / 2],
+      duration: reducedMotion() ? 0 : 700,
+      essential: true,
     });
   }, [loaded, activeKey, selected]);
 
@@ -171,10 +306,10 @@ export default function TripMap({ trip, selected, activeKey, onActivate, picking
   }, [loaded, picked]);
 
   return (
-    <div className="map">
+    <div className={loaded?.fromAbove ? "map is-above" : "map"}>
       <div ref={boxRef} className="map-canvas" />
       {picking && <p className="map-hint">Bấm lên bản đồ để đặt vị trí</p>}
-      {failed && <p className="map-message">Không tải được bản đồ.</p>}
+      {failed && <p className="map-message">Chưa tải được bản đồ. Lịch vẫn xem và sửa được.</p>}
     </div>
   );
 }

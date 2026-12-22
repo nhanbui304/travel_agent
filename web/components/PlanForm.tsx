@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type SubmitEvent } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type SubmitEvent } from "react";
 import { readQuota, startPlan } from "@/lib/jobs";
 import { makesTripsFree, readKeys } from "@/lib/ownKeys";
 import { signIn, type Me } from "@/lib/supabase/session";
@@ -40,7 +40,14 @@ function restoreForm(form: HTMLFormElement) {
   }
 }
 
-export default function PlanForm({ me, today }: { me: Me | null | undefined; today: string }) {
+type Props = {
+  me: Me | null | undefined;
+  today: string;
+  /** Called with what is in the destination field, so the map can follow it. */
+  onDestination?: (text: string) => void;
+};
+
+export default function PlanForm({ me, today, onDestination }: Props) {
   const router = useRouter();
   const form = useRef<HTMLFormElement>(null);
   const [busy, setBusy] = useState(false);
@@ -49,8 +56,11 @@ export default function PlanForm({ me, today }: { me: Me | null | undefined; tod
   const [quota, setQuota] = useState<{ remaining: number; weekly: number } | null>(null);
 
   // Filled in again after signing in, or when a trip could not be made.
+  const restored = useEffectEvent((text: string) => text && onDestination?.(text));
   useEffect(() => {
-    if (form.current) restoreForm(form.current);
+    if (!form.current) return;
+    restoreForm(form.current);
+    restored(String(new FormData(form.current).get("destination") ?? ""));
   }, []);
   useEffect(() => {
     if (!me) return;
@@ -88,13 +98,20 @@ export default function PlanForm({ me, today }: { me: Me | null | undefined; tod
 
   return (
     <form ref={form} className="form plan-form" onSubmit={submit}>
-      <label className="wide">
+      <label className="wide plan-to">
         Điểm đến
-        <input name="destination" required maxLength={100} placeholder="Tên thành phố hoặc tỉnh" autoComplete="off" />
+        <input
+          name="destination"
+          required
+          maxLength={100}
+          placeholder="Tên thành phố hoặc tỉnh"
+          autoComplete="off"
+          onChange={(event) => onDestination?.(event.target.value)}
+        />
       </label>
       <label>
         Số ngày
-        <input name="num_days" type="number" required min={1} max={14} defaultValue={3} />
+        <input name="num_days" type="number" inputMode="numeric" required min={1} max={14} defaultValue={3} />
       </label>
       <label>
         Ngày đi
@@ -125,8 +142,9 @@ export default function PlanForm({ me, today }: { me: Me | null | undefined; tod
         <button type="submit" className="solid" disabled={busy || me === undefined}>
           {me === null ? "Đăng nhập để lập lịch" : busy ? "Đang gửi…" : "Lập lịch"}
         </button>
+        <p className="place-muted">Thường mất 1 đến 2 phút.</p>
         {(ownKeys || quota) && (
-          <p className="place-muted">
+          <p className="place-muted wide">
             {ownKeys ? "Đang dùng key riêng, không tính lượt." : `Còn ${quota?.remaining}/${quota?.weekly} lượt lập lịch tuần này.`}{" "}
             <Link href="/keys">{ownKeys ? "Đổi key" : "Dùng key riêng"}</Link>
           </p>

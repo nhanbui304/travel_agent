@@ -1,89 +1,125 @@
 "use client";
 
 import { useSortable } from "@dnd-kit/sortable";
-import { extraDescription, formatPrice, formatRating, httpsUrl, type Activity } from "@/lib/trip";
-
-export function StopFace({ activity, order }: { activity: Activity; order: number }) {
-  const photo = httpsUrl(activity.thumbnail);
-  const description = extraDescription(activity);
-  const price = formatPrice(activity.price_min, activity.price_max);
-  return (
-    <>
-      <span className="stop-time">
-        {activity.start_time ?? ""}
-        {activity.locked && <span className="stop-lock">Đã khóa</span>}
-      </span>
-      <span className="stop-number" aria-hidden="true">
-        {order}
-      </span>
-      <span className="stop-body">
-        <span className="stop-title">{activity.title}</span>
-        {description && <span className="stop-text">{description}</span>}
-        {(activity.rating !== undefined || price) && (
-          <span className="stop-facts">
-            {activity.rating !== undefined && (
-              <span>★ {formatRating(activity.rating, activity.reviews)}</span>
-            )}
-            {price && <span>{price}</span>}
-          </span>
-        )}
-        {activity.note && <span className="stop-note">{activity.note}</span>}
-      </span>
-      {photo && (
-        // Google serves these at thumbnail size already.
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          className="stop-photo"
-          src={photo}
-          alt=""
-          loading="lazy"
-          referrerPolicy="no-referrer"
-          onError={(event) => event.currentTarget.remove()}
-        />
-      )}
-    </>
-  );
-}
+import type { ReactNode } from "react";
+import { formatPrice, formatRating, mealName, photoUrl, placeName, planText, type Activity } from "@/lib/trip";
+import { useFlash } from "@/lib/useFlash";
+import { Dots, Grip, Star } from "./icons";
+import Menu, { type MenuItem } from "./Menu";
+import Photo from "./Photo";
 
 type Props = {
   activity: Activity;
   order: number;
   open: boolean;
+  /** Pointed at here or on the map. */
+  hot: boolean;
   disabled: boolean;
   readOnly: boolean;
+  /** Say so when this stop is missing from a map that shows the others. */
+  offMap: boolean;
+  moves: MenuItem[];
   onToggle: () => void;
+  onHot: (hot: boolean) => void;
+  /** What an open stop shows. */
+  children?: ReactNode;
 };
 
-export default function StopRow({ activity, order, open, disabled, readOnly, onToggle }: Props) {
+export default function StopRow({ activity, order, open, hot, disabled, readOnly, offMap, moves, onToggle, onHot, children }: Props) {
   const { setNodeRef, setActivatorNodeRef, listeners, attributes, isDragging, isOver, activeIndex, index } =
     useSortable({ id: activity.id, disabled: { draggable: disabled || readOnly } });
   // Coming from above in the same day it lands after this stop, otherwise before it.
   const line = isOver && !isDragging ? (activeIndex >= 0 && activeIndex < index ? " drop-after" : " drop-before") : "";
+  const plate = useFlash<HTMLSpanElement>(order);
+
+  const name = placeName(activity);
+  const plan = planText(activity);
+  // Shown on a closed card too when it is more than a sentence around the name.
+  const plainPlan = plan && !plan.toLocaleLowerCase("vi").includes(name.toLocaleLowerCase("vi")) ? plan : undefined;
+  const price = formatPrice(activity.price_min, activity.price_max);
+  const meal = Boolean(activity.is_meal);
+  const info = (
+    <>
+      {meal && <p className="stop-kind">{mealName(activity.start_time)}</p>}
+      <p className="stop-facts">
+        {activity.rating !== undefined && (
+          <span>
+            <Star />
+            <span className="sr-only">Đánh giá</span>
+            {formatRating(activity.rating, activity.reviews)}
+          </span>
+        )}
+        {price && <span>{price}</span>}
+        {activity.locked && <span>Đã khóa giờ</span>}
+        {offMap && <span className="stop-off">Chưa có vị trí trên bản đồ</span>}
+      </p>
+      {plan && (open || plainPlan) && <p className="stop-plan">{plan}</p>}
+      {activity.note && <p className="stop-note">{activity.note}</p>}
+    </>
+  );
+
   return (
-    <div ref={setNodeRef} className={`stop-row${line}${isDragging ? " is-dragging" : ""}`}>
-      {!readOnly && (
-        <button
-          ref={setActivatorNodeRef}
-          type="button"
-          className="grip"
-          {...attributes}
-          {...listeners}
-          aria-label={`Kéo để dời ${activity.title}`}
-        >
-          <svg width="10" height="16" viewBox="0 0 10 16" aria-hidden="true">
-            {[2, 8, 14].flatMap((y) => [2, 8].map((x) => <circle key={`${x}-${y}`} cx={x} cy={y} r="1.5" />))}
-          </svg>
-        </button>
-      )}
-      <button
-        type="button"
-        className="stop"
-        data-stop={activity.id}
-        aria-expanded={open}
-        onClick={onToggle}
-      >
-        <StopFace activity={activity} order={order} />
-      </button>
+    <article
+      ref={setNodeRef}
+      data-stop={activity.id}
+      className={`stop${meal ? " is-meal" : ""}${open ? " is-open" : ""}${hot ? " is-hot" : ""}${isDragging ? " is-dragging" : ""}${line}`}
+      onPointerEnter={(event) => event.pointerType === "mouse" && onHot(true)}
+      onPointerLeave={() => onHot(false)}
+      onFocus={() => onHot(true)}
+      onBlur={() => onHot(false)}
+    >
+      <span ref={plate} className="plate" aria-hidden="true">
+        {order}
+      </span>
+      <div className="stop-card">
+        <div className="stop-head">
+          {activity.start_time && <time>{activity.start_time}</time>}
+          <h3>
+            <button type="button" className="stop-name" aria-expanded={open} onClick={onToggle}>
+              {name}
+            </button>
+          </h3>
+          {!readOnly && (
+            <span className="stop-tools">
+              <Menu label={`Dời ${name}`} items={moves} disabled={disabled}>
+                <Dots />
+              </Menu>
+              <button
+                ref={setActivatorNodeRef}
+                type="button"
+                className="grip"
+                {...attributes}
+                {...listeners}
+                aria-label={`Kéo để dời ${name}`}
+              >
+                <Grip />
+              </button>
+            </span>
+          )}
+        </div>
+        {meal ? (
+          <div className="stop-meal">
+            <div>{info}</div>
+            <Photo className="photo-small" src={photoUrl(activity.thumbnail, 200, 160)} />
+          </div>
+        ) : (
+          <>
+            <Photo className="photo-large" src={photoUrl(activity.thumbnail, 840, 380)} />
+            {info}
+          </>
+        )}
+        {children}
+      </div>
+    </article>
+  );
+}
+
+/** What follows the pointer while a stop is being moved. */
+export function StopGhost({ activity, order, low }: { activity: Activity; order: number; low: boolean }) {
+  return (
+    <div className={`ghost${activity.is_meal ? " is-meal" : ""}${low ? " is-low" : ""}`}>
+      <span className="plate">{order}</span>
+      {placeName(activity)}
     </div>
   );
 }

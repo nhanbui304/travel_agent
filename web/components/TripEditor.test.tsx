@@ -57,6 +57,7 @@ it("opens the saved draft and can go back to the original, which can be undone",
   localStorage.setItem("trip-draft:t1", JSON.stringify(trip([stop("x")])));
   render(<TripEditor original={original} />);
   expect(screen.getByText("Điểm x")).toBeTruthy();
+  fireEvent.click(screen.getByLabelText("Trang khác và tài khoản"));
   fireEvent.click(screen.getByText("Làm lại từ đầu"));
   expect(screen.getByText("Điểm a")).toBeTruthy();
   fireEvent.click(screen.getByText("Hoàn tác"));
@@ -67,7 +68,8 @@ it("puts the stop back and says why when the server refuses", async () => {
   answers.push({ status: 422, body: { detail: "Ngày này đã đủ điểm" } });
   render(<TripEditor original={original} />);
   fireEvent.click(screen.getByText("Điểm a"));
-  fireEvent.change(screen.getByLabelText("Chuyển sang ngày khác"), { target: { value: "2" } });
+  fireEvent.click(screen.getByLabelText("Dời Điểm a"));
+  fireEvent.click(screen.getByText("Sang ngày 2"));
   expect(screen.queryByText("Điểm a")).toBeNull(); // shown moved at once
   expect((await screen.findByRole("alert")).textContent).toContain("Ngày này đã đủ điểm");
   expect(screen.getByText("Điểm a")).toBeTruthy();
@@ -80,7 +82,8 @@ it("applies a suggestion to the trip as it was before the edit, as one undo step
   reply(trip([stop("b")], [stop("a"), stop("c")]), { verdict: "ok", reasons: ["Thêm 2 phút di chuyển"], suggestion: null });
   render(<TripEditor original={original} />);
   fireEvent.click(screen.getByText("Điểm a"));
-  fireEvent.change(screen.getByLabelText("Chuyển sang ngày khác"), { target: { value: "2" } });
+  fireEvent.click(screen.getByLabelText("Dời Điểm a"));
+  fireEvent.click(screen.getByText("Sang ngày 2"));
   fireEvent.click(await screen.findByText("Đặt theo gợi ý"));
   await screen.findByText("Được");
   expect(sent[1].body.op).toEqual({ type: "move", id: "a", day: 2, index: 0 });

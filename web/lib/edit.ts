@@ -1,4 +1,4 @@
-import type { Activity, Day, Leg, TripData } from "./trip";
+import { indexByTime, parseTrip, placeName, type Activity, type Day, type Leg, type TripData } from "./trip";
 
 export type EditOp =
   | { type: "move"; id: string; day: number; index: number }
@@ -75,13 +75,44 @@ export function dropTarget(days: Day[], active: string, over: string | null): Dr
   if (zone) {
     const day = days.find((candidate) => candidate.day_number === Number(zone[2]));
     if (!day) return null;
-    if (day !== from.day) return { day: day.day_number, index: day.activities.length };
+    if (day !== from.day) {
+      const { start_time } = from.day.activities[from.index];
+      return { day: day.day_number, index: zone[1] === "tab" ? indexByTime(day, start_time) : day.activities.length };
+    }
     const last = day.activities.length - 1;
     return zone[1] === "tab" || from.index === last ? null : { day: day.day_number, index: last };
   }
   const to = find(over);
   if (!to || over === active) return null;
   return { day: to.day.day_number, index: to.index };
+}
+
+/**
+ * The drop zone of the gap between stops nearest to the pointer, in the terms of `dropTarget`.
+ * `rectOf` gives where a stop or "end-<day>" is on screen, or nothing when it is not shown.
+ */
+export function gapAt(
+  days: Day[],
+  active: string,
+  y: number,
+  rectOf: (id: string) => { top: number; bottom: number } | undefined,
+): string | null {
+  let best: { distance: number; id: string } | null = null;
+  const consider = (edge: number | undefined, id: string) => {
+    if (edge === undefined) return;
+    const distance = Math.abs(edge - y);
+    if (!best || distance < best.distance) best = { distance, id };
+  };
+  for (const day of days) {
+    const ids = day.activities.map((activity) => activity.id);
+    const from = ids.indexOf(active);
+    // Below its own place, a stop lands after the one it is over, so the gap belongs to the stop above it.
+    ids.forEach((id, index) => consider(rectOf(id)?.top, from >= 0 && index > from ? ids[index - 1] : id));
+    const end = `end-${day.day_number}`;
+    if (!ids.length) consider(rectOf(end)?.top, end);
+    else consider(rectOf(ids[ids.length - 1])?.bottom, from >= 0 ? ids[ids.length - 1] : end);
+  }
+  return best && (best as { id: string }).id;
 }
 
 /** Show a move at once, before the server has worked out the new times. */
@@ -154,22 +185,23 @@ export function changedFields(activity: Activity, fields: StopFields): Changes {
 }
 
 const dayOf = (data: TripData, id: string) =>
-  (data.itinerary.days as Day[]).find((day) => day.activities.some((stop) => stop.id === id));
+  parseTrip(data).days.find((day) => day.activities.some((stop) => stop.id === id));
+const nameOf = (stop: Activity | undefined, fallback: string) => (stop ? placeName(stop) : fallback);
 
 /** One line saying what was done, for the card shown after an edit. */
 export function describeEdit(before: TripData, after: TripData, op: EditOp): string {
   if (op.type === "add") {
-    const day = (after.itinerary.days as Day[]).find((candidate) => candidate.day_number === op.day);
+    const day = parseTrip(after).days.find((candidate) => candidate.day_number === op.day);
     const added = day?.activities.find((stop) => !dayOf(before, stop.id));
-    return `Đã thêm ${added?.title ?? "điểm mới"} vào ngày ${op.day}`;
+    return `Đã thêm ${nameOf(added, "điểm mới")} vào ngày ${op.day}`;
   }
   if (op.type === "arrange") return `Đã sắp lại ngày ${op.day}`;
   const day = dayOf(before, op.id);
-  const title = day?.activities.find((stop) => stop.id === op.id)?.title ?? "điểm này";
+  const title = nameOf(day?.activities.find((stop) => stop.id === op.id), "điểm này");
   if (op.type === "remove") return `Đã bỏ ${title}`;
   if (op.type === "replace") {
     const next = dayOf(after, op.id)?.activities.find((stop) => stop.id === op.id);
-    return `Đã đổi ${title} thành ${next?.title ?? "điểm khác"}`;
+    return `Đã đổi ${title} thành ${nameOf(next, "điểm khác")}`;
   }
   if (op.type === "move" && op.day !== day?.day_number) return `Đã chuyển ${title} sang ngày ${op.day}`;
   return op.type === "move" ? `Đã dời ${title}` : `Đã sửa ${title}`;

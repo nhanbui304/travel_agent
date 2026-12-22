@@ -2,12 +2,13 @@
 
 import { useEffect, useState } from "react";
 import { knownPlace, loadPlace, loadPlaceDetails, type PlaceInfo } from "@/lib/api";
-import { httpsUrl, type Activity } from "@/lib/trip";
+import { httpsUrl, placeName, type Activity } from "@/lib/trip";
+import { Star } from "./icons";
 
 function mapsLink(activity: Activity): string | null {
   const point = activity.lat !== undefined && activity.lon !== undefined && `${activity.lat},${activity.lon}`;
   if (!activity.place_id && !point) return null;
-  const params = new URLSearchParams({ api: "1", query: activity.place_id ? activity.title : String(point) });
+  const params = new URLSearchParams({ api: "1", query: activity.place_id ? placeName(activity) : String(point) });
   if (activity.place_id) params.set("query_place_id", activity.place_id);
   return `https://www.google.com/maps/search/?${params}`;
 }
@@ -77,7 +78,7 @@ export default function PlaceDetails({ activity, savedOnly }: { activity: Activi
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={httpsUrl(url)}
-                alt={`Ảnh ${activity.title}`}
+                alt={`Ảnh ${placeName(activity)}`}
                 loading="lazy"
                 referrerPolicy="no-referrer"
                 onError={(event) => event.currentTarget.parentElement?.remove()}
@@ -120,9 +121,12 @@ export default function PlaceDetails({ activity, savedOnly }: { activity: Activi
             <li key={index}>
               <ReviewText text={review.text} />
               <p className="place-muted">
-                {[review.author_first_name, review.rating && `★ ${review.rating}`, review.relative_date]
-                  .filter(Boolean)
-                  .join(", ")}
+                {review.rating && (
+                  <>
+                    <Star /> {review.rating}{" "}
+                  </>
+                )}
+                {[review.author_first_name, review.relative_date].filter(Boolean).join(", ")}
               </p>
             </li>
           ))}

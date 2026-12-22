@@ -1,28 +1,33 @@
 "use client";
 
 import {
-  closestCenter,
   DndContext,
   DragOverlay,
   KeyboardSensor,
   PointerSensor,
-  pointerWithin,
   useSensor,
   useSensors,
   type Announcements,
-  type CollisionDetection,
   type DragEndEvent,
 } from "@dnd-kit/core";
-import { sortableKeyboardCoordinates } from "@dnd-kit/sortable";
-import { useCallback, useMemo, useRef, useState } from "react";
-import { clearDraft, readDraft, saveDraft } from "@/lib/draft";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useRef, useState } from "react";
+import "@/app/trip.css";
 import { loadTrip, type TripResult } from "@/lib/api";
-import { describeEdit, dropTarget, moveLocally, sendEdit, type Advice, type EditOp } from "@/lib/edit";
 import { applyChange, type ChatMessage } from "@/lib/chat";
+import { clearDraft, readDraft, saveDraft } from "@/lib/draft";
+import { findPlace, isTab, nextPlace } from "@/lib/dragPlaces";
+import { describeEdit, dropTarget, moveLocally, sendEdit, type Advice, type EditOp } from "@/lib/edit";
 import { downloadCalendar } from "@/lib/plan";
 import { saveEdit, saveUndo } from "@/lib/sharing";
-import { parseTrip, type DaySelection, type TripData } from "@/lib/trip";
+import { dropSound, liftSound } from "@/lib/sound";
+import { signIn, signOut } from "@/lib/supabase/session";
+import { useMe } from "@/lib/supabase/useMe";
+import { ALL_DAYS_COLOR, dayColor, parseTrip, placeName, tripSummary, type DaySelection, type TripData } from "@/lib/trip";
 import { useChat } from "@/lib/useChat";
+import { reducedMotion } from "@/lib/useFlash";
+import { useSheet } from "@/lib/useSheet";
 import { useTripLive } from "@/lib/useTripLive";
 import { useWeather } from "@/lib/weather";
 import AddStop from "./AddStop";
@@ -31,27 +36,18 @@ import ArrangeDay from "./ArrangeDay";
 import ChatBox from "./ChatBox";
 import DayList from "./DayList";
 import DayTabs from "./DayTabs";
-import DemoBar from "./DemoBar";
+import { Dots, Mark } from "./icons";
+import KeepTrip from "./KeepTrip";
+import Menu from "./Menu";
 import ShareDialog from "./ShareDialog";
+import SoundToggle from "./SoundToggle";
 import StopPanel from "./StopPanel";
-import { StopFace } from "./StopRow";
-import ViewOnlyBar from "./ViewOnlyBar";
+import { StopGhost } from "./StopRow";
 import TripMap, { type Point } from "./TripMap";
+import ViewOnlyBar from "./ViewOnlyBar";
 
 /** `op` is missing for a change the assistant proposed. */
 type LastEdit = { before: TripData; op?: EditOp; label: string; advice: Advice | null };
-
-const isTab = (id: string | number) => String(id).startsWith("tab-");
-
-// A day tab counts only when the pointer is on it; otherwise the nearest stop does.
-const collision: CollisionDetection = (args) => {
-  const tabs = pointerWithin(args).filter(({ id }) => isTab(id));
-  if (tabs.length) return tabs;
-  return closestCenter({
-    ...args,
-    droppableContainers: args.droppableContainers.filter(({ id }) => !isTab(id)),
-  });
-};
 
 type Props = {
   original: TripData;
@@ -68,7 +64,9 @@ export default function TripEditor({ original, onGone }: Props) {
   const [preview, setPreview] = useState<TripData | null>(null);
   const [history, setHistory] = useState<TripData[]>([]);
   const [last, setLast] = useState<LastEdit | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(() =>
+    new URLSearchParams(window.location.search).has("auth_error") ? "Đăng nhập chưa thành công, thử lại nhé." : null,
+  );
   const [busy, setBusy] = useState(false);
   const [stored, setStored] = useState(true);
   const [updated, setUpdated] = useState(false);
@@ -88,12 +86,26 @@ export default function TripEditor({ original, onGone }: Props) {
   const [adding, setAdding] = useState<number | null>(null);
   const [picking, setPicking] = useState(false);
   const [point, setPoint] = useState<Point | null>(null);
+  const [hotKey, setHotKey] = useState<string | null>(null);
+  // Which way the list comes in when another day is chosen; none on the first look.
+  const [from, setFrom] = useState<"left" | "right" | null>(null);
+  const [overTab, setOverTab] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
+  const sheet = useSheet();
+  const me = useMe();
+  const router = useRouter();
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+    useSensor(KeyboardSensor, { coordinateGetter: nextPlace }),
   );
+
+  // Nothing to read here, and the last change can still be undone at the top.
+  useEffect(() => {
+    if (!last || last.advice) return;
+    const timer = setTimeout(() => setLast(null), 7000);
+    return () => clearTimeout(timer);
+  }, [last]);
 
   const show = (next: TripData) => {
     latest.current = next;
@@ -245,28 +257,56 @@ export default function TripEditor({ original, onGone }: Props) {
   };
 
   const selectDay = (day: DaySelection) => {
+    if (day === selected) return;
+    const place = (choice: DaySelection) => (choice === "all" ? 0 : choice);
+    setFrom(place(day) < place(selected) ? "left" : "right");
     setSelected(day);
     setActiveKey(null);
+    setHotKey(null);
     stopAdding();
     listRef.current?.scrollTo({ top: 0 });
   };
 
-  const activateFromMap = useCallback((key: string) => {
+  const activateFromMap = (key: string) => {
     setActiveKey(key);
-    listRef.current?.querySelector(`[data-stop="${key}"]`)?.scrollIntoView({ block: "nearest" });
-  }, []);
+    // Low on a phone, the sheet shows no stops at all.
+    if (sheet.stop === 2) sheet.setStop(1);
+    // Only the list scrolls. scrollIntoView would also push the sheet up.
+    const list = listRef.current;
+    const stop = list?.querySelector(`[data-stop="${key}"]`);
+    if (!list || !stop) return;
+    const top = list.scrollTop + stop.getBoundingClientRect().top - list.getBoundingClientRect().top - 40;
+    list.scrollTo?.({ top, behavior: reducedMotion() ? "auto" : "smooth" });
+  };
+
+  const move = async (op: Extract<EditOp, { type: "move" }>) => {
+    // On another day it leaves this list, and the focus with it.
+    if (selected !== "all" && op.day !== selected) listRef.current?.focus({ preventScroll: true });
+    await edit(op);
+    // The menu button is off while saving and loses the focus; it is on again after this render.
+    setTimeout(() => {
+      if (document.activeElement !== document.body) return;
+      const button = listRef.current?.querySelector<HTMLElement>(`[data-stop="${op.id}"] .stop-tools button`);
+      button?.focus({ preventScroll: true });
+    });
+  };
 
   const endDrag = ({ active, over }: DragEndEvent) => {
     setDragged(null);
+    setOverTab(false);
     const target = dropTarget(trip.days, String(active.id), over && String(over.id));
-    if (target) edit({ type: "move", id: String(active.id), ...target });
+    if (!target) return;
+    dropSound();
+    move({ type: "move", id: String(active.id), ...target });
   };
 
-  const titleOf = (id: string | number) =>
-    trip.days.flatMap((day) => day.activities).find((stop) => stop.id === id)?.title ?? "điểm này";
+  const titleOf = (id: string | number) => {
+    const stop = trip.days.flatMap((day) => day.activities).find((candidate) => candidate.id === id);
+    return stop ? placeName(stop) : "điểm này";
+  };
   const placeOf = (id: string | number) => {
     const zone = /^(end|tab)-(\d+)$/.exec(String(id));
-    return zone ? `cuối ngày ${zone[2]}` : `chỗ của ${titleOf(id)}`;
+    return zone ? (zone[1] === "tab" ? `ngày ${zone[2]}` : `cuối ngày ${zone[2]}`) : `chỗ của ${titleOf(id)}`;
   };
   const announcements: Announcements = {
     onDragStart: ({ active }) => `Đang dời ${titleOf(active.id)}.`,
@@ -280,37 +320,50 @@ export default function TripEditor({ original, onGone }: Props) {
   const draggedIndex = draggedDay?.activities.findIndex((stop) => stop.id === dragged) ?? -1;
   const edited = !saved && data !== original;
 
+  const accent =
+    selected === "all" ? ALL_DAYS_COLOR : dayColor(trip.days.findIndex((day) => day.day_number === selected));
+  const undoButton = history.length > 0 && (
+    <button type="button" className="link" disabled={busy} onClick={undo}>
+      Hoàn tác
+    </button>
+  );
+
   return (
-    <main className="trip">
+    <main
+      className="trip"
+      {...sheet.root}
+      style={{ ...sheet.root.style, "--day": accent } as React.CSSProperties}
+    >
       <DndContext
         id="trip"
         sensors={sensors}
-        collisionDetection={collision}
+        collisionDetection={(args) => findPlace(args, trip.days)}
         accessibility={{
           announcements,
           screenReaderInstructions: {
             draggable: "Nhấn phím cách để nhấc điểm lên, phím mũi tên để dời, phím cách để thả, Escape để hủy.",
           },
         }}
-        onDragStart={({ active }) => setDragged(String(active.id))}
-        onDragCancel={() => setDragged(null)}
+        onDragStart={({ active }) => {
+          setDragged(String(active.id));
+          setHotKey(null);
+          liftSound();
+        }}
+        onDragOver={({ over }) => setOverTab(over !== null && isTab(over.id))}
+        onDragCancel={() => {
+          setDragged(null);
+          setOverTab(false);
+        }}
         onDragEnd={endDrag}
       >
-        <div className="trip-side">
+        <section className="trip-side" aria-label="Lịch trình">
+          <button type="button" className="sheet-handle" aria-label="Đổi chiều cao lịch" {...sheet.handle} />
           <header className="trip-head">
-            <div className="trip-title">
-              <h1>{trip.destination || "Chuyến đi"}</h1>
-              {others.length > 0 && (
-                <ul className="viewers" aria-label="Đang cùng xem">
-                  {others.slice(0, 4).map((viewer) => (
-                    <li key={viewer.id} title={viewer.name}>
-                      <span aria-hidden="true">{[...viewer.name][0]?.toUpperCase()}</span>
-                      <span className="sr-only">{viewer.name}</span>
-                    </li>
-                  ))}
-                  {others.length > 4 && <li>+{others.length - 4}</li>}
-                </ul>
-              )}
+            <div className="trip-bar">
+              <Link href="/" className="brand" aria-label="Đi đây đi đó, về trang chủ">
+                <Mark />
+                <span>Đi đây đi đó</span>
+              </Link>
               <button
                 type="button"
                 className="quiet"
@@ -327,139 +380,177 @@ export default function TripEditor({ original, onGone }: Props) {
                   Chia sẻ
                 </button>
               )}
+              {!saved && me !== undefined && <KeepTrip data={data} me={me} onProblem={setProblem} />}
+              <Menu
+                className="quiet square"
+                label="Trang khác và tài khoản"
+                items={[
+                  ...(edited ? [{ label: "Làm lại từ đầu", onSelect: reset, disabled: busy }] : []),
+                  { label: "Chuyến của tôi", onSelect: () => router.push("/trips") },
+                  me
+                    ? { label: "Đăng xuất", onSelect: () => signOut() }
+                    : {
+                        label: "Đăng nhập",
+                        onSelect: async () => {
+                          if (!(await signIn())) setProblem("Chưa mở được trang đăng nhập, thử lại nhé.");
+                        },
+                      },
+                ]}
+              >
+                <Dots />
+              </Menu>
             </div>
-            {readOnly && <ViewOnlyBar id={data.id} signInToEdit={data.access?.sign_in_to_edit ?? false} />}
-            {saved && !readOnly && (
-              <div className="draft">
+            <div className="trip-title">
+              <h1>{trip.destination || "Chuyến đi"}</h1>
+              <p>{tripSummary(trip)}</p>
+              {others.length > 0 && (
+                <ul className="viewers" aria-label="Đang cùng xem">
+                  {others.slice(0, 4).map((viewer) => (
+                    <li key={viewer.id} title={viewer.name}>
+                      <span aria-hidden="true">{[...viewer.name][0]?.toUpperCase()}</span>
+                      <span className="sr-only">{viewer.name}</span>
+                    </li>
+                  ))}
+                  {others.length > 4 && <li>+{others.length - 4}</li>}
+                </ul>
+              )}
+            </div>
+            {readOnly ? (
+              <ViewOnlyBar id={data.id} signInToEdit={data.access?.sign_in_to_edit ?? false} />
+            ) : (
+              <div className="trip-status">
                 <p role="status">
-                  {busy ? "Đang lưu…" : updated ? "Vừa cập nhật thay đổi của người khác." : "Đã lưu"}
+                  {!saved
+                    ? stored
+                      ? "Chuyến mẫu, lưu trên trình duyệt này."
+                      : "Đóng trang là mất các bản sửa."
+                    : busy
+                      ? "Đang lưu…"
+                      : updated
+                        ? "Vừa cập nhật thay đổi của người khác."
+                        : "Đã lưu"}
                 </p>
-                {history.length > 0 && (
-                  <button type="button" className="link" disabled={busy} onClick={undo}>
-                    Hoàn tác
-                  </button>
-                )}
+                {undoButton}
               </div>
-            )}
-            {!saved && (
-              <DemoBar data={data} stored={stored}>
-                {history.length > 0 && (
-                  <button type="button" className="link" disabled={busy} onClick={undo}>
-                    Hoàn tác
-                  </button>
-                )}
-                {edited && (
-                  <button type="button" className="link" disabled={busy} onClick={reset}>
-                    Làm lại từ đầu
-                  </button>
-                )}
-              </DemoBar>
             )}
             <DayTabs days={trip.days} selected={selected} onSelect={selectDay} />
           </header>
-          <div className="trip-list" ref={listRef} aria-busy={busy}>
-            <DayList
-              trip={trip}
-              selected={selected}
-              activeKey={activeKey}
-              busy={busy}
-              readOnly={readOnly}
-              weather={weather}
-              onToggle={(key) => setActiveKey(activeKey === key ? null : key)}
-              renderPanel={(activity, day) => (
-                <StopPanel
-                  key={activity.id}
-                  activity={activity}
-                  day={day}
-                  days={trip.days}
-                  city={trip.destination}
-                  busy={busy}
-                  readOnly={readOnly}
-                  savedOnly={!saved}
-                  onEdit={edit}
-                />
-              )}
-              renderEnd={(day) =>
-                readOnly ? null : adding === day.day_number ? (
-                  <AddStop
+          <div className="trip-list" ref={listRef} tabIndex={-1} aria-busy={busy}>
+            {/* A new key for each day, so the list comes in again while the camera flies. */}
+            <div key={selected} className={from ? `days is-from-${from}` : "days"}>
+              <DayList
+                trip={trip}
+                selected={selected}
+                activeKey={activeKey}
+                hotKey={hotKey}
+                busy={busy}
+                pending={preview !== null}
+                readOnly={readOnly}
+                weather={weather}
+                onToggle={(key) => setActiveKey(activeKey === key ? null : key)}
+                onHot={setHotKey}
+                onMove={move}
+                renderPanel={(activity) => (
+                  <StopPanel
+                    key={activity.id}
+                    activity={activity}
                     city={trip.destination}
-                    day={day}
                     busy={busy}
-                    picking={picking}
-                    point={point}
-                    onPicking={setPicking}
-                    onAdd={edit}
-                    onCancel={stopAdding}
+                    readOnly={readOnly}
+                    savedOnly={!saved}
+                    onEdit={edit}
                   />
-                ) : (
-                  <div className="day-actions">
-                    <button
-                      type="button"
-                      className="quiet"
-                      onClick={() => {
-                        stopAdding();
-                        setAdding(day.day_number);
+                )}
+                renderEnd={(day) =>
+                  readOnly ? null : adding === day.day_number ? (
+                    <AddStop
+                      city={trip.destination}
+                      day={day}
+                      busy={busy}
+                      picking={picking}
+                      point={point}
+                      onPicking={(on) => {
+                        setPicking(on);
+                        // On a phone the map is behind the sheet.
+                        sheet.setStop(on ? 2 : 1);
                       }}
-                    >
-                      Thêm điểm
-                    </button>
-                    {day.activities.length > 2 && (
-                      <ArrangeDay data={data} day={day.day_number} busy={busy} onEdit={edit} />
-                    )}
-                  </div>
-                )
-              }
-            />
-          </div>
-          {(busy || problem || last) && (
-            <div className="feedback">
-              {busy ? (
-                <p className="advice" role="status">
-                  Đang tính lại giờ…
-                </p>
-              ) : problem ? (
-                <div className="advice is-bad" role="alert">
-                  <p>{problem}</p>
-                  <button type="button" className="quiet" onClick={() => setProblem(null)}>
-                    Đóng
-                  </button>
-                </div>
-              ) : (
-                last && (
-                  <AdviceCard
-                    label={last.label}
-                    advice={last.advice}
-                    busy={busy}
-                    onUndo={undo}
-                    onApply={applySuggestion}
-                    onAsk={saved ? askAboutLast : undefined}
-                    onClose={() => setLast(null)}
-                  />
-                )
-              )}
+                      onAdd={edit}
+                      onCancel={stopAdding}
+                    />
+                  ) : (
+                    <div className="day-actions">
+                      <button
+                        type="button"
+                        className="quiet"
+                        onClick={() => {
+                          stopAdding();
+                          setAdding(day.day_number);
+                        }}
+                      >
+                        Thêm điểm
+                      </button>
+                      {day.activities.length > 2 && (
+                        <ArrangeDay data={data} day={day.day_number} busy={busy} onEdit={edit} />
+                      )}
+                    </div>
+                  )
+                }
+              />
             </div>
-          )}
-        </div>
-        <DragOverlay dropAnimation={null}>
+          </div>
+        </section>
+        <DragOverlay dropAnimation={null} zIndex={20}>
           {draggedDay && draggedIndex >= 0 && (
-            <div className="stop is-lifted">
-              <StopFace activity={draggedDay.activities[draggedIndex]} order={draggedIndex + 1} />
+            <div style={{ "--day": dayColor(trip.days.indexOf(draggedDay)) } as React.CSSProperties}>
+              <StopGhost activity={draggedDay.activities[draggedIndex]} order={draggedIndex + 1} low={overTab} />
             </div>
           )}
         </DragOverlay>
       </DndContext>
+      {/* After the list, so that the keyboard reaches the plan before all the pins. */}
       <TripMap
         trip={trip}
         selected={selected}
         activeKey={activeKey}
+        hotKey={hotKey}
         onActivate={activateFromMap}
+        onHot={setHotKey}
+        covered={sheet.covered}
         picking={picking}
         picked={point}
         onPick={(next) => {
           setPoint(next);
           setPicking(false);
+          sheet.setStop(1);
         }}
       />
+      {(busy || problem || last) && (
+        <div className="feedback">
+          {busy ? (
+            <p role="status">Đang tính lại giờ…</p>
+          ) : problem ? (
+            <div className="advice is-problem" role="alert">
+              <p>{problem}</p>
+              <button type="button" className="quiet" onClick={() => setProblem(null)}>
+                Đóng
+              </button>
+            </div>
+          ) : (
+            last && (
+              <AdviceCard
+                label={last.label}
+                advice={last.advice}
+                busy={busy}
+                onUndo={undo}
+                onApply={applySuggestion}
+                onAsk={saved ? askAboutLast : undefined}
+                onClose={() => setLast(null)}
+              />
+            )
+          )}
+        </div>
+      )}
+      <SoundToggle />
       <ChatBox
         tripId={data.id}
         open={chatOpen}
