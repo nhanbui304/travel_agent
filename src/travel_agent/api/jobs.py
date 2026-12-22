@@ -22,7 +22,7 @@ from travel_agent.api.deps import (
 )
 from travel_agent.api.plan import MAX_DAYS, MAX_STOPS_PER_DAY, TOO_LONG
 from travel_agent.config.settings import OwnKeys, Settings
-from travel_agent.models.travel_preferences import Transport
+from travel_agent.models.travel_preferences import Transport, TravelPreferences
 from travel_agent.models.trip_request import TripRequest
 from travel_agent.services.countries import COUNTRIES, find_country, get_country
 from travel_agent.services.destinations import UnknownDestination, UnsupportedCountry
@@ -44,6 +44,7 @@ MAX_IMAGE_BYTES = 4 * 1024 * 1024
 MAX_TEXT = 20_000
 UNSUPPORTED_COUNTRY = "App chưa hỗ trợ nước này."
 UNKNOWN_PLACE = "Chưa rõ nơi này ở đâu. Bạn ghi thêm tên nước nhé, ví dụ Kyoto, Nhật Bản."
+NO_TIME = "Với giờ bay này thì không còn lúc nào để đi chơi. Bạn xem lại giờ hạ cánh và giờ bay về nhé."
 BAD_IMAGE = "Chỉ nhận ảnh png, jpg, webp tối đa 4 MB."
 
 
@@ -137,6 +138,11 @@ def list_jobs(jobs: Jobs, user: SignedIn) -> dict:
 @router.post("/jobs", status_code=201)
 def start_plan(body: PlanRequest, jobs: Jobs, steps: Steps, quota: Quota, user: SignedIn, keys: Keys):
 	"""Answers 200 with cities to choose from, and starts nothing, when a big country was typed."""
+	stay = TravelPreferences(
+		body.destination, body.num_days, body.start_date, arrive_time=body.arrive_time, leave_time=body.leave_time
+	)
+	if not any(stay.has_time(day) for day in range(1, body.num_days + 1)):
+		raise HTTPException(422, NO_TIME)
 	try:
 		place = steps().resolve_destination(body.destination, body.country)
 	except UnsupportedCountry as error:

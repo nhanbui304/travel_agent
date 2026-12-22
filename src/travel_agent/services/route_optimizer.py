@@ -288,7 +288,7 @@ def apply_timing_check(day: ItineraryDay, start_index: int = 0) -> list[str]:
 			riding_by_half[_half_day_key(anchor_time)] += leg.minutes
 
 		riding_warnings = [
-			f"{label} chạy xe khoảng {_format_duration_vi(riding_by_half[key])}"
+			f"{label} đi đường khoảng {_format_duration_vi(riding_by_half[key])}"
 			for key, label in _HALF_DAY_LABELS
 			if riding_by_half[key] > HALF_DAY_RIDING_WARN_MINUTES
 		]

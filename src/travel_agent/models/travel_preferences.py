@@ -49,6 +49,10 @@ class TravelPreferences:
 			end = self.leave_time.hour * 60 + self.leave_time.minute - BEFORE_TAKEOFF_MINUTES
 		return start, end
 
+	def has_time(self, day: int) -> bool:
+		start, end = self.day_window(day)
+		return start < min(end, 24 * 60)
+
 	@property
 	def meal_times(self) -> tuple[time, time, time]:
 		return (self.breakfast_time, self.lunch_time, self.dinner_time)

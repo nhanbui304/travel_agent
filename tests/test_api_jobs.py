@@ -168,6 +168,14 @@ def test_a_place_that_cannot_be_planned_costs_nothing(api, error, status, says):
 	assert api.left() == 2
 
 
+def test_flights_that_leave_no_time_at_all_cost_nothing(api):
+	form = {**FORM, "num_days": 1, "arrive_time": "10:30", "leave_time": "15:00"}
+	answer = api.call("POST", "/jobs", form)
+	assert answer.status_code == 422 and "giờ bay" in answer.json()["detail"]
+	assert api.call("GET", "/quota").json()["remaining"] == 2
+	assert api.call("POST", "/jobs", {**form, "leave_time": "22:00"}).status_code == 201
+
+
 def test_quota_is_enforced_and_shown(api):
 	api.start(), api.start()
 	refused = api.call("POST", "/jobs", FORM)

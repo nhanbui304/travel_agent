@@ -460,13 +460,6 @@ def _parse_draft_time(value: str | None) -> time | None:
 	return time(hour=hour, minute=minute)
 
 
-def _has_time(preferences: TravelPreferences | None, day: int) -> bool:
-	if preferences is None:
-		return True
-	start, end = preferences.day_window(day)
-	return start < min(end, 24 * 60)
-
-
 def draft_problems(
 	draft: PlanDraft, num_days: int, preferences: TravelPreferences | None = None
 ) -> str | None:
@@ -476,7 +469,7 @@ def draft_problems(
 	if sorted(day_numbers) != expected:
 		return f"Cần đúng {num_days} ngày đánh số từ 1 đến {num_days}, nhưng nhận được {day_numbers}."
 	for day in draft.days:
-		if not day.activities and _has_time(preferences, day.day):
+		if not day.activities and (preferences is None or preferences.has_time(day.day)):
 			return f"Ngày {day.day} chưa có hoạt động nào."
 	return None
 
@@ -553,7 +546,7 @@ def fix_draft(
 				act.place_name = act.place_name or None
 
 	def in_time(day: PlannedDay, clock: str) -> bool:
-		if not _has_time(preferences, day.day):
+		if not preferences.has_time(day.day):
 			return False
 		start, end = preferences.day_window(day.day)
 		parsed = _parse_draft_time(clock)

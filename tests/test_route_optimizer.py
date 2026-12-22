@@ -265,7 +265,7 @@ def test_timing_check_half_day_riding_threshold_and_vung_tau_day2():
 		legs=[Leg(minutes=55, km=36.0), Leg(minutes=10, km=3.0), Leg(minutes=55, km=38.0)],
 	)
 	warnings = apply_timing_check(vt_day2)
-	assert any(w == "Buổi sáng chạy xe khoảng 2 giờ" for w in warnings)
+	assert any(w == "Buổi sáng đi đường khoảng 2 giờ" for w in warnings)
 	assert vt_day2.activities[1].start_time == time(9, 10)
 	assert vt_day2.activities[2].start_time == time(10, 5)
 	assert vt_day2.warnings == warnings

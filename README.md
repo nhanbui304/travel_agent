@@ -1,6 +1,6 @@
 # Đi đây đi đó
 
-A web app that plans trips in Vietnam. Enter a city, or send the photo of a tour schedule you saw on TikTok, and get a day-by-day itinerary with times, distances and a map that you can edit. The app itself is in Vietnamese; the name means "going here and there".
+A web app that plans trips in Vietnam and abroad. Enter a city, or send the photo of a tour schedule you saw on TikTok, and get a day-by-day itinerary with times, distances and a map that you can edit. The app itself is in Vietnamese; the name means "going here and there".
 
 **Try it: [didaydido.vercel.app](https://didaydido.vercel.app)**. To look around first, open the [sample trip to Vũng Tàu](https://didaydido.vercel.app/demo). No sign-in needed.
 
@@ -9,12 +9,17 @@ A web app that plans trips in Vietnam. Enter a city, or send the photo of a tour
 ## Features
 
 - **Plan from a city:** choose the number of days, start date, pace and transport. It usually takes 1 to 2 minutes, and you can close the page and pick up where it left off.
+- **Trips abroad:** prices are in the local currency with the value in dong below. You can get around by metro, bus and on foot, with a Google Maps link for each leg. Enter your flight times to keep the first and last day light. Each trip covers one city. Type a big country such as Japan and the app offers its main cities.
 - **Plan from a tour photo or text:** the app reads the stops, finds them on Google Maps, works out the routes, and points out places that are closed or days that end too late.
 - **Edit by hand:** drag stops between days, change or lock times, swap a place, reorder a day to cut travel, and undo.
 - **Add suggested places:** drag them from the panel on the right. The app finds a suitable time, or puts them at the end of the day.
 - **Assistant:** ask it to change the itinerary or tell you about a place. Nothing changes until you accept.
 - **Sharing:** send a view-only or editable link, or invite people by email. Changes show up right away for everyone who has the trip open.
 - **Daily weather** and **`.ics` export** for Google Calendar, Apple Calendar and Outlook.
+
+### Countries
+
+Vietnam, Singapore, Hong Kong, Macau, Thailand, Malaysia, Indonesia, the Philippines, Cambodia, Laos, Japan, South Korea, Taiwan, Australia, the United Kingdom, France, Italy, Germany, Spain, Switzerland, the United States and the UAE. Mainland China is not supported, because Google Maps has little data there. Metro and bus times are estimates from the distance; places far from the centre can take longer.
 
 ### Usage limits
 
@@ -34,7 +39,7 @@ For unlimited plans, enter your own [Gemini](https://aistudio.google.com/apikey)
 | API (`src/travel_agent/`) | Python, FastAPI, LangGraph |
 | Data and sign-in | Supabase (Postgres, Google OAuth, Realtime) |
 | AI | Gemini through an OpenAI-compatible API, with a fallback model |
-| Data sources | Tavily (travel articles), SerpAPI (Google Maps), OpenRouteService (routes), Open-Meteo (weather) |
+| Data sources | Tavily (travel articles), SerpAPI (Google Maps), OpenRouteService (routes), Open-Meteo (weather), ExchangeRate-API (exchange rates) |
 | Hosting | Vercel, with the web app and API on one domain |
 
 More detail: [planning workflow](docs/workflow.md), [design decisions](docs/design.md), [design system](web/DESIGN.md).
