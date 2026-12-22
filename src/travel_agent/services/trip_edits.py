@@ -287,7 +287,7 @@ def _compute_day_anchor(
 	)
 
 
-def _scheduled_exclusions(
+def scheduled_exclusions(
 	itinerary: Itinerary,
 ) -> tuple[set[str], set[str]]:
 	ids: set[str] = set()
@@ -307,7 +307,7 @@ def _scheduled_exclusions(
 	return ids, names
 
 
-def _core_tokens(query: str) -> list[str]:
+def core_tokens(query: str) -> list[str]:
 	norm = normalize_name(query or "")
 	return [tok for tok in norm.split() if tok and tok not in _FILLER_TOKENS]
 
@@ -339,7 +339,7 @@ def _match_catalog(
 ) -> list[Place]:
 	if not catalog:
 		return []
-	tokens = _core_tokens(query)
+	tokens = core_tokens(query)
 	if not tokens and not category:
 		return []
 
@@ -870,7 +870,7 @@ def prepare_edit_preview(
 					raise EditOpError("Thiếu tên hoặc loại địa điểm mới cần thay.")
 				cat = op.get("category") or (act.category if act.category in ("food", "cafe", "sight") else ("food" if act.is_meal else None))
 				anchor = _compute_replace_anchor(day, idx, center)
-				ex_ids, ex_names = _scheduled_exclusions(sim)
+				ex_ids, ex_names = scheduled_exclusions(sim)
 				place = resolve_place_for_edit(
 					query,
 					request.destination,
@@ -920,7 +920,7 @@ def prepare_edit_preview(
 					raise EditOpError("Thiếu tên địa điểm cần thêm.")
 				cat = op.get("category")
 				anchor = _compute_day_anchor(day, center)
-				ex_ids, ex_names = _scheduled_exclusions(sim)
+				ex_ids, ex_names = scheduled_exclusions(sim)
 				place = resolve_place_for_edit(
 					query,
 					request.destination,
@@ -1141,7 +1141,7 @@ def apply_edit_ops(
 				else:
 					query = str(op.get("query") or "").strip()
 					anchor = _compute_replace_anchor(day, idx, center)
-					ex_ids, ex_names = _scheduled_exclusions(working)
+					ex_ids, ex_names = scheduled_exclusions(working)
 					cat = op.get("category") or (act.category if act.category in ("food", "cafe", "sight") else None)
 					place = resolve_place_for_edit(
 						query,
@@ -1183,7 +1183,7 @@ def apply_edit_ops(
 				else:
 					query = str(op.get("query") or "").strip()
 					anchor = _compute_day_anchor(day, center)
-					ex_ids, ex_names = _scheduled_exclusions(working)
+					ex_ids, ex_names = scheduled_exclusions(working)
 					place = resolve_place_for_edit(
 						query,
 						request.destination,

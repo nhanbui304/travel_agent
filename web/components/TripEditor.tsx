@@ -300,8 +300,11 @@ export default function TripEditor({ original, onGone }: Props) {
 
   const addOption = (option: PlaceOption, day: number, automatic: boolean) => {
     if (selected !== "all") selectDay(day);
-    // On a phone the list of places covers the plan.
-    if (isPhone()) setExtrasOpen(false);
+    // On a phone the list of places and the assistant cover the plan.
+    if (isPhone()) {
+      setExtrasOpen(false);
+      setChatOpen(false);
+    }
     const { name, place_id, lat, lon } = option;
     const end = trip.days.find((candidate) => candidate.day_number === day)?.activities.length ?? 0;
     edit({
@@ -629,6 +632,8 @@ export default function TripEditor({ original, onGone }: Props) {
       <SoundToggle />
       <ChatBox
         tripId={data.id}
+        trip={trip}
+        onAdd={askToAdd}
         open={chatOpen}
         onOpen={openChat}
         chat={chat}

@@ -3,14 +3,18 @@
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import type { Answer } from "@/lib/api";
 import { dismissChange, type Change, type ChatMessage } from "@/lib/chat";
+import { formatKm, formatRating, inPlan, nearestStop, photoUrl, type PlaceOption, type Trip } from "@/lib/trip";
 import type { Chat } from "@/lib/useChat";
-import { Close } from "./icons";
+import { Close, Star } from "./icons";
+import Photo from "./Photo";
+import { KINDS } from "./Suggestions";
 
-const EXAMPLES = ["Ngày 2 nhẹ nhàng hơn", "Thay bữa tối ngày 1 bằng quán hải sản", "Thêm một quán cà phê vào chiều ngày 1"];
+const EXAMPLES = ["Tìm quán gà nướng", "Ngày 2 nhẹ nhàng hơn", "Thay bữa tối ngày 1 bằng quán hải sản", "Thêm một quán cà phê vào chiều ngày 1"];
 const STATUS = { applied: "Đã áp dụng", dismissed: "Đã bỏ qua" };
 
 type Props = {
   tripId: string;
+  trip: Trip;
   chat: Chat;
   open: boolean;
   onOpen: (open: boolean) => void;
@@ -19,6 +23,7 @@ type Props = {
   /** The trip is being saved. */
   busy: boolean;
   onApply: (message: ChatMessage) => Promise<Answer<{ message: ChatMessage }>>;
+  onAdd: (place: PlaceOption, day?: number) => void;
 };
 
 function Proposal({ change, busy, onApply, onDismiss }: {
@@ -59,8 +64,57 @@ function Proposal({ change, busy, onApply, onDismiss }: {
   );
 }
 
+/** Places the assistant found. The person picks which of them go into the plan. */
+function Found({ places, trip, busy, onAdd }: {
+  places: NonNullable<ChatMessage["places"]>;
+  trip: Trip;
+  busy: boolean;
+  onAdd: Props["onAdd"];
+}) {
+  return (
+    <ul className="chat-places">
+      {places.map((place) => {
+        const near = nearestStop(trip, place);
+        return (
+          <li key={place.place_id ?? place.name} className="option">
+            <Photo className="photo-option" src={photoUrl(place.thumbnail, 160, 160)} />
+            <div>
+              <h3>{place.name}</h3>
+              <p className="option-facts">
+                {place.category && KINDS[place.category] && <span>{KINDS[place.category]}</span>}
+                {place.rating !== undefined && (
+                  <span>
+                    <Star /> {formatRating(place.rating, place.reviews)}
+                  </span>
+                )}
+              </p>
+              {place.address && <p className="place-muted">{place.address}</p>}
+              {inPlan(trip, place) ? (
+                <p className="chat-added">Đã có trong lịch</p>
+              ) : (
+                <>
+                  {near && <p className="place-muted">{`Cách ${near.name} (ngày ${near.day}) ${formatKm(near.km)}`}</p>}
+                  <button
+                    type="button"
+                    className="quiet"
+                    aria-label={`Thêm ${place.name} vào lịch`}
+                    disabled={busy}
+                    onClick={() => onAdd(place, near?.day)}
+                  >
+                    Thêm vào lịch
+                  </button>
+                </>
+              )}
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 /** The assistant floats over the bottom right corner and never moves the page. */
-export default function ChatBox({ tripId, chat, open, onOpen, closed, busy, onApply }: Props) {
+export default function ChatBox({ tripId, trip, chat, open, onOpen, closed, busy, onApply, onAdd }: Props) {
   const usable = closed === undefined;
   const { messages, text, setText, asking, problem, load, ask, settle } = chat;
   // How many messages there were when the box was last open.
@@ -79,7 +133,11 @@ export default function ChatBox({ tripId, chat, open, onOpen, closed, busy, onAp
   }, [open, usable]);
 
   useEffect(() => {
-    if (open) log.current?.scrollTo?.({ top: log.current.scrollHeight });
+    const box = log.current;
+    if (!open || !box) return;
+    // A list of places is read from its start, anything else from its end.
+    const found = asking === null && !problem && messages?.at(-1)?.places?.length ? box.lastElementChild : null;
+    box.scrollTo?.({ top: found instanceof HTMLElement ? found.offsetTop - box.offsetTop - 10 : box.scrollHeight });
   }, [open, messages, asking, problem]);
 
   const unread = seen !== null && (messages?.length ?? 0) > seen;
@@ -126,7 +184,7 @@ export default function ChatBox({ tripId, chat, open, onOpen, closed, busy, onAp
             {messages === null && !problem && <p className="place-muted">Đang mở đoạn chat…</p>}
             {messages?.length === 0 && asking === null && (
               <div className="chat-hello">
-                <p>Hỏi về một địa điểm, hoặc nhờ sửa lịch. Lịch chỉ đổi khi bạn bấm Áp dụng.</p>
+                <p>Hỏi về một địa điểm, nhờ tìm quán, hoặc nhờ sửa lịch. Lịch chỉ đổi khi bạn bấm Áp dụng.</p>
                 <ul>
                   {EXAMPLES.map((example) => (
                     <li key={example}>
@@ -143,9 +201,12 @@ export default function ChatBox({ tripId, chat, open, onOpen, closed, busy, onAp
               </div>
             )}
             {messages?.map((message) => (
-              <div key={message.id} className={`bubble ${message.role === "user" ? "is-user" : ""}`}>
+              <div key={message.id} className={`bubble ${message.role === "user" ? "is-user" : message.places?.length ? "has-places" : ""}`}>
                 {message.role === "user" && !message.mine && <p className="place-muted">Người cùng chuyến</p>}
                 <p>{message.content}</p>
+                {message.places && message.places.length > 0 && (
+                  <Found places={message.places} trip={trip} busy={busy} onAdd={onAdd} />
+                )}
                 {message.change && (
                   <Proposal
                     change={message.change}

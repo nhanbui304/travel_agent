@@ -7,7 +7,7 @@ import { formatKm, formatRating, photoUrl, type PlaceOption } from "@/lib/trip";
 import { Close, Grip, Star } from "./icons";
 import Photo from "./Photo";
 
-const KINDS: Record<string, string> = { food: "Quán ăn", cafe: "Quán cà phê", sight: "Tham quan" };
+export const KINDS: Record<string, string> = { food: "Quán ăn", cafe: "Quán cà phê", sight: "Tham quan" };
 
 type CardProps = {
   option: PlaceOption;

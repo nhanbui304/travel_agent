@@ -258,6 +258,11 @@
 .bubble { align-self: flex-start; max-width: 88%; padding: 9px 13px; border-radius: 12px; background: #E8EEF2; overflow-wrap: anywhere; white-space: pre-line; }
 .bubble.is-user { align-self: flex-end; background: var(--sign); color: #fff; }
 .bubble.is-user .place-muted { color: #DCE8F5; }
+.bubble.has-places { align-self: stretch; max-width: none; }
+.chat-places { display: grid; gap: 8px; margin: 8px -5px 0; white-space: normal; }
+.chat-places h3 { padding-right: 0; }
+.chat-places .place-muted { font-size: 15px; }
+.chat-added { margin-top: 8px; font-weight: 600; }
 .chat-change { margin-top: 8px; padding-top: 8px; border-top: 1px solid #C6D1D9; }
 .chat-change > ul { display: grid; gap: 6px; }
 .chat-change > ul > li { font-weight: 600; }

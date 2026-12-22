@@ -47,7 +47,7 @@ class Question(_Body):
 
 
 def _public(message: ChatMessage, user: User) -> dict:
-	from travel_agent.services.chat_edits import public_change
+	from travel_agent.services.chat_edits import offered_places, public_change
 
 	payload = message.payload or {}
 	return {
@@ -56,7 +56,16 @@ def _public(message: ChatMessage, user: User) -> dict:
 		"content": message.content,
 		"mine": payload.get("type") == "sender" and payload.get("email") == user.email,
 		"change": public_change(payload),
+		"places": offered_places(payload),
 	}
+
+
+def _for_the_ai(message: ChatMessage) -> tuple[str, str]:
+	"""What was said, with the names of places that the person saw as cards."""
+	from travel_agent.services.chat_edits import offered_places
+
+	names = "; ".join(f"{n}. {place['name']}" for n, place in enumerate(offered_places(message.payload), 1))
+	return message.role, f"{message.content} {names}".strip()
 
 
 def _messages(store: TripStore, trip_id: str) -> list[ChatMessage]:
@@ -86,7 +95,7 @@ def list_messages(trip_id: str, store: Store, user: SignedIn) -> dict:
 def ask(trip_id: str, body: Question, store: Store, user: SignedIn, chat: Annotated[object, Depends(get_chat)],
 	keys: Annotated[OwnKeys, Depends(get_own_keys)]) -> dict:
 	trip = _editable(store, trip_id, user)
-	history = [(message.role, message.content) for message in _messages(store, trip_id)]
+	history = [_for_the_ai(message) for message in _messages(store, trip_id)]
 	itinerary = ensure_ids(trip.itinerary)
 
 	from travel_agent.services.chat_edits import to_proposal

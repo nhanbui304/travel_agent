@@ -111,13 +111,27 @@ export function parseTrip(json: unknown): Trip {
   };
 }
 
-/** The other places that are not in the plan yet. */
-export function unusedOptions(trip: Trip): PlaceOption[] {
-  const stops = trip.days.flatMap((day) => day.activities);
-  return trip.options.filter(
-    (option) =>
-      !stops.some((stop) => (option.place_id && stop.place_id === option.place_id) || same(placeName(stop), option.name)),
+export const inPlan = (trip: Trip, place: PlaceOption): boolean =>
+  trip.days.some((day) =>
+    day.activities.some((stop) => (place.place_id && stop.place_id === place.place_id) || same(placeName(stop), place.name)),
   );
+
+/** The other places that are not in the plan yet. */
+export const unusedOptions = (trip: Trip): PlaceOption[] => trip.options.filter((option) => !inPlan(trip, option));
+
+/** The stop closest to a place in a straight line. */
+export function nearestStop(trip: Trip, { lat, lon }: PlaceOption): { name: string; day: number; km: number } | undefined {
+  if (lat === undefined || lon === undefined) return undefined;
+  const rad = Math.PI / 180;
+  return trip.days
+    .flatMap((day) =>
+      day.activities.flatMap((stop) => {
+        if (stop.lat === undefined || stop.lon === undefined) return [];
+        const x = (stop.lon - lon) * Math.cos(((stop.lat + lat) / 2) * rad);
+        return [{ name: placeName(stop), day: day.day_number, km: 6371 * rad * Math.hypot(x, stop.lat - lat) }];
+      }),
+    )
+    .sort((a, b) => a.km - b.km)[0];
 }
 
 /** What a stop is called: the place itself where it is known, otherwise what the plan calls it. */

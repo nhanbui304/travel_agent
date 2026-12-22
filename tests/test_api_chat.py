@@ -9,7 +9,7 @@ from travel_agent.api import chat as chat_api, deps, keys as keys_api
 from travel_agent.api.app import app
 from travel_agent.api.auth import User
 from travel_agent.config.settings import GEMINI_OPENAI_BASE_URL, OwnKeys, Settings
-from travel_agent.models.chat_schemas import ChatIntent, PlaceAdvice, PlaceAsk, PlanFill, TripEditOp
+from travel_agent.models.chat_schemas import ChatIntent, PlaceAdvice, PlaceAsk, PlaceFind, PlanFill, TripEditOp
 from travel_agent.models.itinerary import Itinerary, ItineraryActivity, ItineraryDay
 from travel_agent.models.place import Place
 from travel_agent.models.trip_request import TripRequest
@@ -292,3 +292,80 @@ def test_the_assistant_searches_maps_in_the_country_of_the_trip():
 	chat = WebChatService(Llm(), maps, InMemoryPlacesStore(), lambda: None, Settings())
 	chat.answer("chào", ChatContext(TripRequest("Singapore", 2, date(2027, 1, 1), country="SG"), None, []))
 	assert maps.country == "SG"
+
+
+def _grill(n, name=None, **more):
+	fields = {"category": "food", "city": "Vũng Tàu", "lat": 10.34, "lon": 107.09, "rating": 4.0, "reviews": 100 + n}
+	return Place(place_id=f"g{n}", name=name or f"Gà nướng số {n}", **(fields | more))
+
+
+class FakeMaps:
+	api_key, country = "k", "VN"
+
+	def __init__(self, *found, fails=False):
+		self.found, self.fails, self.asked = list(found), fails, []
+
+	def search_places(self, query, city, category, **_):
+		self.asked.append((query, city, category))
+		if self.fails:
+			raise RuntimeError("secret-key")
+		return self.found
+
+
+def _find(api, maps, **find):
+	wanted = {"query": "quán gà nướng", "category": "food"} | find
+	api.service = lambda: WebChatService(api.llm, maps, api.places, lambda: None, Settings(serpapi_api_key="k"))
+	return api.ask(ChatIntent(kind="find_places", find=PlaceFind(**wanted))).json()["messages"][-1]
+
+
+def test_places_to_choose_from_come_from_google_maps_and_are_kept(api):
+	far = _grill(9, "Gà nướng Đà Lạt", lat=11.94, lon=108.45)
+	maps = FakeMaps(_grill(1, address="1 Trần Phú"), far, _grill(2), _grill(3, "Bãi Sau"))
+	message = _find(api, maps)
+	assert maps.asked == [("quán gà nướng, Vũng Tàu", "Vũng Tàu", "food")]
+	# Without the one far away and the one that is in the trip already.
+	assert [place["name"] for place in message["places"]] == ["Gà nướng số 1", "Gà nướng số 2"]
+	assert message["places"][0] == {
+		"place_id": "g1", "name": "Gà nướng số 1", "category": "food", "lat": 10.34, "lon": 107.09,
+		"address": "1 Trần Phú", "rating": 4.0, "reviews": 101,
+	}
+	assert "2" in message["content"] and message["change"] is None
+	assert set(api.places.get_many(["g1", "g2", "g9"])) == {"g1", "g2"}
+	assert len(api.day()) == 3
+	# The names are not in the reply, but "add the second one" has to work.
+	api.ask(ChatIntent(kind="other", reply="ok"))
+	assert "Gà nướng số 2" in api.llm.prompts[-1]
+
+
+def test_enough_known_places_need_no_search(api):
+	api.places.upsert([_grill(n) for n in range(6)] + [_grill(7, "Phở gà"), _grill(8, "Gà nướng tiệm", category="cafe")])
+	maps = FakeMaps()
+	names = [place["name"] for place in _find(api, maps)["places"]]
+	assert maps.asked == [] and names == [f"Gà nướng số {n}" for n in (5, 4, 3, 2, 1)]
+
+
+def test_a_word_is_not_found_inside_another_word(api):
+	api.places.upsert([_grill(n, f"Phúc Lộc {n}") for n in range(6)])
+	assert _find(api, FakeMaps(_grill(7, "Ốc Tự Nhiên")), query="quán ốc")["places"][0]["name"] == "Ốc Tự Nhiên"
+
+
+def test_known_places_help_when_google_maps_does_not_answer(api):
+	assert _find(api, FakeMaps(fails=True))["places"] == []
+	api.places.upsert([_grill(1)])
+	message = _find(api, FakeMaps(fails=True))
+	assert [place["place_id"] for place in message["places"]] == ["g1"] and "secret" not in message["content"]
+
+
+def test_places_in_another_city_are_not_offered_for_this_trip(api):
+	api.places.upsert([_grill(n) for n in range(6)])
+	maps = FakeMaps(_grill(9, "Gà nướng Đà Lạt", lat=11.94, lon=108.45))
+	message = _find(api, maps, city="Đà Lạt")
+	assert maps.asked == [("quán gà nướng, Đà Lạt", "Vũng Tàu", "food")]
+	assert message["places"] == [] and "Vũng Tàu" in message["content"]
+	assert api.places.get_many(["g9"]) == {}
+
+
+def test_found_places_are_not_a_change_to_apply(api):
+	message = _find(api, FakeMaps(_grill(1)))
+	assert api.call("POST", f"/{message['id']}/apply").status_code == 404
+	assert api.call("POST", f"/{message['id']}/dismiss").status_code == 404

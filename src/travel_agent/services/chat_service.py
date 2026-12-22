@@ -23,6 +23,7 @@ from travel_agent.prompts.chat_prompts import (
 from travel_agent.services.countries import get_country
 from travel_agent.services.maps_search_service import MapsSearchService, haversine_km
 from travel_agent.services.itinerary_service import match_place
+from travel_agent.services.place_finder import find_places, shown_place
 from travel_agent.services.place_search import load_catalog_places
 from travel_agent.services.places_store import PlacesStore
 from travel_agent.services.routing_service import RoutingService
@@ -206,6 +207,8 @@ class ChatService:
 				result = self._handle_edit_trip(intent, ctx)
 		elif intent.kind == "tour_schedule":
 			result = self._handle_tour_schedule(intent, ctx)
+		elif intent.kind == "find_places":
+			result = self._handle_find_places(intent, ctx)
 		elif intent.kind == "place_list":
 			result = self._handle_place_list(intent, ctx)
 		else:
@@ -436,6 +439,25 @@ class ChatService:
 		suffix = f" ({missing} điểm chưa tìm thấy trên Google Maps)" if missing > 0 else ""
 		reply = f"Đã tạo trip từ lịch tour: {num_days} ngày, {len(stops)} điểm{suffix}."
 		return ChatResult(reply=reply, new_trip=(request, itinerary))
+
+	def _handle_find_places(self, intent: ChatIntent, ctx: ChatContext) -> ChatResult:
+		query, area = intent.find.query.strip(), intent.find.city.strip()
+		city = ctx.request.destination.strip() if ctx.request else area
+		if not query or not city:
+			return ChatResult(reply="Bạn muốn tìm món gì hoặc loại nơi nào, ở đâu?")
+		if normalize_name(area) == normalize_name(city):
+			area = ""
+		places, problem = find_places(
+			query, intent.find.category, city, ctx.itinerary, self.maps if self._maps_ready() else None, self.places_store, area
+		)
+		if not places:
+			if area:
+				return ChatResult(f"Mình chỉ tìm được quanh {city}, điểm đến của chuyến này. Ở {area} thì chưa thêm vào lịch này được.")
+			return ChatResult(problem or f"Mình không tìm thấy chỗ nào mới cho “{query}” quanh {city}.")
+		return ChatResult(
+			f"Mình tìm được {len(places)} chỗ cho “{query}” quanh {city}:",
+			{"type": "places", "places": [shown_place(place) for place in places]},
+		)
 
 	def _handle_place_list(self, intent: ChatIntent, ctx: ChatContext) -> ChatResult:
 		items = [item for item in intent.places if item.name.strip()]

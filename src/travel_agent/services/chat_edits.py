@@ -19,7 +19,12 @@ class AlreadyApplied(EditError):
 
 
 def to_proposal(payload: dict, itinerary: Itinerary) -> dict:
-	"""The payload to keep: one kind for both sorts of advice, pointing at stops by id instead of position."""
+	"""The payload to keep: one kind for both sorts of advice, pointing at stops by id instead of position.
+
+	Places to choose from are kept as they are.
+	"""
+	if payload["type"] == "places":
+		return payload
 	if payload["type"] == "add_place":
 		replacing = payload["action"] == "replace"
 		op = {
@@ -54,6 +59,11 @@ def public_change(payload: dict | None) -> dict | None:
 			for label, op in zip(payload.get("labels", []), payload["ops"])
 		],
 	}
+
+
+def offered_places(payload: dict | None) -> list[dict]:
+	"""The places a message lets the person choose from."""
+	return payload["places"] if payload and payload.get("type") == "places" else []
 
 
 def _stops(itinerary: Itinerary) -> list[ItineraryActivity]:

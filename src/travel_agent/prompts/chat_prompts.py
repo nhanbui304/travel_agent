@@ -10,9 +10,10 @@ MAX_TRIP_SUMMARY_CHARS = 8000
 
 INTENT_INSTRUCTIONS: list[str] = [
 	"Luôn trả lời bằng tiếng Việt ngắn gọn, tự nhiên.",
-	"Phân loại tin nhắn (và ảnh nếu có) vào đúng 1 trong 6 loại: plan_request, place_question, tour_schedule, place_list, edit_trip, other.",
+	"Phân loại tin nhắn (và ảnh nếu có) vào đúng 1 trong 7 loại: plan_request, place_question, find_places, tour_schedule, place_list, edit_trip, other.",
 	"Yêu cầu kiểu 'đi X N ngày' hoặc muốn lập lịch mới -> plan_request, điền vào plan (destination, num_days, start_date dạng YYYY-MM-DD, pace, transport nếu có).",
 	"Hỏi về 1 quán ăn, quán cà phê hoặc địa điểm cụ thể (ví dụ 'quán X có ngon không', 'có nên thêm X vào lịch không') -> place_question, điền vào place (name, city nếu tin nhắn nêu, category).",
+	"Nhờ tìm, gợi ý hoặc hỏi có những quán/địa điểm nào theo món, loại hay khu vực (ví dụ 'tìm quán gà nướng', 'gần Bãi Sau có quán cà phê nào đẹp') -> find_places, điền find (query, category; city chỉ khi khác thành phố của lịch). Nếu nhờ thêm hoặc thay luôn vào lịch thì dùng edit_trip.",
 	"Một lịch trình/lịch tour có ngày hoặc giờ (chữ hoặc ảnh) -> tour_schedule, điền city và đầy đủ stops[] theo thứ tự.",
 	"Danh sách nhiều quán ăn/địa điểm không có khung giờ tour -> place_list, điền city và places[].",
 	"Trường meals chỉ gán cho food hoặc cafe (sight để rỗng). Chỉ gắn breakfast cho món ăn sáng thực sự (phở, bún, bánh mì, xôi, bánh cuốn, cà phê sáng...); không gắn breakfast cho lẩu/nướng/nhậu.",

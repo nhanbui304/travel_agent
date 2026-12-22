@@ -11,6 +11,7 @@ IntentKind = Literal[
 	"place_question",
 	"tour_schedule",
 	"place_list",
+	"find_places",
 	"edit_trip",
 	"other",
 ]
@@ -29,6 +30,15 @@ class PlaceAsk(BaseModel):
 	name: str = Field(default="", description="Tên quán ăn/cà phê/địa điểm người dùng hỏi.")
 	city: str = Field(default="", description="Thành phố của địa điểm nếu nêu trong tin nhắn.")
 	category: PlaceCategory = Field(default="food", description="Loại địa điểm: food, cafe hoặc sight.")
+
+
+class PlaceFind(BaseModel):
+	query: str = Field(
+		default="",
+		description="Từ khoá tìm trên Google Maps: món hoặc loại nơi, kèm khu vực nếu có, ví dụ 'quán gà nướng gần Bãi Sau'. Không ghi tên thành phố.",
+	)
+	city: str = Field(default="", description="Chỉ điền khi muốn tìm ở thành phố khác với thành phố của lịch đang mở.")
+	category: PlaceCategory = Field(default="food", description="Loại nơi cần tìm: food, cafe hoặc sight.")
 
 
 class TourStop(BaseModel):
@@ -111,6 +121,7 @@ class ChatIntent(BaseModel):
 	city: str = Field(default="", description="Thành phố liên quan nếu có trong tin nhắn hoặc ảnh.")
 	plan: PlanFill = Field(default_factory=PlanFill)
 	place: PlaceAsk = Field(default_factory=PlaceAsk)
+	find: PlaceFind = Field(default_factory=PlaceFind)
 	stops: list[TourStop] = Field(default_factory=list)
 	places: list[ListedPlace] = Field(default_factory=list)
 	ops: list[TripEditOp] = Field(

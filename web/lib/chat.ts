@@ -1,6 +1,6 @@
 import { call, type Answer } from "./api";
 import { keyHeaders } from "./ownKeys";
-import type { TripData } from "./trip";
+import type { PlaceOption, TripData } from "./trip";
 
 /** A change the assistant proposes. Nothing happens to the trip until it is applied. */
 export type Change = {
@@ -15,6 +15,8 @@ export type ChatMessage = {
   /** Written by the person looking at it, and not by someone else who edits this trip. */
   mine: boolean;
   change: Change | null;
+  /** Places to choose from. */
+  places?: (PlaceOption & { address?: string })[];
 };
 
 const path = (trip: string, rest = "") => `/api/trips/${encodeURIComponent(trip)}/messages${rest}`;

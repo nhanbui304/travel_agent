@@ -204,3 +204,40 @@ it("sends own keys only where they are used", async () => {
   expect(sentTo("POST /api/jobs")[0].headers.get("X-Tavily-Key")).toBe("tavily-key-1");
   expect(sentTo("GET /api/quota")[0].headers.get("X-Gemini-Key")).toBeNull();
 });
+
+it("offers places to choose from, and adds the chosen one to the plan", async () => {
+  const start = trip(4, ["a", "b"]);
+  start.itinerary.days = [
+    { day_number: 1, activities: [{ id: "a", title: "Hải đăng", lat: 10.33, lon: 107.07 }] },
+    { day_number: 2, activities: [{ id: "b", title: "Bãi Sau", lat: 10.34, lon: 107.09 }] },
+  ];
+  const grill = { place_id: "g1", name: "Gà nướng Cô Ba", category: "food", lat: 10.349, lon: 107.09, address: "1 Trần Phú", rating: 4.5, reviews: 120 };
+  answers["POST /api/trips/t1/messages"] = [
+    { body: { messages: [said("1", "user", "tìm gà nướng"), { ...said("2", "assistant", "Mình tìm được 1 chỗ"), places: [grill] }] } },
+  ];
+  const after = structuredClone(start);
+  after.version = 5;
+  after.itinerary.days![1].activities!.push({ id: "c", title: "Gà nướng Cô Ba", place_id: "g1" });
+  answers["POST /api/trips/t1/edit"] = [{ body: { ...after, advice: null } }];
+  // jsdom has no dialogs and does not scroll.
+  Element.prototype.scrollTo = () => {};
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function () {
+    this.open = false;
+  };
+  render(<TripEditor original={start} />);
+  open();
+  type("tìm gà nướng");
+  await screen.findByText("Gà nướng Cô Ba");
+  expect(screen.getByText("1 Trần Phú")).toBeTruthy();
+  expect(screen.getByText("Cách Bãi Sau (ngày 2) 1 km")).toBeTruthy();
+  fireEvent.click(screen.getByLabelText("Thêm Gà nướng Cô Ba vào lịch"));
+  // The day of the nearest stop is chosen already.
+  expect(screen.getByLabelText<HTMLSelectElement>("Vào ngày").value).toBe("2");
+  fireEvent.click(screen.getByText("Tự sắp cho hợp"));
+  await screen.findByText("Đã có trong lịch");
+  expect(sentTo("POST /api/trips/t1/edit")[0].body).toMatchObject({ op: { type: "add", day: 2, place_id: "g1" } });
+  expect(screen.queryByLabelText("Thêm Gà nướng Cô Ba vào lịch")).toBeNull();
+});

@@ -127,7 +127,10 @@ def search_destination_places(
 	center: tuple[float, float] | None = None,
 	cache: dict[tuple[str, str], PlaceSearchResult] | None = None,
 	max_km: float = MAX_OPTION_KM,
+	category: str = "",
+	area: str = "",
 ) -> PlaceSearchResult:
+	"""Search in the area, or in the whole destination without one."""
 	q = (query or "").strip()
 	dest = (destination or "").strip()
 	if not q:
@@ -149,8 +152,9 @@ def search_destination_places(
 			is_error=True,
 		)
 
-	category = infer_search_category(q)
-	scoped_query = f"{q}, {dest}" if dest else q
+	category = category or infer_search_category(q)
+	scope = area or dest
+	scoped_query = f"{q}, {scope}" if scope else q
 	try:
 		if isinstance(maps, MapsSearchService):
 			raw_places = maps.search_places(scoped_query, dest, category, raise_on_error=True)
