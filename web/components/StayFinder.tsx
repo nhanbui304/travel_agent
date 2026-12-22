@@ -2,8 +2,8 @@
 
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { exactPrice, type Draft } from "@/lib/extras";
-import { findStays, googleHotels, kmToStops, sortStays, stayDates, stayDraft, type StayFound, type StayOrder, type StayQuery } from "@/lib/travelSearch";
-import { formatKm, formatRating, httpsUrl, photoUrl, type Trip } from "@/lib/trip";
+import { findStays, googleHotels, kmToStops, sortStays, stayDates, stayDraft, stayLink, type StayFound, type StayOrder, type StayQuery } from "@/lib/travelSearch";
+import { formatKm, formatRating, photoUrl, type Trip } from "@/lib/trip";
 import { useResultsInView } from "@/lib/useResultsInView";
 import { Star } from "./icons";
 import Photo from "./Photo";
@@ -113,7 +113,7 @@ export default function StayFinder({ trip, people, onKeep, onBack, onFound, hot,
           <ul ref={list} className="found">
             {stays.map((stay) => {
               const far = kmToStops(trip, stay);
-              const site = httpsUrl(stay.link);
+              const site = stayLink(stay);
               return (
                 <li
                   key={stay.name}

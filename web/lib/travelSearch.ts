@@ -94,6 +94,9 @@ export function stayDates(trip: Trip): { check_in: string; check_out: string } {
 const defined = <T extends object>(fields: T): T =>
   Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined && value !== "")) as T;
 
+/** The page of the hotel. Many small ones are still on http, and Google gives them as they are. */
+export const stayLink = ({ link = "" }: StayFound) => (/^https?:\/\/\S{1,980}$/.test(link) ? link : undefined);
+
 export const stayDraft = (stay: StayFound, { check_in, check_out }: Pick<StayQuery, "check_in" | "check_out">): Draft =>
   defined({
     kind: "stay",
@@ -106,7 +109,7 @@ export const stayDraft = (stay: StayFound, { check_in, check_out }: Pick<StayQue
     end_time: stay.check_out_time,
     amount: stay.total,
     currency: stay.total === undefined ? undefined : stay.currency,
-    link: /^https?:\/\/\S{1,980}$/.test(stay.link ?? "") ? stay.link : undefined,
+    link: stayLink(stay),
     pending: true,
   });
 

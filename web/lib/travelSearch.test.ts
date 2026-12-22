@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { airportNear, AIRPORTS } from "./airports";
 import { parseTrip } from "./trip";
-import { flightDrafts, formatMinutes, kmToStops, sortStays, stayDates, stayDraft, type FlightFound, type StayFound } from "./travelSearch";
+import { flightDrafts, formatMinutes, kmToStops, sortStays, stayDates, stayDraft, stayLink, type FlightFound, type StayFound } from "./travelSearch";
 
 const trip = (destination: string, ...days: object[][]) =>
   parseTrip({
@@ -72,4 +72,10 @@ it("turns what was found into bookings that are not booked yet", () => {
 
 it("writes how long a flight takes", () => {
   expect([125, 60, 45].map(formatMinutes)).toEqual(["2 giờ 5 phút", "1 giờ", "45 phút"]);
+});
+
+it("opens the page of a hotel that is still on http, and nothing that is not a page", () => {
+  const link = (url?: string) => stayLink(stay("a", { link: url }));
+  expect([link("http://www.snooze-inn.com/"), link("https://a.com/x")]).toEqual(["http://www.snooze-inn.com/", "https://a.com/x"]);
+  expect([link("javascript:alert(1)"), link("http://a b"), link()]).toEqual([undefined, undefined, undefined]);
 });
