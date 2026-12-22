@@ -8,6 +8,7 @@ from serpapi import GoogleSearch
 
 from travel_agent.models.flight import FlightResult
 from travel_agent.models.hotel import HotelResult
+from travel_agent.services.usage_service import may_search
 
 logger = logging.getLogger(__name__)
 
@@ -76,6 +77,8 @@ class TravelSearchService:
 		return hotels[:MAX_RESULTS]
 
 	def _ask(self, params: dict) -> dict:
+		if not may_search(self.api_key):
+			raise TravelSearchError()
 		search = GoogleSearch({**params, "api_key": self.api_key, "gl": "vn", "hl": "vi"})
 		# Its own default is most of a day.
 		search.timeout = TIMEOUT_SECONDS

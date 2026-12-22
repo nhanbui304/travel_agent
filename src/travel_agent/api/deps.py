@@ -24,6 +24,7 @@ from travel_agent.services.travel_times import TravelTimes
 from travel_agent.services.trip_extras import SupabaseTripExtras, TripExtrasStore
 from travel_agent.services.trip_jobs import JobStore, SupabaseJobStore
 from travel_agent.services.trip_store import SupabaseTripStore, TripStore
+from travel_agent.services.usage_service import DailyLimits, InMemoryUsage, shared_usage
 
 TRIP_UNAVAILABLE = "Chưa tải được chuyến đi, thử lại sau."
 PLACES_UNAVAILABLE = "Chưa tải được thông tin địa điểm, thử lại sau."
@@ -95,6 +96,7 @@ def clear_caches() -> None:
 	_supabase_details_store.cache_clear()
 	_supabase_job_store.cache_clear()
 	_supabase_quota_store.cache_clear()
+	shared_usage.cache_clear()
 	_supabase_extras_store.cache_clear()
 	_supabase_favourites_store.cache_clear()
 
@@ -120,12 +122,20 @@ def get_job_store() -> JobStore:
 	return _supabase_job_store(cfg.supabase_url, cfg.supabase_key)
 
 
+def get_limits() -> DailyLimits:
+	cfg = get_settings()
+	# Without a database there is nothing saved to protect either.
+	known = cfg.supabase_url and cfg.supabase_key
+	store = shared_usage(cfg.supabase_url, cfg.supabase_key) if known else InMemoryUsage()
+	return DailyLimits(store, {"plan": cfg.daily_plans, "chat": cfg.daily_questions, "search": cfg.daily_searches})
+
+
 def get_quota() -> QuotaService:
 	cfg = get_settings()
 	if not cfg.supabase_url or not cfg.supabase_key:
 		raise HTTPException(503, PLANNING_UNAVAILABLE)
 	store = _supabase_quota_store(cfg.supabase_url, cfg.supabase_key)
-	return QuotaService(store, cfg.weekly_quota, cfg.daily_global_cap)
+	return QuotaService(store, cfg.weekly_quota, cfg.daily_global_cap, get_limits())
 
 
 def get_places_store() -> PlacesStore:

@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import type { Answer } from "./api";
-import { askChat, readChat, type ChatMessage } from "./chat";
+import { askChat, readChat, type ChatMessage, type Conversation } from "./chat";
+import { readKeys } from "./ownKeys";
 
 /** The conversation of one trip. It goes on while the box is minimised. */
 export function useChat(tripId: string) {
@@ -9,15 +10,21 @@ export function useChat(tripId: string) {
   /** What was sent and has no answer yet. */
   const [asking, setAsking] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const [left, setLeft] = useState<number | undefined>(undefined);
 
   // Goes up when something newer than a running load is shown, so that load cannot undo it.
   const shown = useRef(0);
+
+  const show = (conversation: Conversation) => {
+    setMessages(conversation.messages);
+    setLeft(readKeys().gemini ? undefined : conversation.left);
+  };
 
   const load = async () => {
     const started = shown.current;
     const answer = await readChat(tripId);
     if (started !== shown.current) return;
-    if (answer.ok) setMessages(answer.body.messages);
+    if (answer.ok) show(answer.body);
     else setProblem(answer.message);
   };
 
@@ -32,7 +39,8 @@ export function useChat(tripId: string) {
     const answer = await askChat(tripId, question, day);
     setAsking(null);
     shown.current++;
-    if (answer.ok) return setMessages(answer.body.messages);
+    if (answer.ok) return show(answer.body);
+    if (answer.status === 429) setLeft(0);
     setProblem(answer.message);
     // Nothing was kept on the server, so the question goes back into the box. A suggestion has its own button:
     // sent as plain words, it would replan the day instead of adding to it.
@@ -49,7 +57,7 @@ export function useChat(tripId: string) {
     setMessages((known) => known && known.map((old) => (old.id === message.id ? message : old)));
   };
 
-  return { messages, text, setText, asking, problem, load, ask, settle };
+  return { messages, left, text, setText, asking, problem, load, ask, settle };
 }
 
 export type Chat = ReturnType<typeof useChat>;

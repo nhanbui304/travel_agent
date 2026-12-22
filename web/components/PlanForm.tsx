@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useEffectEvent, useRef, useState, type SubmitEvent } from "react";
 import { findCity } from "@/lib/cities";
-import { readQuota, startEmpty, startPlan, type CityChoice } from "@/lib/jobs";
+import { quotaText, readQuota, startEmpty, startPlan, type CityChoice, type Quota } from "@/lib/jobs";
 import { makesTripsFree, readKeys } from "@/lib/ownKeys";
 import { signIn, type Me } from "@/lib/supabase/session";
 
@@ -66,7 +66,7 @@ export default function PlanForm({ me, today, onDestination }: Props) {
   /** Chosen by the visitor, so it no longer follows the destination. */
   const chosen = useRef(false);
   const [ownKeys, setOwnKeys] = useState(false);
-  const [quota, setQuota] = useState<{ remaining: number; weekly: number } | null>(null);
+  const [quota, setQuota] = useState<Quota | null>(null);
 
   // Filled in again after signing in, or when a trip could not be made.
   const restored = useEffectEvent((text: string) => text && onDestination?.(text));
@@ -221,7 +221,7 @@ export default function PlanForm({ me, today, onDestination }: Props) {
         </p>
         {(ownKeys || quota) && (
           <p className="place-muted wide">
-            {ownKeys ? "Đang dùng key riêng, không tính lượt." : `Còn ${quota?.remaining}/${quota?.weekly} lượt lập lịch tuần này.`}{" "}
+            {ownKeys ? "Đang dùng key riêng, không tính lượt." : quota && quotaText(quota)}{" "}
             <Link href="/keys">{ownKeys ? "Đổi key" : "Dùng key riêng"}</Link>
           </p>
         )}

@@ -6,8 +6,11 @@ import math
 from serpapi import GoogleSearch
 
 from travel_agent.models.place import Place
+from travel_agent.services.usage_service import may_search
 
 logger = logging.getLogger(__name__)
+
+USED_UP = "The SerpAPI searches of this month are used up"
 
 
 class MapsSearchService:
@@ -24,6 +27,10 @@ class MapsSearchService:
 		raise_on_error: bool = False,
 	) -> list[Place]:
 		if not self.api_key:
+			return []
+		if not may_search(self.api_key):
+			if raise_on_error:
+				raise RuntimeError(USED_UP)
 			return []
 		params = {
 			"engine": "google_maps",
@@ -69,6 +76,10 @@ class MapsSearchService:
 		if not self.api_key:
 			if raise_on_error:
 				raise RuntimeError("Missing SerpAPI key")
+			return {}
+		if not may_search(self.api_key):
+			if raise_on_error:
+				raise RuntimeError(USED_UP)
 			return {}
 		full_params = {**params, "api_key": self.api_key}
 		try:

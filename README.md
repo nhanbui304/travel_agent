@@ -15,6 +15,12 @@ A web app that plans trips in Vietnam and abroad. Enter a city, or send the phot
 - **Edit by hand:** drag stops between days, change or lock times, swap a place, reorder a day to cut travel, and undo.
 - **Add suggested places:** drag them from the panel on the right. The app finds a suitable time, or puts them at the end of the day.
 - **Assistant:** ask it to change the itinerary, tell you about a place, or find places ("grilled chicken near the beach") that you add with one click. Nothing changes until you accept.
+- **Bookings and tickets:** keep flights, trains, rooms, tables and tickets with their codes next to the plan. Only people who can edit the trip see them.
+- **Find rooms and flights:** search Google Hotels with prices on the trip map, or Google Flights there and back, and keep the one you choose.
+- **Expected cost:** stops, tickets, rooms and your own lines add up to an amount per person.
+- **Packing list:** starts from a list made for the destination, the weather and the way you travel. Tick things off as you pack.
+- **Filter the map:** show only sights, places to eat or cafes, including those that are not in the plan yet.
+- **Favourites:** save a place with a heart and it comes up again on your next trip there. Everybody sees which places in a city are loved, with a number from 3 people up and never with names.
 - **Guide:** a short drive over the trip page shows new visitors what is where. It can be started again from the menu.
 - **Sharing:** send a view-only or editable link, or invite people by email. Changes show up right away for everyone who has the trip open.
 - **Daily weather** and **`.ics` export** for Google Calendar, Apple Calendar and Outlook.
@@ -25,9 +31,18 @@ Vietnam, Singapore, Hong Kong, Macau, Thailand, Malaysia, Indonesia, the Philipp
 
 ### Usage limits
 
-Sign in with Google to plan a trip. Each account gets 5 free plans a week, reset on Monday, and the whole app also has a daily cap. Failed plans are refunded. Reading a tour schedule, editing a trip and chatting with the assistant don't count.
+Sign in with Google to plan a trip. For free, each account gets:
 
-For unlimited plans, enter your own [Gemini](https://aistudio.google.com/apikey) and [Tavily](https://app.tavily.com/home) keys on the [keys page](https://didaydido.vercel.app/keys). They stay in your browser and are sent with each request; the server doesn't store them.
+| What | How much |
+|---|---|
+| Plans made by AI | 2 a day, 5 a week (reset on Monday) |
+| Questions to the assistant, day suggestions and tour schedules | 10 a day together |
+| Searches for rooms and flights | 6 a day |
+| Planning by hand, editing, bookings, costs, packing | No limit |
+
+What fails because of the AI or Google doesn't count. The whole app also has a daily cap on plans and a monthly cap on Google searches; once that is reached, only places it has saved are used.
+
+For unlimited plans and questions, enter your own [Gemini](https://aistudio.google.com/apikey) and [Tavily](https://app.tavily.com/home) keys on the [keys page](https://didaydido.vercel.app/keys). Searching for rooms and flights with your own keys also needs a [SerpAPI](https://serpapi.com/manage-api-key) key. They stay in your browser and are sent with each request; the server doesn't store them.
 
 ## Workflow
 
@@ -41,7 +56,7 @@ For unlimited plans, enter your own [Gemini](https://aistudio.google.com/apikey)
 | API (`src/travel_agent/`) | Python, FastAPI, LangGraph |
 | Data and sign-in | Supabase (Postgres, Google OAuth, Realtime) |
 | AI | Gemini through an OpenAI-compatible API, with a fallback model |
-| Data sources | Tavily (travel articles), SerpAPI (Google Maps), OpenRouteService (routes), Open-Meteo (weather), ExchangeRate-API (exchange rates) |
+| Data sources | Tavily (travel articles), SerpAPI (Google Maps, Hotels and Flights), OpenRouteService (routes), Open-Meteo (weather), ExchangeRate-API (exchange rates) |
 | Hosting | Vercel, with the web app and API on one domain |
 
 More detail: [planning workflow](docs/workflow.md), [design decisions](docs/design.md), [design system](web/DESIGN.md).

@@ -7,16 +7,21 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import Field
 
 from travel_agent.api.auth import User
-from travel_agent.api.deps import friendly_ai_error, get_own_keys, get_places_store, get_settings
+from travel_agent.api.deps import friendly_ai_error, get_limits, get_own_keys, get_places_store, get_settings
 from travel_agent.api.plan import Places, Travel, edit_context, known_places, public_itinerary, too_long, TOO_LONG
 from travel_agent.api.trips import CHANGED_SINCE, SAVE_ATTEMPTS, SignedIn, Store, _Body, _editable, _write
 from travel_agent.config.settings import OwnKeys, Settings
 from travel_agent.services.places_store import PlacesStore
 from travel_agent.services.plan_edit import EditError, ensure_ids
 from travel_agent.services.trip_store import ChatMessage, TripStore
+from travel_agent.services.usage_service import DailyLimits
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/trips/{trip_id}/messages")
+
+Limits = Annotated[DailyLimits, Depends(get_limits)]
+Keys = Annotated[OwnKeys, Depends(get_own_keys)]
+NONE_LEFT = "Hôm nay bạn đã hỏi trợ lý hết lượt miễn phí, mai hỏi tiếp được. Tự sửa lịch thì vẫn không giới hạn."
 
 # A call may run for 300 seconds; the rest is for Google Maps lookups.
 CHAT_BUDGET = 220.0
@@ -87,15 +92,20 @@ def _proposal(store: TripStore, trip_id: str, message_id: str) -> ChatMessage:
 	return message
 
 
+def _conversation(store: TripStore, trip_id: str, user: User, limits: DailyLimits, keys: OwnKeys) -> dict:
+	left = {} if keys.gemini else {"left": limits.left("chat", user.email)}
+	return {"messages": [_public(message, user) for message in _messages(store, trip_id)], **left}
+
+
 @router.get("")
-def list_messages(trip_id: str, store: Store, user: SignedIn) -> dict:
+def list_messages(trip_id: str, store: Store, user: SignedIn, limits: Limits, keys: Keys) -> dict:
 	_editable(store, trip_id, user)
-	return {"messages": [_public(message, user) for message in _messages(store, trip_id)]}
+	return _conversation(store, trip_id, user, limits, keys)
 
 
 @router.post("", status_code=201)
 def ask(trip_id: str, body: Question, store: Store, user: SignedIn, chat: Annotated[object, Depends(get_chat)],
-	keys: Annotated[OwnKeys, Depends(get_own_keys)]) -> dict:
+	limits: Limits, keys: Keys) -> dict:
 	trip = _editable(store, trip_id, user)
 	history = [_for_the_ai(message) for message in _messages(store, trip_id)]
 	itinerary = ensure_ids(trip.itinerary)
@@ -106,17 +116,22 @@ def ask(trip_id: str, body: Question, store: Store, user: SignedIn, chat: Annota
 	from travel_agent.services.chat_edits import to_proposal
 	from travel_agent.services.chat_service import ChatContext
 
+	free = not keys.gemini
+	if free and not limits.take("chat", user.email):
+		raise HTTPException(429, NONE_LEFT)
 	try:
 		service, context = chat(), ChatContext(trip.request, itinerary, history)
 		result = service.suggest_day(body.day, context) if body.day else service.answer(body.text.strip(), context)
 		payload = to_proposal(result.payload, itinerary) if result.payload else None
 	except Exception as error:
+		if free:
+			limits.give_back("chat", user.email)
 		logger.warning("chat failed: %s", type(error).__name__)
 		raise HTTPException(503, friendly_ai_error(error, keys)) from error
 	trip_id = trip_id.lower()
 	_write(store.add_message, trip_id, "user", body.text.strip(), {"type": "sender", "email": user.email})
 	_write(store.add_message, trip_id, "assistant", result.reply, payload)
-	return {"messages": [_public(message, user) for message in _messages(store, trip_id)]}
+	return _conversation(store, trip_id, user, limits, keys)
 
 
 @router.post("/{message_id}/apply")

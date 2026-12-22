@@ -116,7 +116,7 @@ def test_wrong_question_never_reaches_the_ai(api, text):
 def test_a_failed_answer_keeps_nothing_and_hides_the_cause(api):
 	answer = api.ask(RuntimeError("429 quota secret-key"))
 	assert answer.status_code == 503 and "hết lượt" in answer.json()["detail"] and "secret" not in answer.text
-	assert api.call("GET").json() == {"messages": []}
+	assert api.call("GET").json() == {"messages": [], "left": 10}
 
 
 def test_new_trips_and_tours_are_sent_to_the_home_page(api):

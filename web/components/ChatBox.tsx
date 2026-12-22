@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import type { Answer } from "@/lib/api";
 import { dismissChange, type Change, type ChatMessage } from "@/lib/chat";
@@ -113,10 +114,13 @@ function Found({ places, trip, busy, onAdd }: {
   );
 }
 
+/** From here on the box says how many free questions are left today. */
+const FEW_LEFT = 3;
+
 /** The assistant floats over the bottom right corner and never moves the page. */
 export default function ChatBox({ tripId, trip, chat, open, onOpen, closed, busy, onApply, onAdd }: Props) {
   const usable = closed === undefined;
-  const { messages, text, setText, asking, problem, load, ask, settle } = chat;
+  const { messages, left, text, setText, asking, problem, load, ask, settle } = chat;
   // How many messages there were when the box was last open.
   const [seen, setSeen] = useState<number | null>(null);
   const log = useRef<HTMLDivElement>(null);
@@ -231,6 +235,12 @@ export default function ChatBox({ tripId, trip, chat, open, onOpen, closed, busy
               </p>
             )}
           </div>
+          {left !== undefined && left <= FEW_LEFT && (
+            <p className="chat-left">
+              {left ? `Hôm nay còn hỏi miễn phí được ${left} lần.` : "Hôm nay hết lượt hỏi miễn phí, mai hỏi tiếp được."}{" "}
+              <Link href="/keys">Dùng key riêng</Link>
+            </p>
+          )}
           <form
             className="chat-form"
             onSubmit={(event) => {

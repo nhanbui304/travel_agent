@@ -45,7 +45,15 @@ export const runJob = (id: string): Promise<Answer<Job>> =>
   call("POST", `${path(id)}/run`, undefined, keyHeaders());
 export const readJob = (id: string): Promise<Answer<Job>> => call("GET", path(id));
 export const listJobs = (): Promise<Answer<{ jobs: Job[] }>> => call("GET", "/api/jobs");
-export const readQuota = (): Promise<Answer<{ remaining: number; weekly: number }>> => call("GET", "/api/quota");
+/** Plans by AI that are left for free: this week, and today, which is never more. */
+export type Quota = { remaining: number; weekly: number; today?: number };
+export const readQuota = (): Promise<Answer<Quota>> => call("GET", "/api/quota");
+
+export function quotaText({ remaining, weekly, today = remaining }: Quota): string {
+  if (!remaining) return "Tuần này hết lượt AI lập lịch miễn phí, thứ Hai có lượt mới. Tự xếp lịch thì không giới hạn.";
+  if (!today) return "Hôm nay hết lượt AI lập lịch miễn phí, mai có lượt mới. Tự xếp lịch thì không giới hạn.";
+  return `AI lập lịch miễn phí: hôm nay còn ${today} lượt, tuần này còn ${remaining}/${weekly}.`;
+}
 
 export type TripSummary = {
   id: string;

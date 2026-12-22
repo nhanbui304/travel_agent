@@ -12,7 +12,7 @@ const ABOUT: Record<KeyName, { label: string; use: string; url: string }> = {
   tavily: { label: "Tavily", use: "Tìm bài viết du lịch khi lập lịch.", url: "https://app.tavily.com" },
   serpapi: {
     label: "SerpAPI (không bắt buộc)",
-    use: "Tra địa điểm mới, ảnh và đánh giá trên Google Maps.",
+    use: "Tra địa điểm mới, ảnh và đánh giá trên Google Maps, tìm phòng và vé máy bay.",
     url: "https://serpapi.com/manage-api-key",
   },
 };
@@ -69,8 +69,9 @@ export default function KeysForm() {
       <div className="keys-about">
         <h1>Key riêng</h1>
         <p>
-          Có đủ key Gemini và Tavily thì lập lịch không tính vào lượt miễn phí. Khi đó app không dùng SerpAPI chung nữa: thiếu
-          key SerpAPI thì lịch chỉ lấy địa điểm app đã lưu.
+          Có key Gemini thì hỏi trợ lý không giới hạn. Thêm key Tavily thì AI lập lịch cũng không tính vào lượt miễn phí. Khi
+          đó app không dùng SerpAPI chung nữa: thiếu key SerpAPI thì lịch chỉ lấy địa điểm app đã lưu, và chưa tìm được phòng
+          với vé máy bay.
         </p>
         <p className="place-muted">
           Key chỉ lưu trong trình duyệt này. App dùng key khi bạn lập lịch, chat hoặc tải ảnh địa điểm, không lưu trên máy chủ.

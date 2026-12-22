@@ -175,6 +175,14 @@ def load_catalog_places(
 	return result
 
 
+def _saved_places(store, city: str, query: str) -> list[Place]:
+	try:
+		return store.search(city, query) if store is not None else []
+	except Exception as exc:
+		logger.warning("saved places failed: %s", type(exc).__name__)
+		return []
+
+
 def search_destination_places(
 	query: str,
 	destination: str,
@@ -219,12 +227,16 @@ def search_destination_places(
 			raw_places = maps.search_places(scoped_query, dest, category)
 	except Exception as exc:
 		logger.warning("search_destination_places failed: %s", type(exc).__name__)
-		return PlaceSearchResult(
-			query=q,
-			places=[],
-			message="Không tìm được trên Google Maps lúc này, thử lại sau nhé.",
-			is_error=True,
-		)
+		# Also when the searches of this month are used up: what is saved already may do.
+		raw_places = _saved_places(places_store, dest, q)
+		if not raw_places:
+			return PlaceSearchResult(
+				query=q,
+				places=[],
+				message="Không tìm được trên Google Maps lúc này, thử lại sau nhé.",
+				is_error=True,
+			)
+		places_store = cache = None
 
 	if center is None:
 		# Nothing in the trip says where the city is, so most of the results have to.

@@ -298,3 +298,20 @@ it("invites to fill an empty day, but only those who may", () => {
   render(<TripEditor original={{ ...empty(), access: { role: "view", sign_in_to_edit: false } }} />);
   expect(screen.getByText("Ngày này chưa có điểm nào.")).toBeTruthy();
 });
+
+it("says how many free questions are left once there are few", async () => {
+  answers["GET /api/trips/t1/messages"] = [{ body: { messages: [], left: 4 } }];
+  answers["POST /api/trips/t1/messages"] = [
+    { status: 201, body: { messages: [said("1", "user", "chào")], left: 3 } },
+    { status: 429, body: { detail: "Hôm nay bạn đã hỏi trợ lý hết lượt miễn phí." } },
+  ];
+  render(<TripEditor original={trip(1, ["a"])} />);
+  open();
+  await screen.findByText(/Hỏi về một địa điểm/);
+  expect(screen.queryByText(/còn hỏi miễn phí/)).toBeNull();
+  type("chào");
+  await screen.findByText(/Hôm nay còn hỏi miễn phí được 3 lần/);
+  type("nữa");
+  await screen.findByText(/mai hỏi tiếp được/);
+  expect(box().value).toBe("nữa");
+});

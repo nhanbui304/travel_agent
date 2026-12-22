@@ -22,9 +22,12 @@ export type ChatMessage = {
 const path = (trip: string, rest = "") => `/api/trips/${encodeURIComponent(trip)}/messages${rest}`;
 const ofMessage = (id: string, action: string) => `/${encodeURIComponent(id)}/${action}`;
 
-export const readChat = (trip: string): Promise<Answer<{ messages: ChatMessage[] }>> => call("GET", path(trip));
+/** `left`: free questions for today. Missing with a key of one's own. */
+export type Conversation = { messages: ChatMessage[]; left?: number };
+
+export const readChat = (trip: string): Promise<Answer<Conversation>> => call("GET", path(trip));
 /** With a day, the assistant suggests stops for what is still free of it. */
-export const askChat = (trip: string, text: string, day?: number): Promise<Answer<{ messages: ChatMessage[] }>> =>
+export const askChat = (trip: string, text: string, day?: number): Promise<Answer<Conversation>> =>
   call("POST", path(trip), { text, day }, keyHeaders());
 export const applyChange = (
   trip: string,

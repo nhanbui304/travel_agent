@@ -1,8 +1,12 @@
-"""Shared test setup: no test may spend SerpAPI credits."""
+"""Shared test setup: no test may spend SerpAPI credits, or count anything in the real database."""
 
+from functools import lru_cache
 import socket
 
 import pytest
+
+from travel_agent.api import deps
+from travel_agent.services import usage_service
 
 _real_getaddrinfo = socket.getaddrinfo
 
@@ -16,3 +20,14 @@ def block_serpapi(monkeypatch):
 		return _real_getaddrinfo(host, *args, **kwargs)
 
 	monkeypatch.setattr(socket, "getaddrinfo", guarded)
+
+
+@pytest.fixture(autouse=True)
+def usage(monkeypatch):
+	"""The counters of the free limits, new for every test."""
+	counters = usage_service.InMemoryUsage()
+	shared = lru_cache(lambda url, key: counters)
+	monkeypatch.setattr(usage_service, "shared_usage", shared)
+	monkeypatch.setattr(deps, "shared_usage", shared)
+	monkeypatch.setattr(deps, "InMemoryUsage", lambda: counters)
+	return counters

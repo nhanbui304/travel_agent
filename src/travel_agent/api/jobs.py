@@ -13,6 +13,7 @@ from travel_agent.api.deps import (
 	PLANNING_UNAVAILABLE,
 	friendly_ai_error,
 	get_job_store,
+	get_limits,
 	get_own_keys,
 	get_places_store,
 	get_quota,
@@ -35,6 +36,7 @@ from travel_agent.services.tour_import import sniff_image_format
 from travel_agent.services.trip_codec import itinerary_from_dict, request_from_dict, request_to_dict
 from travel_agent.services.trip_jobs import DONE, FAILED, JobStore, TripJob
 from travel_agent.services.trip_store import TripStore, is_valid_trip_id
+from travel_agent.services.usage_service import DailyLimits
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api")
@@ -46,6 +48,7 @@ MAX_TEXT = 20_000
 UNSUPPORTED_COUNTRY = "App chưa hỗ trợ nước này."
 UNKNOWN_PLACE = "Chưa rõ nơi này ở đâu. Bạn ghi thêm tên nước nhé, ví dụ Kyoto, Nhật Bản."
 NO_TIME = "Với giờ bay này thì không còn lúc nào để đi chơi. Bạn xem lại giờ hạ cánh và giờ bay về nhé."
+NO_TOUR_LEFT = "Hôm nay bạn đã dùng hết lượt hỏi AI miễn phí. Mai bạn gửi lại nhé, hoặc nhập key riêng để không giới hạn."
 BAD_IMAGE = "Chỉ nhận ảnh png, jpg, webp tối đa 4 MB."
 
 
@@ -128,7 +131,11 @@ def _mine(jobs: JobStore, job_id: str, user: User) -> TripJob:
 
 @router.get("/quota")
 def read_quota(quota: Quota, user: SignedIn) -> dict:
-	return {"remaining": _guard(PLANNING_UNAVAILABLE, quota.remaining, user.email), "weekly": quota.weekly_limit}
+	left = {"remaining": _guard(PLANNING_UNAVAILABLE, quota.remaining, user.email), "weekly": quota.weekly_limit}
+	if quota.days:
+		today = min(left["remaining"], quota.days.left("plan", user.email))
+		left |= {"today": today, "daily": quota.days.limits["plan"]}
+	return left
 
 
 @router.get("/jobs")
@@ -178,6 +185,11 @@ def start_plan(body: PlanRequest, jobs: Jobs, steps: Steps, quota: Quota, user: 
 		return request
 	own = keys.complete
 	taken = None if own else _guard(PLANNING_UNAVAILABLE, quota.consume, user.email)
+	if taken is ConsumeResult.DAY_LIMIT:
+		raise HTTPException(
+			429,
+			"Hôm nay bạn đã dùng hết lượt AI lập lịch miễn phí, mai có lượt mới. Tự xếp lịch thì lúc nào cũng được.",
+		)
 	if taken is ConsumeResult.USER_LIMIT:
 		raise HTTPException(429, "Bạn đã dùng hết lượt miễn phí tuần này. Lượt mới có vào thứ Hai.")
 	if taken is ConsumeResult.GLOBAL_LIMIT:
@@ -199,6 +211,7 @@ def start_tour(
 	steps: Steps,
 	user: SignedIn,
 	keys: Keys,
+	limits: Annotated[DailyLimits, Depends(get_limits)],
 	start_date: Annotated[date, Form()],
 	text: Annotated[str, Form(max_length=MAX_TEXT)] = "",
 	image: Annotated[UploadFile | None, File()] = None,
@@ -214,9 +227,15 @@ def start_tour(
 		picture = (data, kind)
 	if picture is None and not text.strip():
 		raise HTTPException(422, "Hãy chọn ảnh hoặc dán chữ của lịch tour.")
+	# Reading a schedule is one question to the AI, so it counts as one.
+	free = not keys.gemini
+	if free and not limits.take("chat", user.email):
+		raise HTTPException(429, NO_TOUR_LEFT)
 	try:
 		schedule = steps().read_tour(text.strip(), picture)
 	except Exception as error:
+		if free:
+			limits.give_back("chat", user.email)
 		logger.warning("tour read failed: %s", type(error).__name__)
 		raise HTTPException(503, friendly_ai_error(error, keys)) from error
 	if not schedule.stops:

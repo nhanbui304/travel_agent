@@ -65,6 +65,11 @@ class Settings:
 
 	# Trial quota.
 	weekly_quota: int = 5
+	daily_plans: int = 2
+	daily_questions: int = 10
+	daily_searches: int = 6
+	# SerpAPI searches of the whole app in a month; the free account has 250.
+	monthly_searches: int = 240
 	daily_global_cap: int = 100
 	trip_retention_days: int = 90
 	supabase_url: str = ""
@@ -128,6 +133,10 @@ class Settings:
 			trial_tavily_api_key=_get_setting("TRIAL_TAVILY_API_KEY", tavily_api_key),
 			trial_serpapi_api_key=_get_setting("TRIAL_SERPAPI_API_KEY", serpapi_api_key),
 			weekly_quota=int(_get_setting("TRIAL_WEEKLY_QUOTA", "5")),
+			daily_plans=int(_get_setting("TRIAL_DAILY_PLANS", "2")),
+			daily_questions=int(_get_setting("TRIAL_DAILY_QUESTIONS", "10")),
+			daily_searches=int(_get_setting("TRIAL_DAILY_SEARCHES", "6")),
+			monthly_searches=int(_get_setting("SERPAPI_MONTHLY_CAP", "240")),
 			daily_global_cap=int(_get_setting("TRIAL_DAILY_GLOBAL_CAP", "100")),
 			trip_retention_days=int(_get_setting("TRIP_RETENTION_DAYS", "90")),
 			supabase_url=_get_setting("SUPABASE_URL", ""),

@@ -26,7 +26,7 @@ let sent: { call: string; body: unknown; type: string | null }[];
 const sentTo = (call: string) => sent.filter((request) => request.call === call);
 
 beforeEach(() => {
-  answers = { "GET /api/quota": [{ body: { remaining: 3, weekly: 5 } }] };
+  answers = { "GET /api/quota": [{ body: { remaining: 3, weekly: 5, today: 2 } }] };
   sent = [];
   me.user = { id: "u", email: "me@x.com", name: "Minh" };
   router.push.mockClear();
@@ -70,7 +70,7 @@ const planForm = () => screen.getByLabelText("Điểm đến").closest("form")!;
 it("sends the form and opens the progress page", async () => {
   answers["POST /api/jobs"] = [{ status: 201, body: { id: "j1" } }];
   home();
-  await screen.findByText(/Còn 3\/5 lượt lập lịch tuần này/);
+  await screen.findByText(/hôm nay còn 2 lượt, tuần này còn 3\/5/);
   fill("Điểm đến", " Huế ");
   fill("Số ngày", "2");
   fireEvent.click(screen.getByText("Lập lịch"));

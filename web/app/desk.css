@@ -154,6 +154,9 @@
 .pack-add input:focus { border-style: solid; background: #fff; }
 .pack-undo { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 10px 14px; border-radius: 9px; background: #E0EAF2; font-size: 15px; }
 
+/* Free questions that are left */
+.chat-left { flex: none; padding: 8px 14px; border-top: 1px solid var(--line); color: var(--soft); font-size: 14px; }
+
 /* Rooms on the map. White, because the coloured signs are the stops. */
 .pin-side { position: relative; display: flex; flex-direction: column; align-items: center; padding: 0 0 7px; border: 0; background: none; color: var(--ink); filter: drop-shadow(0 2px 3px rgb(20 32 43 / .4)); }
 .pin-side::after { content: ""; position: absolute; bottom: 1px; left: 50%; width: 12px; height: 7px; background: #fff; clip-path: polygon(0 0, 100% 0, 50% 100%); transform: translateX(-50%); }

@@ -8,8 +8,11 @@ import threading
 from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 from zoneinfo import ZoneInfo
+
+if TYPE_CHECKING:
+	from travel_agent.services.usage_service import DailyLimits
 
 VN_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
 
@@ -17,6 +20,7 @@ VN_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
 class ConsumeResult(str, Enum):
 	OK = "ok"
 	USER_LIMIT = "user_limit"
+	DAY_LIMIT = "day_limit"
 	GLOBAL_LIMIT = "global_limit"
 
 
@@ -143,6 +147,8 @@ class QuotaService:
 	store: QuotaStore
 	weekly_limit: int
 	daily_limit: int
+	# How many plans one person gets in a day; daily_limit is for everybody together.
+	days: "DailyLimits | None" = None
 
 	def remaining(self, email: str, now: datetime | None = None) -> int:
 		now = now or datetime.now(VN_TZ)
@@ -151,12 +157,22 @@ class QuotaService:
 
 	def consume(self, email: str, now: datetime | None = None) -> ConsumeResult:
 		now = now or datetime.now(VN_TZ)
-		return self.store.consume(
-			_normalize(email), week_key(now), day_key(now), self.weekly_limit, self.daily_limit
-		)
+		if self.days and not self.days.take("plan", email, now):
+			return ConsumeResult.DAY_LIMIT
+		taken = None
+		try:
+			taken = self.store.consume(
+				_normalize(email), week_key(now), day_key(now), self.weekly_limit, self.daily_limit
+			)
+			return taken
+		finally:
+			if self.days and taken is not ConsumeResult.OK:
+				self.days.give_back("plan", email, now)
 
 	def refund(self, email: str, now: datetime | None = None) -> None:
 		now = now or datetime.now(VN_TZ)
+		if self.days:
+			self.days.give_back("plan", email, now)
 		self.store.refund(_normalize(email), week_key(now), day_key(now))
 
 	def consume_global(self, now: datetime | None = None) -> ConsumeResult:
