@@ -135,7 +135,7 @@ def place_from_dict(data: dict) -> Place:
 	return Place(**filtered)
 
 
-def _day_to_dict(day: ItineraryDay) -> dict:
+def day_to_dict(day: ItineraryDay) -> dict:
 	return itinerary_to_dict(Itinerary(days=[day]))["days"][0]
 
 
@@ -509,11 +509,16 @@ def replan_single_day(
 	maps: MapsSearchService | None,
 	config: Settings,
 	catalog: Sequence[Place] = (),
+	keep: Sequence[str] = (),
 ) -> ItineraryDay:
-	"""Re-plan one day using the existing planner prompt and candidates, leaving other days intact."""
+	"""Re-plan one day using the existing planner prompt and candidates, leaving other days intact.
+
+	keep: stops this day has already, to plan around. They are not in the answer.
+	"""
 	_get_day(itinerary, day_number)
 	all_catalog = list(catalog) if catalog else load_catalog_places(places_store, request.destination)
-	candidates, other_labels = _build_replan_candidates(day_number, itinerary, all_catalog)
+	# No day has the number 0, so then the places of this day are left out as well.
+	candidates, other_labels = _build_replan_candidates(0 if keep else day_number, itinerary, all_catalog)
 
 	pace = _infer_pace_for_instruction(instruction, request.pace)
 	transport = request.transport if request.transport in get_args(Transport) else "motorbike"
@@ -547,9 +552,14 @@ def replan_single_day(
 		f"Yêu cầu riêng cho ngày {day_number}: {(instruction or 'lên lịch hợp lý hơn').strip()}",
 		"Chỉ tạo đúng 1 ngày đánh số day=1 trong days[] (hệ thống sẽ gắn vào ngày cần sửa).",
 	]
+	if keep:
+		extras.append(
+			"Ngày này đã có sẵn: " + ", ".join(keep) + ". Đừng đưa các điểm đó vào days[]. "
+			"Chỉ xếp thêm vào giờ còn trống, ưu tiên chỗ gần chúng, bữa ăn nào đã có thì bỏ qua."
+		)
 	if other_labels:
 		extras.append(
-			"Không lặp lại địa điểm đã có ở các ngày khác: " + ", ".join(other_labels[:25])
+			"Không lặp lại địa điểm đã có trong lịch: " + ", ".join(other_labels[:25])
 		)
 	full_prompt = prompt + "\n\n" + "\n".join(extras)
 
@@ -977,7 +987,7 @@ def prepare_edit_preview(
 				new_day.day_number = day_num
 				for act in new_day.activities:
 					act.day_number = day_num
-				op["planned_day"] = _day_to_dict(new_day)
+				op["planned_day"] = day_to_dict(new_day)
 				op["preview_stops"] = [
 					f"{a.start_time.strftime('%H:%M') if a.start_time else '--:--'} {a.title}"
 					for a in new_day.activities

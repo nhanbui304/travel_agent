@@ -130,6 +130,10 @@
 .day-warning, .stop-note { padding: 7px 12px; border-radius: 8px; background: #FDF0C4; font-size: 15px; }
 .day-warning { margin-top: 10px; }
 .day-empty { margin-top: 12px; color: var(--soft); }
+/* The road is there already, with an unpainted sign where the first stop goes. */
+.day-empty.is-open { position: relative; display: flex; align-items: center; min-height: 84px; margin-top: 16px; padding-left: 54px; }
+.day-empty.is-open::before { content: ""; position: absolute; top: 0; bottom: -62px; left: 12px; width: 14px; border-radius: 7px; background: repeating-linear-gradient(#fff 0 12px, transparent 12px 24px) center / 2px 100% no-repeat, var(--asphalt); }
+.day-empty.is-open::after { content: ""; position: absolute; left: 0; width: 38px; height: 38px; border: 2px dashed var(--day); border-radius: 8px; background: #fff; }
 .road { position: relative; margin-top: 16px; }
 .road::before { content: ""; position: absolute; top: 14px; bottom: 26px; left: 12px; width: 14px; border-radius: 7px; background: repeating-linear-gradient(#fff 0 12px, transparent 12px 24px) center / 2px 100% no-repeat, var(--asphalt); }
 .day-part { padding: 0 0 8px 54px; color: var(--soft); font-size: 15px; font-weight: 600; }

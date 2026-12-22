@@ -21,21 +21,22 @@ export function useChat(tripId: string) {
     else setProblem(answer.message);
   };
 
-  const ask = async (wanted: string) => {
+  const ask = async (wanted: string, day?: number) => {
     const question = wanted.trim();
     if (!question) return;
     // One at a time: this one waits in the box.
-    if (asking !== null) return setText(question);
+    if (asking !== null) return day === undefined && setText(question);
     setAsking(question);
     setProblem(null);
     setText("");
-    const answer = await askChat(tripId, question);
+    const answer = await askChat(tripId, question, day);
     setAsking(null);
     shown.current++;
     if (answer.ok) return setMessages(answer.body.messages);
     setProblem(answer.message);
-    // Nothing was kept on the server, so the question goes back into the box.
-    setText((typed) => typed || question);
+    // Nothing was kept on the server, so the question goes back into the box. A suggestion has its own button:
+    // sent as plain words, it would replan the day instead of adding to it.
+    if (day === undefined) setText((typed) => typed || question);
   };
 
   /** Shows what became of a proposal. */

@@ -23,8 +23,9 @@ const path = (trip: string, rest = "") => `/api/trips/${encodeURIComponent(trip)
 const ofMessage = (id: string, action: string) => `/${encodeURIComponent(id)}/${action}`;
 
 export const readChat = (trip: string): Promise<Answer<{ messages: ChatMessage[] }>> => call("GET", path(trip));
-export const askChat = (trip: string, text: string): Promise<Answer<{ messages: ChatMessage[] }>> =>
-  call("POST", path(trip), { text }, keyHeaders());
+/** With a day, the assistant suggests stops for what is still free of it. */
+export const askChat = (trip: string, text: string, day?: number): Promise<Answer<{ messages: ChatMessage[] }>> =>
+  call("POST", path(trip), { text, day }, keyHeaders());
 export const applyChange = (
   trip: string,
   id: string,

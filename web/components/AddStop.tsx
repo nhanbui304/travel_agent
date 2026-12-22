@@ -15,10 +15,11 @@ type Props = {
   onPicking: (on: boolean) => void;
   onAdd: (op: EditOp) => void;
   onCancel: () => void;
+  onAsk?: (name: string) => void;
 };
 
 /** Add a saved place, or one of the traveller's own that Google does not know. */
-export default function AddStop({ city, day, busy, picking, point, onPicking, onAdd, onCancel }: Props) {
+export default function AddStop({ city, day, busy, picking, point, onPicking, onAdd, onCancel, onAsk }: Props) {
   const [custom, setCustom] = useState(false);
   const [title, setTitle] = useState("");
   const [start, setStart] = useState("");
@@ -73,6 +74,7 @@ export default function AddStop({ city, day, busy, picking, point, onPicking, on
             busy={busy}
             onChoose={(place) => onAdd({ ...base, place_id: place.place_id })}
             onCancel={onCancel}
+            onAsk={onAsk}
           />
           <div className="form-actions">
             <button type="button" className="quiet" onClick={() => setCustom(true)}>

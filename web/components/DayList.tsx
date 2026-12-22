@@ -136,7 +136,11 @@ export default function DayList(props: Props) {
                 {warning}
               </p>
             ))}
-            {day.activities.length === 0 && <p className="day-empty">Ngày này chưa có điểm nào.</p>}
+            {day.activities.length === 0 && (
+              <p className={readOnly ? "day-empty" : "day-empty is-open"}>
+                {readOnly ? "Ngày này chưa có điểm nào." : "Đường còn trống. Thêm nơi bạn muốn đi, thứ tự và giờ sửa sau cũng được."}
+              </p>
+            )}
             <SortableContext items={day.activities.map((activity) => activity.id)} strategy={still}>
               {day.activities.length > 0 && (
                 <ol className="road">

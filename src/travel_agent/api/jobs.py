@@ -22,6 +22,7 @@ from travel_agent.api.deps import (
 )
 from travel_agent.api.plan import MAX_DAYS, MAX_STOPS_PER_DAY, TOO_LONG
 from travel_agent.config.settings import OwnKeys, Settings
+from travel_agent.models.itinerary import Itinerary, ItineraryDay
 from travel_agent.models.travel_preferences import Transport, TravelPreferences
 from travel_agent.models.trip_request import TripRequest
 from travel_agent.services.countries import COUNTRIES, find_country, get_country
@@ -135,9 +136,8 @@ def list_jobs(jobs: Jobs, user: SignedIn) -> dict:
 	return {"jobs": [_public(job) for job in _guard(PLANNING_UNAVAILABLE, jobs.unfinished, user.email)]}
 
 
-@router.post("/jobs", status_code=201)
-def start_plan(body: PlanRequest, jobs: Jobs, steps: Steps, quota: Quota, user: SignedIn, keys: Keys):
-	"""Answers 200 with cities to choose from, and starts nothing, when a big country was typed."""
+def _request(body: PlanRequest, steps, keys: OwnKeys) -> TripRequest | JSONResponse:
+	"""The trip that was asked for, or cities to choose from when a big country was typed."""
 	stay = TravelPreferences(
 		body.destination, body.num_days, body.start_date, arrive_time=body.arrive_time, leave_time=body.leave_time
 	)
@@ -154,15 +154,34 @@ def start_plan(body: PlanRequest, jobs: Jobs, steps: Steps, quota: Quota, user: 
 		raise HTTPException(503, friendly_ai_error(error, keys)) from error
 	if place.choose:
 		return JSONResponse({"country": get_country(place.country_code).name, "choose": list(place.choose)})
+	usual = "motorbike" if place.country_code == "VN" else "transit"
+	return TripRequest(**{**body.model_dump(), "transport": body.transport or usual, **_money(place.country_code)})
+
+
+@router.post("/trips/empty", status_code=201)
+def start_empty(
+	body: PlanRequest, steps: Steps, trips: Annotated[TripStore, Depends(get_trip_store)], user: SignedIn, keys: Keys
+):
+	"""A trip without stops, to plan by hand. Answers 200 with cities to choose from, like start_plan."""
+	request = _request(body, steps, keys)
+	if isinstance(request, JSONResponse):
+		return request
+	days = [ItineraryDay(day_number=number, title="", activities=[]) for number in range(1, body.num_days + 1)]
+	return {"id": _guard("Chưa tạo được chuyến đi, thử lại sau nhé.", trips.create, request, Itinerary(days=days), "web", user.email)}
+
+
+@router.post("/jobs", status_code=201)
+def start_plan(body: PlanRequest, jobs: Jobs, steps: Steps, quota: Quota, user: SignedIn, keys: Keys):
+	"""Answers 200 with cities to choose from, and starts nothing, when a big country was typed."""
+	request = _request(body, steps, keys)
+	if isinstance(request, JSONResponse):
+		return request
 	own = keys.complete
 	taken = None if own else _guard(PLANNING_UNAVAILABLE, quota.consume, user.email)
 	if taken is ConsumeResult.USER_LIMIT:
 		raise HTTPException(429, "Bạn đã dùng hết lượt miễn phí tuần này. Lượt mới có vào thứ Hai.")
 	if taken is ConsumeResult.GLOBAL_LIMIT:
 		raise HTTPException(429, "Hôm nay app đã hết lượt miễn phí chung. Bạn quay lại vào ngày mai nhé.")
-	usual = "motorbike" if place.country_code == "VN" else "transit"
-	form = {**body.model_dump(), "transport": body.transport or usual, **_money(place.country_code)}
-	request = TripRequest(**form)
 	try:
 		state = {"kind": "plan", "request": request_to_dict(request), "own_keys": own}
 		job_id = jobs.create(user.email, "research", state)

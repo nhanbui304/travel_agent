@@ -11,6 +11,7 @@ from travel_agent.api.auth import User
 from travel_agent.config.settings import GEMINI_OPENAI_BASE_URL, OwnKeys, Settings
 from travel_agent.models.chat_schemas import ChatIntent, PlaceAdvice, PlaceAsk, PlaceFind, PlanFill, TripEditOp
 from travel_agent.models.itinerary import Itinerary, ItineraryActivity, ItineraryDay
+from travel_agent.models.llm_schemas import PlanDraft, PlannedActivity, PlannedDay
 from travel_agent.models.place import Place
 from travel_agent.models.trip_request import TripRequest
 from travel_agent.services.places_store import InMemoryPlacesStore
@@ -369,3 +370,80 @@ def test_found_places_are_not_a_change_to_apply(api):
 	message = _find(api, FakeMaps(_grill(1)))
 	assert api.call("POST", f"/{message['id']}/apply").status_code == 404
 	assert api.call("POST", f"/{message['id']}/dismiss").status_code == 404
+
+
+def _suggest(api, *stops, day=2, maps=None, title="Dạo biển"):
+	"""Ask for a suggestion for one day. The stops are what the planner answers."""
+	api.service = lambda: WebChatService(api.llm, maps, api.places, lambda: None, Settings(serpapi_api_key="k"))
+	api.llm.answers = [PlanDraft(days=[PlannedDay(day=1, title=title, activities=[PlannedActivity(**stop) for stop in stops])])]
+	return api.call("POST", "", {"text": f"Gợi ý cho ngày {day}", "day": day})
+
+
+def _visit(clock, name, kind="visit"):
+	return {"time": clock, "kind": kind, "title": name, "place_name": name}
+
+
+def test_a_suggestion_fills_the_day_and_keeps_what_is_there(api):
+	message = _suggest(
+		api,
+		{**_visit("07:30", "Bánh khọt Gốc Vú Sữa", "breakfast"), "title": "Ăn sáng món địa phương"},
+		_visit("09:15", "Bạch Dinh"),
+		_visit("10:30", "Chợ"),
+		_visit("15:00", "Đồi Con Heo"),
+	).json()["messages"][-1]
+	(change,) = message["change"]["items"]
+	# Not Bạch Dinh, which is at the time of the market, nor the market again, nor meals without a place.
+	assert change["stops"] == ["07:30 Bánh khọt Gốc Vú Sữa", "15:00 Đồi Con Heo"]
+	assert "09:00 Chợ" in api.llm.prompts[-1] and len(api.plan(2)) == 1
+	market = api.day(2)[0].id
+	applied = api.call("POST", f"/{message['id']}/apply")
+	assert applied.status_code == 200 and applied.json()["itinerary"]["days"][1]["title"] == "Dạo biển"
+	assert api.plan(2) == [("Ăn sáng món địa phương", "07:30"), ("Chợ", "09:00"), ("Đồi Con Heo", "15:00")]
+	assert api.day(2)[1].id == market and len(api.plan(1)) == 3
+	assert api.call("POST", f"/{message['id']}/apply").status_code == 409
+
+
+def test_a_suggestion_still_fits_after_someone_added_a_stop(api):
+	message = _suggest(api, _visit("13:00", "Bạch Dinh"), _visit("15:00", "Đồi Con Heo")).json()["messages"][-1]
+	trip = api.store.load(api.trip)
+	trip.itinerary.days[1].activities.append(ItineraryActivity(2, "Tắm biển", start_time=time(15), id="swim", locked=True))
+	api.store.save(api.trip, trip.itinerary, trip.version)
+	assert api.call("POST", f"/{message['id']}/apply").status_code == 200
+	assert api.plan(2) == [("Chợ", "09:00"), ("Bạch Dinh", "13:00"), ("Tắm biển", "15:00")]
+
+
+def test_a_city_without_known_places_is_searched_once(api):
+	class Maps(FakeMaps):
+		def search_places(self, query, city, category, **_):
+			self.asked.append(category)
+			first = 10 * len(self.asked)
+			far = _grill(first + 9, "Ở Đà Lạt", category=category, lat=11.94, lon=108.45)
+			return [_grill(first + n, category=category) for n in range(6)] + [far]
+
+		def lookup_place(self, *_, **__):
+			return None
+
+	maps = Maps()
+	_suggest(api, _visit("15:00", "Đồi Con Heo"), maps=maps)
+	assert maps.asked == ["sight", "food", "cafe"]
+	assert "Gà nướng số 11" in api.llm.prompts[-1] and "Ở Đà Lạt" not in api.llm.prompts[-1]
+	assert set(api.places.get_many(["g11", "g19", "g29"])) == {"g11"}
+	_suggest(api, _visit("16:00", "Đồi Con Heo"), day=1, maps=maps)
+	assert len(maps.asked) == 3
+
+
+def test_a_full_day_or_a_day_that_is_gone_gets_no_suggestion(api):
+	message = _suggest(api, _visit("09:15", "Bạch Dinh")).json()["messages"][-1]
+	assert message["change"] is None and "ngày 2" in message["content"]
+	assert _suggest(api, day=5).status_code == 422
+	assert len(api.call("GET").json()["messages"]) == 2
+
+
+def test_the_first_search_of_an_empty_trip_keeps_no_places_far_from_the_others(api):
+	trip = api.store.load(api.trip)
+	for day in trip.itinerary.days:
+		day.activities = []
+	api.store.save(api.trip, trip.itinerary, trip.version)
+	api.places = InMemoryPlacesStore()
+	_find(api, FakeMaps(_grill(1), _grill(2), _grill(9, "Gà nướng Đà Lạt", lat=21.0, lon=105.8)))
+	assert set(api.places.get_many(["g1", "g2", "g9"])) == {"g1", "g2"}

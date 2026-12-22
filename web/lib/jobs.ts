@@ -36,6 +36,9 @@ const path = (id: string) => `/api/jobs/${encodeURIComponent(id)}`;
 
 export const startPlan = (form: PlanForm): Promise<Answer<{ id: string } | CityChoice>> => 
   call("POST", "/api/jobs", form, keyHeaders());
+/** A trip without stops, to plan by hand. */
+export const startEmpty = (form: PlanForm): Promise<Answer<{ id: string } | CityChoice>> =>
+  call("POST", "/api/trips/empty", form, keyHeaders());
 export const startTour = (form: FormData): Promise<Answer<{ id: string }>> => 
   call("POST", "/api/jobs/tour", form, keyHeaders());
 export const runJob = (id: string): Promise<Answer<Job>> => 

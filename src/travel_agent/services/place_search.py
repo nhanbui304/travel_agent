@@ -13,6 +13,14 @@ from travel_agent.services.places_store import PlacesStore
 
 logger = logging.getLogger(__name__)
 
+_CATEGORY_QUERIES: tuple[tuple[str, str], ...] = (
+	("sight", "điểm tham quan nổi tiếng {city}"),
+	("food", "quán ăn ngon nổi tiếng {city}"),
+	("cafe", "quán cà phê đẹp {city}"),
+)
+_MIN_FRESH_PLACES = 15
+# Farther than this is another place with the city in its name, like "Cơm gà Singapore" in TP HCM.
+_MAX_SAVE_KM = 200
 CATALOG_CATEGORIES: tuple[str, ...] = ("food", "cafe", "sight")
 
 _CAFE_KEYWORDS = (
@@ -69,6 +77,55 @@ def infer_search_category(query: str) -> str:
 	if any(kw in norm for kw in _FOOD_KEYWORDS):
 		return "food"
 	return "sight"
+
+
+def median_coords(places: Sequence[Place]) -> tuple[float, float] | None:
+	if not places:
+		return None
+	lats = sorted(place.lat for place in places)
+	lons = sorted(place.lon for place in places)
+	return (lats[len(lats) // 2], lons[len(lons) // 2])
+
+
+def _in_the_area(fetched: list[Place], known: Sequence[Place] = ()) -> list[Place]:
+	"""Without the places far from those already known, or from most of the others when none are."""
+	center = median_coords(known or fetched)
+	return [place for place in fetched if haversine_km(center, (place.lat, place.lon)) <= _MAX_SAVE_KM]
+
+
+def stock_catalog(
+	store: PlacesStore | None, maps: MapsSearchService | None, city: str, enough: int = _MIN_FRESH_PLACES
+) -> list[Place]:
+	"""The saved places of a city. Kinds with fewer than enough of them are searched on Google Maps first, and kept."""
+
+	def tried(step: str, category: str, call):
+		# The catalog is a cache: if Supabase fails, still use what SerpAPI returned.
+		try:
+			return call()
+		except Exception as exc:
+			logger.warning("stock_catalog %s %s failed: %s", step, category, type(exc).__name__)
+			return None
+
+	def save(fetched: list[Place], query: str, category: str) -> list[Place]:
+		store.upsert(fetched)
+		store.add_mentions([place.place_id for place in fetched], "google_maps", source_url=query)
+		return store.fresh_places(city, category)
+
+	found: dict[str, Place] = {}
+	for category, template in _CATEGORY_QUERIES:
+		places = store and tried("fresh", category, lambda: store.fresh_places(city, category)) or []
+		if len(places) < enough and maps is not None:
+			query = template.format(city=city)
+			fetched = tried(
+				"search",
+				category,
+				lambda: _in_the_area(maps.search_places(query, city, category), list(found.values())),
+			)
+			if fetched:
+				places = store and tried("save", category, lambda: save(fetched, query, category)) or fetched
+		for place in places:
+			found.setdefault(place.place_id, place)
+	return list(found.values())
 
 
 def trip_destination_center(
@@ -169,6 +226,9 @@ def search_destination_places(
 			is_error=True,
 		)
 
+	if center is None:
+		# Nothing in the trip says where the city is, so most of the results have to.
+		raw_places = _in_the_area(raw_places or [])
 	filtered: list[Place] = []
 	seen: set[str] = set()
 	for place in raw_places or []:

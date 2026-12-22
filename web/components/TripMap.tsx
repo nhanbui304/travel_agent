@@ -3,6 +3,7 @@
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { Map as MapLibreMap, Marker, StyleSpecification } from "maplibre-gl";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { findCity } from "@/lib/cities";
 import {
   DESCENT_MS,
   descend,
@@ -46,6 +47,8 @@ type Props = {
 
 /** How long the way down waits for the country to be drawn. */
 const MAX_DRAW_MS = 2000;
+/** Degrees around the middle of a city, for a trip without stops. */
+const CITY_REACH = 0.08;
 
 type Loaded = {
   map: MapLibreMap;
@@ -111,6 +114,8 @@ export default function TripMap(props: Props) {
   });
   const point = useEffectEvent((key: string | null) => onHot(key));
   const pick = useEffectEvent(onPick);
+  // An empty trip has no pins to look at yet.
+  const city = useEffectEvent(() => (allPins.length ? null : findCity(trip.destination)));
   const padding = useEffectEvent(() => roomAround(covered()));
   const coveredNow = useEffectEvent(covered);
 
@@ -156,12 +161,15 @@ export default function TripMap(props: Props) {
       const [maplibre, style] = await Promise.all([import("maplibre-gl"), import("@/lib/mapStyle.json")]);
       if (disposed || !boxRef.current) return;
       const before = takeView();
+      const start = city();
       map = new maplibre.Map({
         container: boxRef.current,
         style: style.default as unknown as StyleSpecification,
         // The whole country with both archipelagos, until the pins are known.
-        ...(before ?? {
-          bounds: [[102.1, 7.6], [114.8, 23.4]],
+        ...((!start && before) || {
+          bounds: start
+            ? [[start.lon - CITY_REACH, start.lat - CITY_REACH], [start.lon + CITY_REACH, start.lat + CITY_REACH]]
+            : [[102.1, 7.6], [114.8, 23.4]],
           fitBoundsOptions: { padding: { top: 24, left: 16, right: 16, bottom: 24 + coveredNow() } },
         }),
         maxPitch: 60,
@@ -231,8 +239,15 @@ export default function TripMap(props: Props) {
   }, [loaded, allPins]);
 
   // The sheet came up or down, or a stop was added, moved or removed. Before the first look there is nothing to hold.
+  const wasEmpty = useRef(false);
+  const comeDown = useEffectEvent(back);
   useEffect(() => {
-    if (loaded && shownDay.current !== null) settle(loaded.map);
+    const first = wasEmpty.current && allPins.length > 0;
+    wasEmpty.current = allPins.length === 0;
+    if (!loaded || shownDay.current === null) return;
+    // The first stops of an empty trip: nobody has seen yet where they are.
+    if (first) comeDown(loaded.map);
+    else settle(loaded.map);
   }, [loaded, allPins, covered]);
 
   useEffect(() => {

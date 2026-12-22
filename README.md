@@ -11,6 +11,7 @@ A web app that plans trips in Vietnam and abroad. Enter a city, or send the phot
 - **Plan from a city:** choose the number of days, start date, pace and transport. It usually takes 1 to 2 minutes, and you can close the page and pick up where it left off.
 - **Trips abroad:** prices are in the local currency with the value in dong below. You can get around by metro, bus and on foot, with a Google Maps link for each leg. Enter your flight times to keep the first and last day light. Each trip covers one city. Type a big country such as Japan and the app offers its main cities.
 - **Plan from a tour photo or text:** the app reads the stops, finds them on Google Maps, works out the routes, and points out places that are closed or days that end too late.
+- **Plan it yourself:** start from an empty trip right away, add places by hand, and let the assistant suggest stops for what is still free of a day. Your own stops stay.
 - **Edit by hand:** drag stops between days, change or lock times, swap a place, reorder a day to cut travel, and undo.
 - **Add suggested places:** drag them from the panel on the right. The app finds a suitable time, or puts them at the end of the day.
 - **Assistant:** ask it to change the itinerary, tell you about a place, or find places ("grilled chicken near the beach") that you add with one click. Nothing changes until you accept.

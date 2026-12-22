@@ -12,7 +12,7 @@ import math
 import uuid
 
 from travel_agent.models.itinerary import Itinerary, ItineraryActivity, ItineraryDay, sanitize_price
-from travel_agent.models.place import Place
+from travel_agent.models.place import Place, normalize_name
 from travel_agent.services.opening_hours import open_ranges
 from travel_agent.services.travel_times import TravelTimes
 from travel_agent.services.trip_editor import is_real_meal_slot, parse_hhmm
@@ -418,6 +418,46 @@ def set_day(
 	_retime(day, context, None, None, DAY_START_MINUTES)
 	_warn(changed, [number], _problems(changed, [number], context))
 	return changed
+
+
+def _name(stop: ItineraryActivity) -> str:
+	return normalize_name(stop.location or stop.title)
+
+
+def free_for(itinerary: Itinerary, number: int, wanted: list[ItineraryActivity]) -> list[ItineraryActivity]:
+	"""Those of these stops that fit beside the day's own: another place, and nothing planned at that time."""
+	stops = [stop for day in itinerary.days for stop in day.activities]
+	ids, names = {stop.place_id for stop in stops if stop.place_id}, {_name(stop) for stop in stops}
+
+	def free(new: ItineraryActivity) -> bool:
+		if new.start_time is None or new.place_id in ids or _name(new) in names:
+			return False
+		start = _minutes(new.start_time)
+		for stop in _get_day(itinerary, number).activities:
+			if stop.start_time is None:
+				continue
+			taken = _minutes(stop.start_time)
+			if start < taken + _stay(stop) and taken < start + _stay(new):
+				return False
+			if new.is_meal and stop.is_meal and abs(taken - start) <= MEAL_TOLERANCE_MINUTES:
+				return False
+		return True
+
+	return [stop for stop in wanted if free(stop)]
+
+
+def fill_day(
+	itinerary: Itinerary, number: int, title: str, wanted: list[ItineraryActivity], context: EditContext
+) -> Itinerary:
+	"""Return a copy with these stops added where the day is still free. Its own stops stay."""
+	day, added = _get_day(itinerary, number), free_for(itinerary, number, wanted)
+	if not added:
+		raise EditError(f"Ngày {number} không còn chỗ trống cho các gợi ý này.")
+	stops = list(day.activities)
+	for new in added:
+		before = [i + 1 for i, stop in enumerate(stops) if stop.start_time and stop.start_time <= new.start_time]
+		stops.insert(max(before, default=0), new)
+	return set_day(itinerary, number, day.title or title, stops, context)
 
 
 def check_days(itinerary: Itinerary, hours: dict[str, dict]) -> None:

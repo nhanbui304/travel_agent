@@ -241,3 +241,60 @@ it("offers places to choose from, and adds the chosen one to the plan", async ()
   expect(sentTo("POST /api/trips/t1/edit")[0].body).toMatchObject({ op: { type: "add", day: 2, place_id: "g1" } });
   expect(screen.queryByLabelText("Thêm Gà nướng Cô Ba vào lịch")).toBeNull();
 });
+
+const empty = () => trip(1, []);
+const suggested = { status: "pending", items: [{ label: "Thêm vào ngày 1", stops: ["09:00 Bạch Dinh"] }] };
+
+it("suggests stops for a day that is still empty and adds them when applied", async () => {
+  answers["POST /api/trips/t1/messages"] = [
+    { body: { messages: [said("1", "user", "Gợi ý cho ngày 1"), said("2", "assistant", "Mình gợi ý:", suggested)] } },
+  ];
+  answers["POST /api/trips/t1/messages/2/apply"] = [
+    { body: { ...trip(2, ["a"]), message: said("2", "assistant", "Mình gợi ý:", { ...suggested, status: "applied" }) } },
+  ];
+  render(<TripEditor original={empty()} />);
+  fireEvent.click(screen.getByText("Gợi ý cho ngày này"));
+  await screen.findByText("09:00 Bạch Dinh");
+  expect(sentTo("POST /api/trips/t1/messages")[0].body).toEqual({ text: "Gợi ý cho ngày 1", day: 1 });
+  expect(screen.queryByText("Điểm a")).toBeNull();
+  fireEvent.click(screen.getByText("Áp dụng"));
+  await screen.findByText("Điểm a");
+});
+
+it("offers no suggestion on a full day, nor to people who cannot use the assistant", () => {
+  const { unmount } = render(<TripEditor original={trip(1, ["a", "b", "c", "d", "e"])} />);
+  expect(screen.queryByText("Gợi ý cho ngày này")).toBeNull();
+  unmount();
+  const { unmount: close } = render(<TripEditor original={{ ...empty(), access: { role: "view", sign_in_to_edit: false } }} />);
+  expect(screen.queryByText("Gợi ý cho ngày này")).toBeNull();
+  close();
+  render(<TripEditor original={{ ...empty(), access: undefined }} />);
+  expect(screen.queryByText("Gợi ý cho ngày này")).toBeNull();
+});
+
+it("lets the assistant look for a place that is not saved yet", async () => {
+  answers["GET /api/places?city=V%C5%A9ng+T%C3%A0u&q=b%C3%A1nh+kh%E1%BB%8Dt"] = [{ body: { places: [] } }];
+  answers["POST /api/trips/t1/messages"] = [{ body: { messages: [said("1", "user", "Tìm bánh khọt")] } }];
+  render(<TripEditor original={empty()} />);
+  fireEvent.click(screen.getByText("Thêm điểm"));
+  fireEvent.change(screen.getByLabelText("Thêm vào ngày 1"), { target: { value: "bánh khọt" } });
+  fireEvent.click(await screen.findByText("Nhờ trợ lý tìm “bánh khọt”"));
+  await waitFor(() => expect(sentTo("POST /api/trips/t1/messages")[0].body).toEqual({ text: "Tìm bánh khọt" }));
+});
+
+it("does not leave a failed suggestion in the box, where sending it would replan the whole day", async () => {
+  answers["POST /api/trips/t1/messages"] = [{ status: 503, body: { detail: "Gemini đang quá tải" } }];
+  render(<TripEditor original={trip(1, ["a"])} />);
+  fireEvent.click(screen.getByText("Gợi ý cho ngày này"));
+  await screen.findByText("Gemini đang quá tải");
+  expect(box().value).toBe("");
+  expect((screen.getByText("Gợi ý cho ngày này") as HTMLButtonElement).disabled).toBe(false);
+});
+
+it("invites to fill an empty day, but only those who may", () => {
+  const { unmount } = render(<TripEditor original={empty()} />);
+  expect(screen.getByText(/Thêm nơi bạn muốn đi/)).toBeTruthy();
+  unmount();
+  render(<TripEditor original={{ ...empty(), access: { role: "view", sign_in_to_edit: false } }} />);
+  expect(screen.getByText("Ngày này chưa có điểm nào.")).toBeTruthy();
+});

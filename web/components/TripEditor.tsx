@@ -63,6 +63,9 @@ import ViewOnlyBar from "./ViewOnlyBar";
 /** `op` is missing for a change the assistant proposed. */
 type LastEdit = { before: TripData; op?: EditOp; label: string; advice: Advice | null };
 
+/** With more stops than this, a day is planned well enough. */
+const FEW_STOPS = 4;
+
 type Props = {
   original: TripData;
   /** Shows people around on their first visit. */
@@ -299,6 +302,13 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
   const openExtras = (open: boolean) => {
     setExtrasOpen(open);
     if (open) setChatOpen(false);
+  };
+
+  /** Has the assistant answer in its box, so its proposal can be looked at there. */
+  const askFor = (question: string, day?: number) => {
+    stopAdding();
+    openChat(true);
+    chat.ask(question, day);
   };
 
   const showGuide = () => {
@@ -559,6 +569,7 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
                       }}
                       onAdd={edit}
                       onCancel={stopAdding}
+                      onAsk={saved ? (name) => askFor(`Tìm ${name}`) : undefined}
                     />
                   ) : (
                     <div className="day-actions">
@@ -572,6 +583,16 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
                       >
                         Thêm điểm
                       </button>
+                      {saved && day.activities.length <= FEW_STOPS && (
+                        <button
+                          type="button"
+                          className="quiet"
+                          disabled={busy || chat.asking !== null}
+                          onClick={() => askFor(`Gợi ý cho ngày ${day.day_number}`, day.day_number)}
+                        >
+                          Gợi ý cho ngày này
+                        </button>
+                      )}
                       {day.activities.length > 2 && (
                         <ArrangeDay data={data} day={day.day_number} busy={busy} onEdit={edit} />
                       )}

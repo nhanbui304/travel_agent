@@ -414,3 +414,37 @@ it("has a sample trip with stops on every day", () => {
   expect(demoTrip.access).toBeUndefined();
   expect(trip.days.map((day) => day.activities.length)).toEqual([7, 7, 7]);
 });
+
+it("opens an empty trip to plan by hand", async () => {
+  answers["POST /api/trips/empty"] = [{ status: 201, body: { id: "t9" } }];
+  home();
+  await screen.findByText("Lập lịch");
+  fill("Điểm đến", "Singapore");
+  fireEvent.click(screen.getByText("Tự xếp lịch"));
+  await waitFor(() => expect(router.push).toHaveBeenCalledWith("/trip/t9"));
+  expect(sentTo("POST /api/trips/empty")[0].body).toEqual({
+    destination: "Singapore",
+    num_days: 3,
+    start_date: "2027-01-05",
+    pace: "balanced",
+    transport: "transit",
+    country: "SG",
+  });
+  expect(sentTo("POST /api/jobs")).toEqual([]);
+  // The next trip starts with an empty form.
+  expect(sessionStorage.getItem("plan-form")).toBeNull();
+});
+
+it("still plans by hand after choosing a city of a big country", async () => {
+  answers["POST /api/trips/empty"] = [
+    { body: { country: "Nhật Bản", choose: ["Tokyo", "Osaka"] } },
+    { status: 201, body: { id: "t9" } },
+  ];
+  home();
+  await screen.findByText("Lập lịch");
+  fill("Điểm đến", "Nhật Bản");
+  fireEvent.click(screen.getByText("Tự xếp lịch"));
+  fireEvent.click(await screen.findByText("Tokyo"));
+  await waitFor(() => expect(router.push).toHaveBeenCalledWith("/trip/t9"));
+  expect(sentTo("POST /api/jobs")).toEqual([]);
+});

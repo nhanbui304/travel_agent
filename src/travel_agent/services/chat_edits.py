@@ -8,7 +8,7 @@ from datetime import time
 import uuid
 
 from travel_agent.models.itinerary import Itinerary, ItineraryActivity
-from travel_agent.services.plan_edit import EditContext, EditError, apply_edit, ensure_ids, set_day
+from travel_agent.services.plan_edit import EditContext, EditError, apply_edit, ensure_ids, fill_day, set_day
 from travel_agent.services.trip_codec import itinerary_from_dict
 from travel_agent.services.trip_editor import parse_hhmm
 from travel_agent.services.trip_edits import format_op_label, place_from_dict
@@ -61,6 +61,13 @@ def public_change(payload: dict | None) -> dict | None:
 	}
 
 
+def new_place_ids(payload: dict) -> list[str]:
+	"""The places a proposal would bring into the trip."""
+	found = [op["place"]["place_id"] for op in payload["ops"] if op.get("place")]
+	planned = [stop for op in payload["ops"] if op.get("planned_day") for stop in op["planned_day"]["activities"]]
+	return found + [stop["place_id"] for stop in planned if stop.get("place_id")]
+
+
 def offered_places(payload: dict | None) -> list[dict]:
 	"""The places a message lets the person choose from."""
 	return payload["places"] if payload and payload.get("type") == "places" else []
@@ -108,11 +115,12 @@ def apply_proposal(itinerary: Itinerary, payload: dict, message_id: str, context
 	for number, op in enumerate(payload["ops"]):
 		kind = op["op"]
 		start = parse_hhmm(op.get("time") or "")
-		if kind == "replan_day":
+		if kind in ("replan_day", "fill_day"):
 			planned = itinerary_from_dict({"days": [op["planned_day"]]}).days[0]
 			for index, stop in enumerate(planned.activities):
 				stop.id = f"{new_ids[number]}-{index}"
-			trip = set_day(trip, op["day"], planned.title, planned.activities, context)
+			change = set_day if kind == "replan_day" else fill_day
+			trip = change(trip, op["day"], planned.title, planned.activities, context)
 			continue
 		if kind == "add":
 			had = {stop.id for stop in _stops(trip)}

@@ -11,12 +11,14 @@ type Props = {
   busy: boolean;
   onChoose: (place: PlaceSummary) => void;
   onCancel: () => void;
+  /** Looks beyond the saved places. */
+  onAsk?: (name: string) => void;
 };
 
 type Found = { query: string; places: PlaceSummary[] | null };
 
 /** Searches the places already saved, which costs nothing. */
-export default function PlacePicker({ city, label, busy, onChoose, onCancel }: Props) {
+export default function PlacePicker({ city, label, busy, onChoose, onCancel, onAsk }: Props) {
   const [text, setText] = useState("");
   const [found, setFound] = useState<Found | null>(null);
   const query = text.trim();
@@ -58,6 +60,11 @@ export default function PlacePicker({ city, label, busy, onChoose, onCancel }: P
           <p className="place-muted">Không có “{shown.query}” trong các địa điểm đã lưu ở {city}.</p>
         )}
       </div>
+      {shown?.places?.length === 0 && onAsk && (
+        <button type="button" className="quiet" onClick={() => onAsk(shown.query)}>
+          Nhờ trợ lý tìm “{shown.query}”
+        </button>
+      )}
       {shown?.places && shown.places.length > 0 && (
         <ul className="picker-results">
           {shown.places.map((place) => (

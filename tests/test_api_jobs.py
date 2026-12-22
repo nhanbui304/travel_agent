@@ -596,3 +596,32 @@ def test_a_failed_trip_with_own_keys_gives_no_free_run_back(api):
 def test_a_gemini_key_alone_still_uses_a_free_run(api):
 	api.call("POST", "/jobs", FORM, headers={"X-Gemini-Key": "gemini-key-1"})
 	assert api.left() == 1
+
+
+def empty(api, **changes):
+	return api.call("POST", "/trips/empty", {**FORM, **changes})
+
+
+def test_an_empty_trip_opens_at_once_and_costs_nothing(api):
+	answer = empty(api, arrive_time="10:30")
+	assert answer.status_code == 201, answer.text
+	trip = api.trips.load(answer.json()["id"])
+	assert (trip.owner_email, trip.request.destination, trip.request.arrive_time) == (ME, "Huế", time(10, 30))
+	assert [(day.day_number, day.activities) for day in trip.itinerary.days] == [(1, []), (2, [])]
+	assert api.left() == 2 and api.steps.ran == [] and api.call("GET", "/jobs").json()["jobs"] == []
+
+
+def test_an_empty_trip_abroad_knows_its_country_and_money(api):
+	api.steps.where = Destination("Singapore", "SG")
+	made = api.trips.load(empty(api, destination="Singapore", transport=None).json()["id"]).request
+	assert (made.country, made.currency, made.rate, made.transport) == ("SG", "SGD", 20000.0, "transit")
+
+
+def test_an_empty_trip_needs_a_city_a_known_place_and_an_account(api):
+	api.steps.where = Destination("Nhật Bản", "JP", ("Tokyo", "Osaka"))
+	answer = empty(api, destination="Nhật Bản")
+	assert answer.status_code == 200 and answer.json()["choose"] == ["Tokyo", "Osaka"]
+	api.steps.where = UnknownDestination()
+	assert empty(api).status_code == 422
+	assert api.call("POST", "/trips/empty", FORM, who=None).status_code == 401
+	assert api.trips.list_for(ME) == []

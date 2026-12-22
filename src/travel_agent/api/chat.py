@@ -44,6 +44,8 @@ def get_chat(
 
 class Question(_Body):
 	text: Annotated[str, Field(min_length=1, max_length=2000, pattern=r"\S")]
+	# Suggest stops for this day, instead of working out what the text asks for.
+	day: Annotated[int | None, Field(ge=1)] = None
 
 
 def _public(message: ChatMessage, user: User) -> dict:
@@ -98,11 +100,15 @@ def ask(trip_id: str, body: Question, store: Store, user: SignedIn, chat: Annota
 	history = [_for_the_ai(message) for message in _messages(store, trip_id)]
 	itinerary = ensure_ids(trip.itinerary)
 
+	if body.day is not None and all(day.day_number != body.day for day in itinerary.days):
+		raise HTTPException(422, f"Không còn ngày {body.day} trong lịch.")
+
 	from travel_agent.services.chat_edits import to_proposal
 	from travel_agent.services.chat_service import ChatContext
 
 	try:
-		result = chat().answer(body.text.strip(), ChatContext(trip.request, itinerary, history))
+		service, context = chat(), ChatContext(trip.request, itinerary, history)
+		result = service.suggest_day(body.day, context) if body.day else service.answer(body.text.strip(), context)
 		payload = to_proposal(result.payload, itinerary) if result.payload else None
 	except Exception as error:
 		logger.warning("chat failed: %s", type(error).__name__)
@@ -115,13 +121,13 @@ def ask(trip_id: str, body: Question, store: Store, user: SignedIn, chat: Annota
 
 @router.post("/{message_id}/apply")
 def apply_change(trip_id: str, message_id: str, store: Store, user: SignedIn, places: Places, travel: Travel) -> dict:
-	from travel_agent.services.chat_edits import apply_proposal
+	from travel_agent.services.chat_edits import apply_proposal, new_place_ids
 
 	for _ in range(SAVE_ATTEMPTS):
 		trip = _editable(store, trip_id, user)
 		message = _proposal(store, trip_id, message_id)
-		offered = [op["place"]["place_id"] for op in message.payload["ops"] if op.get("place")]
-		context = edit_context(trip.request, known_places(places, trip.itinerary, *offered), travel)
+		known = known_places(places, trip.itinerary, *new_place_ids(message.payload))
+		context = edit_context(trip.request, known, travel)
 		try:
 			itinerary = apply_proposal(trip.itinerary, message.payload, message.id, context)
 		except EditError as error:

@@ -21,7 +21,8 @@ from travel_agent.prompts.planner_prompts import (
 from travel_agent.services.day_routing import refresh_day_routes
 from travel_agent.services.countries import get_country
 from travel_agent.services.itinerary_service import match_place
-from travel_agent.services.maps_search_service import MapsSearchService, haversine_km
+from travel_agent.services.maps_search_service import MapsSearchService
+from travel_agent.services.place_search import median_coords, stock_catalog
 from travel_agent.services.places_store import InMemoryPlacesStore, PlacesStore
 from travel_agent.services.plan_builder import (
 	assign_zones,
@@ -46,14 +47,6 @@ RESEARCH_SKIPPED_NOTICE = (
 
 FALLBACK_NOTICE = "Gemini Lite đã hết lượt, đang dùng Gemma (chậm hơn)"
 _CAFE_WORDS = ("ca phe", "cafe", "coffee", "tra sua", "tea")
-_CATEGORY_QUERIES: tuple[tuple[str, str], ...] = (
-	("sight", "điểm tham quan nổi tiếng {city}"),
-	("food", "quán ăn ngon nổi tiếng {city}"),
-	("cafe", "quán cà phê đẹp {city}"),
-)
-_MIN_FRESH_PLACES = 15
-# Farther than this is another place with the city in its name, like "Cơm gà Singapore" in TP HCM.
-_MAX_SAVE_KM = 200
 
 
 def _guess_category(activity) -> str:
@@ -61,20 +54,6 @@ def _guess_category(activity) -> str:
 		return "food"
 	text = normalize_name(f"{activity.location} {activity.title}")
 	return "cafe" if any(word in text for word in _CAFE_WORDS) else "sight"
-
-
-def _median_coords(places: list[Place]) -> tuple[float, float] | None:
-	if not places:
-		return None
-	lats = sorted(place.lat for place in places)
-	lons = sorted(place.lon for place in places)
-	return (lats[len(lats) // 2], lons[len(lons) // 2])
-
-
-def _in_the_area(fetched: list[Place], known: list[Place]) -> list[Place]:
-	"""Without the places far from those already known, or from most of the others when none are."""
-	center = _median_coords(known or fetched)
-	return [place for place in fetched if haversine_km(center, (place.lat, place.lon)) <= _MAX_SAVE_KM]
 
 
 def _request_text_from_state(state: TravelWorkflowState) -> str:
@@ -195,13 +174,6 @@ class TravelGraph:
 			logger.warning("collect_places %s %s failed: %s", step, category, type(exc).__name__)
 			return None
 
-	def _save_fetched(self, fetched, query: str, city: str, category: str):
-		self.places_store.upsert(fetched)
-		self.places_store.add_mentions(
-			[place.place_id for place in fetched], "google_maps", source_url=query
-		)
-		return self.places_store.fresh_places(city, category)
-
 	def _collect_places(self, state: TravelWorkflowState) -> dict:
 		findings = state.get("research") or ResearchFindings()
 		if not self.config.serpapi_api_key:
@@ -209,31 +181,7 @@ class TravelGraph:
 
 		city = state["preferences"].destination
 		maps_service = MapsSearchService(self.config.serpapi_api_key, state["preferences"].country)
-		candidates_by_id: dict[str, Place] = {}
-
-		for category, query_template in _CATEGORY_QUERIES:
-			# The catalog is a cache: if Supabase fails, still use what SerpAPI returned.
-			fresh = self._safe_store_call(category, "fresh", lambda: self.places_store.fresh_places(city, category)) or []
-			if len(fresh) >= _MIN_FRESH_PLACES:
-				category_places = fresh
-			else:
-				query = query_template.format(city=city)
-				try:
-					fetched = maps_service.search_places(query, city, category)
-					fetched = _in_the_area(fetched, list(candidates_by_id.values()))
-				except Exception as exc:
-					logger.warning("collect_places search %s failed: %s", category, type(exc).__name__)
-					fetched = []
-				category_places = fetched or fresh
-				if fetched:
-					stored = self._safe_store_call(category, "save", lambda: self._save_fetched(fetched, query, city, category))
-					if stored:
-						category_places = stored
-
-			for place in category_places:
-				candidates_by_id.setdefault(place.place_id, place)
-
-		catalog = list(candidates_by_id.values())
+		catalog = stock_catalog(self.places_store, maps_service, city)
 		resolved: dict[str, Place] = {}
 		unmatched: dict[str, str] = {}
 		for rp in findings.places:
@@ -247,7 +195,7 @@ class TravelGraph:
 				unmatched.setdefault(rp.name, rp.kind)
 
 		if unmatched:
-			near = _median_coords(catalog)
+			near = median_coords(catalog)
 
 			def lookup(item):
 				name, kind = item
@@ -310,7 +258,7 @@ class TravelGraph:
 		]
 		if not pending:
 			return
-		near = _median_coords(candidates)
+		near = median_coords(candidates)
 		maps_service = MapsSearchService(self.config.serpapi_api_key, country)
 		by_location = {activity.location: _guess_category(activity) for activity in pending}
 

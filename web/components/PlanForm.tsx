@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useEffectEvent, useRef, useState, type SubmitEvent } from "react";
 import { findCity } from "@/lib/cities";
-import { readQuota, startPlan, type CityChoice } from "@/lib/jobs";
+import { readQuota, startEmpty, startPlan, type CityChoice } from "@/lib/jobs";
 import { makesTripsFree, readKeys } from "@/lib/ownKeys";
 import { signIn, type Me } from "@/lib/supabase/session";
 
@@ -58,6 +58,8 @@ export default function PlanForm({ me, today, onDestination }: Props) {
   const router = useRouter();
   const form = useRef<HTMLFormElement>(null);
   const [busy, setBusy] = useState(false);
+  /** The button used last, because choosing a city sends the form again without one. */
+  const byHand = useRef(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [cities, setCities] = useState<CityChoice | null>(null);
   const [flying, setFlying] = useState(false);
@@ -103,6 +105,8 @@ export default function PlanForm({ me, today, onDestination }: Props) {
   const submit = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     const target = event.currentTarget;
+    const button = (event.nativeEvent as globalThis.SubmitEvent).submitter;
+    if (button) byHand.current = button.getAttribute("name") === "by-hand";
     const value = (name: string) => String(new FormData(target).get(name) ?? "").trim();
     if (!value("destination")) {
       setProblem("Bạn muốn đi đâu? Nhập điểm đến nhé.");
@@ -116,7 +120,7 @@ export default function PlanForm({ me, today, onDestination }: Props) {
       if (!(await signIn())) setProblem("Chưa mở được trang đăng nhập, thử lại nhé.");
     } else {
       const city = findCity(value("destination"));
-      const answer = await startPlan({
+      const answer = await (byHand.current ? startEmpty : startPlan)({
         destination: value("destination"),
         num_days: Number(value("num_days")),
         start_date: value("start_date"),
@@ -127,7 +131,11 @@ export default function PlanForm({ me, today, onDestination }: Props) {
         leave_time: value("leave_time") || undefined,
       });
       if (!answer.ok) setProblem(answer.message);
-      else if ("id" in answer.body) return router.push(`/new/${answer.body.id}`);
+      else if ("id" in answer.body) {
+        if (!byHand.current) return router.push(`/new/${answer.body.id}`);
+        forgetForm();
+        return router.push(`/trip/${answer.body.id}`);
+      }
       else setCities(answer.body);
     }
     setBusy(false);
@@ -205,7 +213,12 @@ export default function PlanForm({ me, today, onDestination }: Props) {
         <button type="submit" className="solid" disabled={busy || me === undefined}>
           {me === null ? "Đăng nhập để lập lịch" : busy ? "Đang gửi…" : "Lập lịch"}
         </button>
-        <p className="place-muted">Thường mất 1 đến 2 phút.</p>
+        <button type="submit" name="by-hand" className="quiet" disabled={busy || me === undefined}>
+          Tự xếp lịch
+        </button>
+        <p className="place-muted wide">
+          Lập lịch mất 1 đến 2 phút. Tự xếp thì có ngay chuyến trống, cần gì nhờ trợ lý.
+        </p>
         {(ownKeys || quota) && (
           <p className="place-muted wide">
             {ownKeys ? "Đang dùng key riêng, không tính lượt." : `Còn ${quota?.remaining}/${quota?.weekly} lượt lập lịch tuần này.`}{" "}

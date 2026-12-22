@@ -39,6 +39,7 @@ body:has(.home) > .top { position: absolute; z-index: 3; inset: 0 0 auto; backgr
 .flights > div { display: grid; grid-template-columns: repeat(2, minmax(0, 170px)); gap: 10px; padding-top: 4px; }
 .plan-form .form-actions { align-items: center; gap: 8px 16px; margin-top: 6px; }
 .plan-form .solid { min-height: 52px; padding: 0 28px; font-size: 18px; }
+.plan-form .form-actions .quiet { min-height: 52px; padding: 0 20px; font-size: 18px; }
 .plan-form .form-actions .wide { flex-basis: 100%; }
 
 .hero-map, .hero-map > div { position: absolute; inset: 0; }
@@ -157,7 +158,7 @@ body:has(.home) > .top { position: absolute; z-index: 3; inset: 0 0 auto; backgr
   .scene .hero h1.is-long { font-size: 32px; }
   .plan-form .plan-to input:not([type="checkbox"]) { height: 54px; font-size: 28px; }
   /* A line of its own, so the words below stay in place when the label changes after signing in is known. */
-  .plan-form .solid { flex: 1 1 100%; }
+  .plan-form .form-actions :is(.solid, .quiet) { flex: 1 1 100%; }
   .hero-map::after { background: linear-gradient(var(--land) 196px, transparent 256px); }
   .city b { font-size: 14px; }
   .band { padding-top: 56px; padding-bottom: 56px; }
