@@ -12,6 +12,8 @@ type Props = {
 };
 
 export default function StopForm({ activity, busy, onSave, onCancel }: Props) {
+  // Compared with what the form opened with, so a change someone else saves meanwhile is kept.
+  const [opened] = useState(activity);
   const [fields, setFields] = useState(() => fieldsOf(activity));
   const text = (name: "title" | "start" | "stay" | "priceMin" | "priceMax" | "note") => ({
     value: fields[name],
@@ -23,7 +25,7 @@ export default function StopForm({ activity, busy, onSave, onCancel }: Props) {
       className="form"
       onSubmit={(event) => {
         event.preventDefault();
-        onSave(changedFields(activity, fields));
+        onSave(changedFields(opened, fields));
       }}
     >
       <label className="wide">

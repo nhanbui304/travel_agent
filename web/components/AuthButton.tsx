@@ -3,6 +3,7 @@
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { browserSupabase } from "@/lib/supabase/client";
+import { signIn } from "@/lib/supabase/session";
 
 const ERROR = "Đăng nhập chưa thành công, thử lại.";
 
@@ -27,29 +28,21 @@ export default function AuthButton() {
     return (
       <div className="auth">
         <span className="auth-email">{email}</span>
-        <button type="button" onClick={() => supabase.auth.signOut({ scope: "local" })}>
+        <button type="button" onClick={async () => {
+            await supabase.auth.signOut({ scope: "local" });
+            // What this page may show depends on who is signed in.
+            window.location.reload();
+          }}>
           Đăng xuất
         </button>
       </div>
     );
   }
 
-  const signIn = async () => {
-    const here = new URL(window.location.href);
-    here.searchParams.delete("auth_error");
-    const callback = new URL("/auth/callback", here.origin);
-    callback.searchParams.set("next", here.pathname + here.search);
-    const { error } = await supabase.auth.signInWithOAuth({
-      provider: "google",
-      options: { redirectTo: callback.toString() },
-    });
-    setStartFailed(Boolean(error));
-  };
-
   return (
     <div className="auth">
       {failed && <span role="alert">{ERROR}</span>}
-      <button type="button" onClick={signIn}>
+      <button type="button" onClick={async () => setStartFailed(!(await signIn()))}>
         Đăng nhập
       </button>
     </div>

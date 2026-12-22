@@ -50,28 +50,31 @@ type Props = {
   order: number;
   open: boolean;
   disabled: boolean;
+  readOnly: boolean;
   onToggle: () => void;
 };
 
-export default function StopRow({ activity, order, open, disabled, onToggle }: Props) {
+export default function StopRow({ activity, order, open, disabled, readOnly, onToggle }: Props) {
   const { setNodeRef, setActivatorNodeRef, listeners, attributes, isDragging, isOver, activeIndex, index } =
-    useSortable({ id: activity.id, disabled: { draggable: disabled } });
+    useSortable({ id: activity.id, disabled: { draggable: disabled || readOnly } });
   // Coming from above in the same day it lands after this stop, otherwise before it.
   const line = isOver && !isDragging ? (activeIndex >= 0 && activeIndex < index ? " drop-after" : " drop-before") : "";
   return (
     <div ref={setNodeRef} className={`stop-row${line}${isDragging ? " is-dragging" : ""}`}>
-      <button
-        ref={setActivatorNodeRef}
-        type="button"
-        className="grip"
-        {...attributes}
-        {...listeners}
-        aria-label={`Kéo để dời ${activity.title}`}
-      >
-        <svg width="10" height="16" viewBox="0 0 10 16" aria-hidden="true">
-          {[2, 8, 14].flatMap((y) => [2, 8].map((x) => <circle key={`${x}-${y}`} cx={x} cy={y} r="1.5" />))}
-        </svg>
-      </button>
+      {!readOnly && (
+        <button
+          ref={setActivatorNodeRef}
+          type="button"
+          className="grip"
+          {...attributes}
+          {...listeners}
+          aria-label={`Kéo để dời ${activity.title}`}
+        >
+          <svg width="10" height="16" viewBox="0 0 10 16" aria-hidden="true">
+            {[2, 8, 14].flatMap((y) => [2, 8].map((x) => <circle key={`${x}-${y}`} cx={x} cy={y} r="1.5" />))}
+          </svg>
+        </button>
+      )}
       <button
         type="button"
         className="stop"

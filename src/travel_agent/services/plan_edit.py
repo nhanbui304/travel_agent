@@ -72,11 +72,13 @@ def new_stop_id() -> str:
 
 
 def ensure_ids(itinerary: Itinerary) -> Itinerary:
+	"""Give older stops an id. The same saved trip always gets the same ids."""
 	seen: set[str] = set()
 	for day in itinerary.days:
-		for activity in day.activities:
+		for index, activity in enumerate(day.activities):
 			if not activity.id or activity.id in seen:
-				activity.id = new_stop_id()
+				name = f"{day.day_number}/{index}/{activity.title}/{activity.place_id}"
+				activity.id = uuid.uuid5(uuid.NAMESPACE_OID, name).hex[:12]
 			seen.add(activity.id)
 	return itinerary
 

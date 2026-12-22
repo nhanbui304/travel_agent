@@ -1,7 +1,7 @@
 """Trip storage: persists generated itineraries and supports shareable ?trip=<uuid> links."""
 
 import copy
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 import logging
 import threading
@@ -19,6 +19,8 @@ from travel_agent.models.trip_request import TripRequest
 
 logger = logging.getLogger(__name__)
 
+KEPT_VERSIONS = 20
+
 _last_purge_date: date | None = None
 _purge_lock = threading.Lock()
 
@@ -30,6 +32,16 @@ class ChatMessage:
 	content: str
 	payload: dict | None
 	created_at: datetime
+
+
+@dataclass
+class TripRecord:
+	request: TripRequest
+	itinerary: Itinerary
+	version: int = 1
+	owner_email: str | None = None
+	link_access: str = "view"  # none | view | edit
+	members: dict[str, str] = field(default_factory=dict)  # email -> view | edit
 
 
 class TripStore(Protocol):
@@ -44,6 +56,16 @@ class TripStore(Protocol):
 	def get(self, trip_id: str) -> tuple[TripRequest, Itinerary] | None: ...
 
 	def update_itinerary(self, trip_id: str, itinerary: Itinerary) -> None: ...
+
+	def load(self, trip_id: str) -> TripRecord | None: ...
+
+	def save(self, trip_id: str, itinerary: Itinerary, version: int) -> int | None:
+		"""Save over that version and return the new number. None when someone saved first."""
+		...
+
+	def load_version(self, trip_id: str, version: int) -> Itinerary | None: ...
+
+	def set_sharing(self, trip_id: str, link_access: str, members: dict[str, str]) -> None: ...
 
 	def purge_stale(self, days: int) -> None: ...
 
@@ -102,6 +124,18 @@ class _StoredTrip:
 	created_at: datetime
 	updated_at: datetime
 	last_opened_at: datetime
+	version: int = 1
+	link_access: str = "view"
+	members: dict[str, str] = field(default_factory=dict)
+	versions: dict[int, dict] = field(default_factory=dict)
+
+	def replace_itinerary(self, encoded: dict, now: datetime) -> None:
+		# Same as the trips_keep_version trigger in docs/supabase_sharing.sql.
+		self.versions[self.version] = self.itinerary
+		self.versions = {v: old for v, old in self.versions.items() if v >= self.version - KEPT_VERSIONS}
+		self.version += 1
+		self.itinerary = encoded
+		self.updated_at = now
 
 
 class InMemoryTripStore:
@@ -143,7 +177,7 @@ class InMemoryTripStore:
 		key = str(uuid.UUID(trip_id))
 		with self._lock:
 			entry = self._trips.get(key)
-			if entry is None:
+			if entry is None or entry.link_access == "none":
 				return None
 			entry.last_opened_at = self._clock()
 			request_data = entry.request
@@ -160,8 +194,48 @@ class InMemoryTripStore:
 			entry = self._trips.get(key)
 			if entry is None:
 				return
-			entry.itinerary = encoded
-			entry.updated_at = now
+			if encoded == entry.itinerary:
+				return
+			if entry.source == "web":
+				raise RuntimeError("This trip can only be edited in the web app")
+			entry.replace_itinerary(encoded, now)
+
+	def load(self, trip_id: str) -> TripRecord | None:
+		with self._lock:
+			entry = self._trips.get(trip_id.lower())
+			if entry is None:
+				return None
+			entry.last_opened_at = self._clock()
+			return TripRecord(
+				request=request_from_dict(entry.request),
+				itinerary=itinerary_from_dict(entry.itinerary),
+				version=entry.version,
+				owner_email=entry.owner_email,
+				link_access=entry.link_access,
+				members=dict(entry.members),
+			)
+
+	def save(self, trip_id: str, itinerary: Itinerary, version: int) -> int | None:
+		encoded = itinerary_to_dict(itinerary)
+		with self._lock:
+			entry = self._trips.get(trip_id.lower())
+			if entry is None or entry.version != version:
+				return None
+			entry.replace_itinerary(encoded, self._clock())
+			return entry.version
+
+	def load_version(self, trip_id: str, version: int) -> Itinerary | None:
+		with self._lock:
+			entry = self._trips.get(trip_id.lower())
+			data = entry.versions.get(version) if entry else None
+		return itinerary_from_dict(data) if data is not None else None
+
+	def set_sharing(self, trip_id: str, link_access: str, members: dict[str, str]) -> None:
+		with self._lock:
+			entry = self._trips.get(trip_id.lower())
+			if entry is not None:
+				entry.link_access = link_access
+				entry.members = dict(members)
 
 	def purge_stale(self, days: int) -> None:
 		cutoff = self._clock() - timedelta(days=days)
@@ -281,7 +355,7 @@ class SupabaseTripStore:
 		canonical_id = str(uuid.UUID(trip_id))
 		response = self._client.get(
 			"/trips",
-			params={"id": f"eq.{canonical_id}", "select": "request,itinerary"},
+			params={"id": f"eq.{canonical_id}", "select": "request,itinerary,link_access"},
 		)
 		if response.status_code == 404:
 			return None
@@ -290,6 +364,9 @@ class SupabaseTripStore:
 		if not rows:
 			return None
 		row = rows[0]
+		# The Streamlit app cannot tell who is asking, so it never opens a restricted trip.
+		if row.get("link_access") == "none":
+			return None
 		loaded = (
 			request_from_dict(row["request"]),
 			itinerary_from_dict(row["itinerary"]),
@@ -314,6 +391,77 @@ class SupabaseTripStore:
 			json={
 				"itinerary": itinerary_to_dict(itinerary),
 				"updated_at": datetime.now(timezone.utc).isoformat(),
+			},
+		)
+		response.raise_for_status()
+
+	def load(self, trip_id: str) -> TripRecord | None:
+		response = self._client.get(
+			"/trips",
+			params={
+				"id": f"eq.{trip_id}",
+				"select": "request,itinerary,version,owner_email,link_access,members,last_opened_at",
+			},
+		)
+		response.raise_for_status()
+		rows = response.json()
+		if not rows:
+			return None
+		row = rows[0]
+		self._mark_opened(trip_id, row.get("last_opened_at"))
+		return TripRecord(
+			request=request_from_dict(row["request"]),
+			itinerary=itinerary_from_dict(row["itinerary"]),
+			version=row["version"],
+			owner_email=row["owner_email"],
+			link_access=row["link_access"],
+			members={member["email"]: member["role"] for member in row["members"]},
+		)
+
+	def _mark_opened(self, trip_id: str, last: str | None) -> None:
+		"""Once a day is enough to keep a trip from being purged, and saves a request."""
+		now = datetime.now(timezone.utc)
+		try:
+			if last and now - datetime.fromisoformat(last) < timedelta(days=1):
+				return
+			self._client.patch(
+				"/trips", params={"id": f"eq.{trip_id}"}, json={"last_opened_at": now.isoformat()}
+			)
+		except Exception as error:
+			logger.warning("could not mark trip as opened: %s", type(error).__name__)
+
+	def save(self, trip_id: str, itinerary: Itinerary, version: int) -> int | None:
+		response = self._client.patch(
+			"/trips",
+			# Matches no row when someone else has saved a newer version.
+			params={"id": f"eq.{trip_id}", "version": f"eq.{version}", "select": "version"},
+			headers={"Prefer": "return=representation"},
+			json={
+				"itinerary": itinerary_to_dict(itinerary),
+				"version": version + 1,
+				"updated_at": datetime.now(timezone.utc).isoformat(),
+			},
+		)
+		response.raise_for_status()
+		rows = response.json()
+		return rows[0]["version"] if rows else None
+
+	def load_version(self, trip_id: str, version: int) -> Itinerary | None:
+		response = self._client.get(
+			"/trip_versions",
+			params={"trip_id": f"eq.{trip_id}", "version": f"eq.{version}", "select": "itinerary"},
+		)
+		response.raise_for_status()
+		rows = response.json()
+		return itinerary_from_dict(rows[0]["itinerary"]) if rows else None
+
+	def set_sharing(self, trip_id: str, link_access: str, members: dict[str, str]) -> None:
+		response = self._client.patch(
+			"/trips",
+			params={"id": f"eq.{trip_id}"},
+			json={
+				"link_access": link_access,
+				"members": [{"email": email, "role": role} for email, role in members.items()],
 			},
 		)
 		response.raise_for_status()

@@ -20,6 +20,7 @@ type Props = {
   selected: DaySelection;
   activeKey: string | null;
   busy: boolean;
+  readOnly: boolean;
   onToggle: (key: string) => void;
   /** What drops down under the open stop. */
   renderPanel: (activity: Activity, day: Day) => ReactNode;
@@ -39,7 +40,7 @@ function DayEnd({ day, children }: { day: Day; children: ReactNode }) {
 // The rows stay still while dragging; a line shows where the stop will land.
 const still = () => null;
 
-export default function DayList({ trip, selected, activeKey, busy, onToggle, renderPanel, renderEnd }: Props) {
+export default function DayList({ trip, selected, activeKey, busy, readOnly, onToggle, renderPanel, renderEnd }: Props) {
   return (
     <>
       {trip.days.map((day, dayIndex) => {
@@ -74,6 +75,7 @@ export default function DayList({ trip, selected, activeKey, busy, onToggle, ren
                         order={index + 1}
                         open={open}
                         disabled={busy}
+                        readOnly={readOnly}
                         onToggle={() => onToggle(activity.id)}
                       />
                       {open && renderPanel(activity, day)}

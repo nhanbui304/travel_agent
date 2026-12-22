@@ -13,11 +13,13 @@ type Props = {
   days: Day[];
   city: string;
   busy: boolean;
+  readOnly: boolean;
   onEdit: (op: EditOp) => Promise<boolean>;
 };
 
-export default function StopPanel({ activity, day, days, city, busy, onEdit }: Props) {
-  const [mode, setMode] = useState<"view" | "edit" | "replace">("view");
+export default function StopPanel({ activity, day, days, city, busy, readOnly, onEdit }: Props) {
+  const [chosen, setMode] = useState<"view" | "edit" | "replace">("view");
+  const mode = readOnly ? "view" : chosen;
   const { id } = activity;
   const finish = async (op: EditOp) => {
     if (await onEdit(op)) setMode("view");
@@ -48,7 +50,7 @@ export default function StopPanel({ activity, day, days, city, busy, onEdit }: P
           </button>
         </>
       )}
-      {mode === "view" && (
+      {mode === "view" && !readOnly && (
         <div className="panel-actions">
           <button type="button" className="quiet" onClick={() => setMode("edit")}>
             Sửa

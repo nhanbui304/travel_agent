@@ -1,11 +1,37 @@
+import { authHeaders } from "./supabase/session";
 import { parseTrip, type TripData } from "./trip";
 
-export type TripResult = { status: "ok"; data: TripData } | { status: "missing" } | { status: "error" };
+export type TripResult = { status: "ok"; data: TripData } | { status: "missing" } | { status: "forbidden" } | { status: "error" };
+
+export type Answer<T> = { ok: true; body: T } | { ok: false; message: string };
+
+/** A signed-in request. Problems come back as a message that can be shown. */
+export async function call<T>(method: "GET" | "POST" | "PUT", url: string, body?: object): Promise<Answer<T>> {
+  try {
+    const response = await fetch(url, {
+      method,
+      headers: { ...(await authHeaders()), ...(body && { "Content-Type": "application/json" }) },
+      body: body && JSON.stringify(body),
+      cache: "no-store",
+    });
+    const answer = await response.json();
+    if (response.ok) return { ok: true, body: answer };
+    return { ok: false, message: typeof answer?.detail === "string" ? answer.detail : FAILED };
+  } catch {
+    return { ok: false, message: FAILED };
+  }
+}
+
+const FAILED = "Chưa làm được, thử lại nhé.";
 
 export async function loadTrip(id: string): Promise<TripResult> {
   try {
-    const response = await fetch(`/api/trips/${encodeURIComponent(id)}`, { cache: "no-store" });
+    const response = await fetch(`/api/trips/${encodeURIComponent(id)}`, {
+      cache: "no-store",
+      headers: await authHeaders(),
+    });
     if (response.status === 404) return { status: "missing" };
+    if (response.status === 403) return { status: "forbidden" };
     if (!response.ok) return { status: "error" };
     const data = (await response.json()) as TripData;
     parseTrip(data);

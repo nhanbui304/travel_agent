@@ -155,7 +155,7 @@ def test_supabase_requests_shape():
 	assert recorded[0].method == "GET"
 	assert recorded[0].url.path == "/rest/v1/trips"
 	assert recorded[0].url.params.get("id") == f"eq.{trip_uuid}"
-	assert recorded[0].url.params.get("select") == "request,itinerary"
+	assert recorded[0].url.params.get("select") == "request,itinerary,link_access"
 	assert recorded[1].method == "PATCH"
 	assert recorded[1].url.path == "/rest/v1/trips"
 	assert recorded[1].url.params.get("id") == f"eq.{trip_uuid}"

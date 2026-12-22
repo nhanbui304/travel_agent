@@ -202,6 +202,8 @@ Mở `http://localhost:3000/trip/<id chuyến>`. Link cũ dạng `/?trip=<id>` c
 
 Trước khi bật `LIVE_PLACE_DETAILS`, chạy `docs/supabase_place_details.sql` một lần trong Supabase. Mỗi địa điểm chỉ tốn lượt SerpAPI (1 đến 3) ở lần tải đầu tiên.
 
+Chạy thêm `docs/supabase_sharing.sql` một lần trong Supabase trước khi deploy: quyền chia sẻ, số phiên bản, hoàn tác và báo thay đổi trực tiếp. Thiếu file này thì trang lịch trình không mở được.
+
 `SUPABASE_SERVICE_KEY` không bao giờ được đặt trong biến `NEXT_PUBLIC_*`.
 
 ## Demo

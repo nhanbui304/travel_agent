@@ -28,6 +28,7 @@ const show = (selected: number | "all", onToggle = () => {}) =>
       selected={selected}
       activeKey={null}
       busy={false}
+      readOnly={false}
       onToggle={onToggle}
       renderPanel={() => null}
       renderEnd={() => null}

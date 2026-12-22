@@ -7,11 +7,12 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
 from travel_agent.api.deps import get_places_store, get_travel_times
-from travel_agent.api.trips import public_itinerary
+from travel_agent.models.itinerary import Itinerary
+from travel_agent.models.trip_request import TripRequest
 from travel_agent.services.places_store import PlacesStore
-from travel_agent.services.plan_edit import EditContext, EditError, apply_edit
+from travel_agent.services.plan_edit import Advice, EditContext, EditError, EditResult, apply_edit, ensure_ids
 from travel_agent.services.travel_times import TravelTimes
-from travel_agent.services.trip_codec import itinerary_from_dict, request_from_dict
+from travel_agent.services.trip_codec import itinerary_from_dict, itinerary_to_dict, request_from_dict
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/plan")
@@ -19,6 +20,8 @@ router = APIRouter(prefix="/api/plan")
 BAD_TRIP = "Dữ liệu lịch trình không đúng."
 MAX_DAYS = 30
 MAX_STOPS_PER_DAY = 25
+# Only the server needs the route matrices; they are most of a trip's size.
+_SERVER_ONLY_DAY_FIELDS = ("duration_matrix", "distance_matrix")
 
 StopId = Annotated[str, Field(min_length=1, max_length=64)]
 Index = Annotated[int, Field(ge=0, le=MAX_STOPS_PER_DAY)]
@@ -72,28 +75,59 @@ class ReplaceOp(_Op):
 	place_id: Name
 
 
+Op = Annotated[MoveOp | RemoveOp | UpdateOp | AddOp | ReplaceOp, Field(discriminator="type")]
+Places = Annotated[PlacesStore, Depends(get_places_store)]
+Travel = Annotated[TravelTimes, Depends(get_travel_times)]
+
+
 class EditBody(BaseModel):
 	request: dict
 	itinerary: dict
-	op: Annotated[MoveOp | RemoveOp | UpdateOp | AddOp | ReplaceOp, Field(discriminator="type")]
+	op: Op
+
+
+def public_itinerary(itinerary: Itinerary) -> dict:
+	data = itinerary_to_dict(ensure_ids(itinerary))
+	for day in data["days"]:
+		for field in _SERVER_ONLY_DAY_FIELDS:
+			day.pop(field, None)
+	return data
+
+
+def public_advice(advice: Advice | None) -> dict | None:
+	if advice is None:
+		return None
+	tip = advice.suggestion
+	return {
+		"verdict": advice.verdict,
+		"reasons": advice.reasons,
+		"suggestion": tip and {"day": tip.day, "index": tip.index, "text": tip.text},
+	}
 
 
 @router.post("/edit")
-def edit_plan(
-	body: EditBody,
-	places: Annotated[PlacesStore, Depends(get_places_store)],
-	travel: Annotated[TravelTimes, Depends(get_travel_times)],
-) -> dict:
+def edit_plan(body: EditBody, places: Places, travel: Travel) -> dict:
 	try:
 		request = request_from_dict(body.request)
 		itinerary = itinerary_from_dict(body.itinerary)
 	except (ValueError, TypeError, KeyError, AttributeError, IndexError) as error:
 		raise HTTPException(422, BAD_TRIP) from error
+	try:
+		result = run_edit(request, itinerary, body.op, places, travel)
+	except EditError as error:
+		raise HTTPException(422, str(error)) from error
+	return {"itinerary": public_itinerary(result.itinerary), "advice": public_advice(result.advice)}
+
+
+def run_edit(
+	request: TripRequest, itinerary: Itinerary, change: _Op, places: PlacesStore, travel: TravelTimes
+) -> EditResult:
+	"""Apply one edit. Raises EditError when it does not fit the trip."""
 	if len(itinerary.days) > MAX_DAYS or any(len(d.activities) > MAX_STOPS_PER_DAY for d in itinerary.days):
 		raise HTTPException(422, "Lịch này quá dài để sửa.")
 
 	# Only the fields that were sent: a missing price means "leave it", null means "clear it".
-	op = body.op.model_dump(exclude_unset=True)
+	op = change.model_dump(exclude_unset=True)
 	stop_places = {a.place_id for day in itinerary.days for a in day.activities if a.place_id}
 	wanted = op.pop("place_id", None)
 	try:
@@ -118,25 +152,10 @@ def edit_plan(
 		hours={place_id: place.hours for place_id, place in known.items() if place.hours},
 	)
 	try:
-		result = apply_edit(itinerary, op, context)
-	except EditError as error:
-		raise HTTPException(422, str(error)) from error
+		return apply_edit(itinerary, op, context)
+	except EditError:
+		raise
 	except (ValueError, TypeError, AttributeError, OverflowError) as error:
 		# The trip comes from the browser, so a value in it can have the wrong type.
 		logger.warning("edit failed on trip data: %s", type(error).__name__)
 		raise HTTPException(422, BAD_TRIP) from error
-	advice = result.advice
-	return {
-		"itinerary": public_itinerary(result.itinerary),
-		"advice": advice
-		and {
-			"verdict": advice.verdict,
-			"reasons": advice.reasons,
-			"suggestion": advice.suggestion
-			and {
-				"day": advice.suggestion.day,
-				"index": advice.suggestion.index,
-				"text": advice.suggestion.text,
-			},
-		},
-	}

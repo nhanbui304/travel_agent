@@ -75,7 +75,7 @@ def test_unknown_trip_is_404(client, trip_id):
 
 def test_store_failure_is_503_without_internals():
 	class FailingStore:
-		def get(self, trip_id):
+		def load(self, trip_id):
 			raise RuntimeError("cannot reach secret-host")
 
 	app.dependency_overrides[deps.get_trip_store] = FailingStore

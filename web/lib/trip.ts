@@ -48,6 +48,9 @@ export type Trip = {
 /** The trip as the server sent it. Edits send it back whole, so unknown fields survive. */
 export type TripData = {
   id: string;
+  /** Missing on a trip that only lives in this browser. */
+  access?: { role: "owner" | "edit" | "view"; sign_in_to_edit: boolean };
+  version?: number;
   request: { destination?: string; start_date?: string };
   itinerary: {
     start_date?: string;

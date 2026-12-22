@@ -16,14 +16,19 @@ import {
 import { sortableKeyboardCoordinates } from "@dnd-kit/sortable";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { clearDraft, readDraft, saveDraft } from "@/lib/draft";
+import { loadTrip, type TripResult } from "@/lib/api";
 import { describeEdit, dropTarget, moveLocally, sendEdit, type Advice, type EditOp } from "@/lib/edit";
+import { saveEdit, saveUndo } from "@/lib/sharing";
 import { parseTrip, type DaySelection, type TripData } from "@/lib/trip";
+import { useTripLive } from "@/lib/useTripLive";
 import AddStop from "./AddStop";
 import AdviceCard from "./AdviceCard";
 import DayList from "./DayList";
 import DayTabs from "./DayTabs";
+import ShareDialog from "./ShareDialog";
 import StopPanel from "./StopPanel";
 import { StopFace } from "./StopRow";
+import ViewOnlyBar from "./ViewOnlyBar";
 import TripMap, { type Point } from "./TripMap";
 
 type LastEdit = { before: TripData; op: EditOp; label: string; advice: Advice | null };
@@ -40,8 +45,17 @@ const collision: CollisionDetection = (args) => {
   });
 };
 
-export default function TripEditor({ original }: { original: TripData }) {
-  const [data, setData] = useState(() => readDraft(original.id) ?? original);
+type Props = {
+  original: TripData;
+  /** The trip was deleted, or this person may no longer open it. */
+  onGone?: (result: TripResult) => void;
+};
+
+export default function TripEditor({ original, onGone }: Props) {
+  // A trip without access settings lives only in this browser; others are saved on the server.
+  const saved = original.access !== undefined;
+  const [data, setData] = useState(() => (saved ? null : readDraft(original.id)) ?? original);
+  const readOnly = data.access?.role === "view";
   // A move is shown at once, before its new times are known.
   const [preview, setPreview] = useState<TripData | null>(null);
   const [history, setHistory] = useState<TripData[]>([]);
@@ -49,6 +63,12 @@ export default function TripEditor({ original }: { original: TripData }) {
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [stored, setStored] = useState(true);
+  const [updated, setUpdated] = useState(false);
+  const [sharing, setSharing] = useState(false);
+  // For work that finishes later than the screen it started on.
+  const latest = useRef(data);
+  const working = useRef(false);
+  const missed = useRef(0);
 
   const trip = useMemo(() => parseTrip(preview ?? data), [preview, data]);
   const [selected, setSelected] = useState<DaySelection>(trip.days[0]?.day_number ?? "all");
@@ -65,9 +85,55 @@ export default function TripEditor({ original }: { original: TripData }) {
   );
 
   const show = (next: TripData) => {
+    latest.current = next;
     setData(next);
+    if (saved) return;
     if (next === original) clearDraft(original.id);
     else setStored(saveDraft(next));
+  };
+
+  /** Load what someone else saved. A null version means: look whether anything changed. */
+  const refresh = async (version: number | null) => {
+    if (version !== null && version <= (latest.current.version ?? 0)) return;
+    if (working.current) {
+      missed.current = Math.max(missed.current, version ?? Infinity);
+      return;
+    }
+    const result = await loadTrip(original.id);
+    if (result.status === "missing" || result.status === "forbidden") return onGone?.(result);
+    if (result.status !== "ok") return;
+    if (working.current) {
+      missed.current = Infinity;
+      return;
+    }
+    const now = latest.current;
+    const newer = (result.data.version ?? 0) - (now.version ?? 0);
+    if (newer < 0 || (newer === 0 && result.data.access?.role === now.access?.role)) return;
+    show(result.data);
+    if (newer > 0) {
+      // Undo would take back the other person's change.
+      setHistory([]);
+      setLast(null);
+      setUpdated(true);
+    }
+  };
+  const others = useTripLive(original.id, saved, refresh);
+
+  const start = () => {
+    working.current = true;
+    setBusy(true);
+    setProblem(null);
+    setUpdated(false);
+  };
+  const finish = (failed: boolean) => {
+    working.current = false;
+    setBusy(false);
+    setPreview(null);
+    if (!saved) return;
+    const waiting = missed.current;
+    missed.current = 0;
+    if (failed || waiting === Infinity) refresh(null);
+    else if (waiting) refresh(waiting);
   };
 
   const stopAdding = () => {
@@ -78,20 +144,25 @@ export default function TripEditor({ original }: { original: TripData }) {
 
   /** `from` differs from the current trip only when a suggestion replaces the last edit. */
   const edit = async (op: EditOp, from: TripData = data): Promise<boolean> => {
-    if (busy) return false;
-    setBusy(true);
-    setProblem(null);
+    if (busy || readOnly) return false;
+    start();
     if (op.type === "move") setPreview(moveLocally(from, op));
-    const result = await sendEdit(from, op);
-    setBusy(false);
-    setPreview(null);
+    const replacing = from !== data;
+    const result = saved
+      ? await saveEdit(data, op, replacing ? from.version : undefined)
+      : await sendEdit(from, op);
     if (!result.ok) {
       setProblem(result.message);
+      finish(true);
       return false;
     }
-    if (from === data) setHistory((steps) => [...steps, data]);
+    // The server adds the edit to the newest version, which can hold someone else's change too.
+    const alone = !saved || replacing || result.data.version === (data.version ?? 0) + 1;
+    const before = alone ? from : { ...from, version: (result.data.version ?? 1) - 1 };
+    if (!replacing) setHistory((steps) => (alone ? [...steps, before] : [before]));
     show(result.data);
-    setLast({ before: from, op, label: describeEdit(from, result.data, op), advice: result.advice });
+    finish(false);
+    setLast({ before, op, label: describeEdit(from, result.data, op), advice: result.advice });
     if (op.type === "add") {
       stopAdding();
       const had = new Set(parseTrip(from).days.flatMap((day) => day.activities.map((stop) => stop.id)));
@@ -103,13 +174,25 @@ export default function TripEditor({ original }: { original: TripData }) {
     return true;
   };
 
-  const undo = () => {
+  const undo = async () => {
     const previous = history.at(-1);
-    if (!previous || busy) return;
+    if (!previous || busy || readOnly) return;
+    if (saved) {
+      start();
+      const result = await saveUndo(data, previous.version ?? 0);
+      if (!result.ok) {
+        setProblem(result.message);
+        finish(true);
+        return;
+      }
+      show(result.data);
+      finish(false);
+    } else {
+      setProblem(null);
+      show(previous);
+    }
     setHistory(history.slice(0, -1));
     setLast(null);
-    setProblem(null);
-    show(previous);
   };
 
   const reset = () => {
@@ -159,7 +242,7 @@ export default function TripEditor({ original }: { original: TripData }) {
 
   const draggedDay = trip.days.find((day) => day.activities.some((stop) => stop.id === dragged));
   const draggedIndex = draggedDay?.activities.findIndex((stop) => stop.id === dragged) ?? -1;
-  const edited = data !== original;
+  const edited = !saved && data !== original;
 
   return (
     <main className="trip">
@@ -179,8 +262,39 @@ export default function TripEditor({ original }: { original: TripData }) {
       >
         <div className="trip-side">
           <header className="trip-head">
-            <h1>{trip.destination || "Chuyến đi"}</h1>
-            {(edited || history.length > 0) && (
+            <div className="trip-title">
+              <h1>{trip.destination || "Chuyến đi"}</h1>
+              {others.length > 0 && (
+                <ul className="viewers" aria-label="Đang cùng xem">
+                  {others.slice(0, 4).map((viewer) => (
+                    <li key={viewer.id} title={viewer.name}>
+                      <span aria-hidden="true">{[...viewer.name][0]?.toUpperCase()}</span>
+                      <span className="sr-only">{viewer.name}</span>
+                    </li>
+                  ))}
+                  {others.length > 4 && <li>+{others.length - 4}</li>}
+                </ul>
+              )}
+              {data.access?.role === "owner" && (
+                <button type="button" className="quiet" onClick={() => setSharing(true)}>
+                  Chia sẻ
+                </button>
+              )}
+            </div>
+            {readOnly && <ViewOnlyBar id={data.id} signInToEdit={data.access?.sign_in_to_edit ?? false} />}
+            {saved && !readOnly && (
+              <div className="draft">
+                <p role="status">
+                  {busy ? "Đang lưu…" : updated ? "Vừa cập nhật thay đổi của người khác." : "Đã lưu"}
+                </p>
+                {history.length > 0 && (
+                  <button type="button" className="link" disabled={busy} onClick={undo}>
+                    Hoàn tác
+                  </button>
+                )}
+              </div>
+            )}
+            {!saved && (edited || history.length > 0) && (
               <div className="draft">
                 {edited && (
                   <p>
@@ -209,6 +323,7 @@ export default function TripEditor({ original }: { original: TripData }) {
               selected={selected}
               activeKey={activeKey}
               busy={busy}
+              readOnly={readOnly}
               onToggle={(key) => setActiveKey(activeKey === key ? null : key)}
               renderPanel={(activity, day) => (
                 <StopPanel
@@ -218,11 +333,12 @@ export default function TripEditor({ original }: { original: TripData }) {
                   days={trip.days}
                   city={trip.destination}
                   busy={busy}
+                  readOnly={readOnly}
                   onEdit={edit}
                 />
               )}
               renderEnd={(day) =>
-                adding === day.day_number ? (
+                readOnly ? null : adding === day.day_number ? (
                   <AddStop
                     city={trip.destination}
                     day={day}
@@ -296,6 +412,7 @@ export default function TripEditor({ original }: { original: TripData }) {
           setPicking(false);
         }}
       />
+      {sharing && <ShareDialog id={data.id} onClose={() => setSharing(false)} />}
     </main>
   );
 }

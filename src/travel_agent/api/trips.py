@@ -1,40 +1,182 @@
-"""Read saved trips."""
+"""Open, edit, copy and share saved trips."""
 
 import logging
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, ConfigDict, Field
 
-from travel_agent.api.deps import TRIP_UNAVAILABLE, get_trip_store
-from travel_agent.models.itinerary import Itinerary
-from travel_agent.services.plan_edit import ensure_ids
-from travel_agent.services.trip_codec import itinerary_to_dict, request_to_dict
-from travel_agent.services.trip_store import TripStore, is_valid_trip_id
+from travel_agent.api.auth import User
+from travel_agent.api.deps import TRIP_UNAVAILABLE, get_trip_store, optional_user, require_user
+from travel_agent.api.plan import Op, Places, Travel, public_advice, public_itinerary, run_edit
+from travel_agent.services.plan_edit import EditError, ensure_ids
+from travel_agent.services.trip_access import role_of, sign_in_to_edit
+from travel_agent.services.trip_codec import request_to_dict
+from travel_agent.services.trip_store import TripRecord, TripStore, is_valid_trip_id
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/trips")
 
-# Only the server needs the route matrices; they are most of a trip's size.
-_SERVER_ONLY_DAY_FIELDS = ("duration_matrix", "distance_matrix")
+NOT_FOUND = "Không tìm thấy chuyến đi này."
+RESTRICTED = "Chuyến này chỉ dành cho người được mời."
+VIEW_ONLY = "Bạn chỉ có quyền xem chuyến này."
+OWNER_ONLY = "Chỉ chủ chuyến mới đổi được quyền chia sẻ."
+SAVE_FAILED = "Chưa lưu được, thử lại nhé."
+CHANGED_SINCE = "Có người vừa sửa chuyến này."
+SAVE_ATTEMPTS = 4
+
+Store = Annotated[TripStore, Depends(get_trip_store)]
+SignedIn = Annotated[User, Depends(require_user)]
+Version = Annotated[int, Field(ge=1, le=2_000_000_000)]
+Email = Annotated[str, Field(max_length=254, pattern=r"^\s*[^\s@,;<>\"]+@[^\s@,;<>\"]+\.[^\s@,;<>\"]+\s*$")]
 
 
-def public_itinerary(itinerary: Itinerary) -> dict:
-	data = itinerary_to_dict(ensure_ids(itinerary))
-	for day in data["days"]:
-		for field in _SERVER_ONLY_DAY_FIELDS:
-			day.pop(field, None)
-	return data
+class _Body(BaseModel):
+	model_config = ConfigDict(extra="forbid")
 
 
-# Plain def: the store uses a synchronous HTTP client, so FastAPI runs this in a thread.
-@router.get("/{trip_id}")
-def read_trip(trip_id: str, store: Annotated[TripStore, Depends(get_trip_store)]) -> dict:
+class SavedEdit(_Body):
+	version: Version
+	op: Op
+	# Replace the last change: apply the edit to this earlier version instead.
+	base: Version | None = None
+
+
+class Undo(_Body):
+	version: Version
+	to: Version
+
+
+class Member(_Body):
+	email: Email
+	role: Literal["view", "edit"]
+
+
+class Sharing(_Body):
+	link_access: Literal["none", "view", "edit"]
+	members: Annotated[list[Member], Field(max_length=50)]
+
+
+def _load(store: TripStore, trip_id: str, user: User | None) -> tuple[TripRecord, str]:
+	"""The trip and what this person may do with it."""
 	try:
-		loaded = store.get(trip_id) if is_valid_trip_id(trip_id) else None
+		trip = store.load(trip_id.lower()) if is_valid_trip_id(trip_id) else None
 	except Exception as error:
 		logger.warning("trip load failed: %s", type(error).__name__)
 		raise HTTPException(503, TRIP_UNAVAILABLE) from error
-	if loaded is None:
-		raise HTTPException(404, "Không tìm thấy chuyến đi này.")
-	request, itinerary = loaded
-	return {"id": trip_id, "request": request_to_dict(request), "itinerary": public_itinerary(itinerary)}
+	if trip is None:
+		raise HTTPException(404, NOT_FOUND)
+	role = role_of(trip, user and user.email)
+	if role is None:
+		raise HTTPException(403, RESTRICTED)
+	return trip, role
+
+
+def _editable(store: TripStore, trip_id: str, user: User) -> TripRecord:
+	trip, role = _load(store, trip_id, user)
+	if role not in ("owner", "edit"):
+		raise HTTPException(403, VIEW_ONLY)
+	return trip
+
+
+def _owned(store: TripStore, trip_id: str, user: User) -> TripRecord:
+	trip, role = _load(store, trip_id, user)
+	if role != "owner":
+		raise HTTPException(403, OWNER_ONLY)
+	return trip
+
+
+def _write(action, *args):
+	try:
+		return action(*args)
+	except Exception as error:
+		logger.warning("trip write failed: %s", type(error).__name__)
+		raise HTTPException(503, SAVE_FAILED) from error
+
+
+def _earlier(store: TripStore, trip_id: str, version: int):
+	itinerary = _write(store.load_version, trip_id, version)
+	if itinerary is None:
+		raise HTTPException(409, "Không còn bản cũ này để quay lại.")
+	return itinerary
+
+
+# Plain def: the store uses a synchronous HTTP client, so FastAPI runs these in a thread.
+@router.get("/{trip_id}")
+def read_trip(trip_id: str, store: Store, user: Annotated[User | None, Depends(optional_user)]) -> dict:
+	trip, role = _load(store, trip_id, user)
+	return {
+		"id": trip_id.lower(),
+		"request": request_to_dict(trip.request),
+		"itinerary": public_itinerary(trip.itinerary),
+		"version": trip.version,
+		"access": {"role": role, "sign_in_to_edit": sign_in_to_edit(trip, user and user.email)},
+	}
+
+
+@router.post("/{trip_id}/edit")
+def edit_trip(
+	trip_id: str, body: SavedEdit, store: Store, user: SignedIn, places: Places, travel: Travel
+) -> dict:
+	for _ in range(SAVE_ATTEMPTS):
+		# Always applied to the newest version, so nobody's change is overwritten.
+		trip = _editable(store, trip_id, user)
+		itinerary = trip.itinerary
+		if body.base is not None:
+			if trip.version != body.version:
+				raise HTTPException(409, f"{CHANGED_SINCE} Hãy xem lại rồi sửa tiếp.")
+			itinerary = _earlier(store, trip_id, body.base)
+		try:
+			result = run_edit(trip.request, itinerary, body.op, places, travel)
+		except EditError as error:
+			if trip.version != body.version:
+				raise HTTPException(409, f"{CHANGED_SINCE} {error}") from error
+			raise HTTPException(422, str(error)) from error
+		version = _write(store.save, trip_id, result.itinerary, trip.version)
+		if version is not None:
+			return {
+				"itinerary": public_itinerary(result.itinerary),
+				"advice": public_advice(result.advice),
+				"version": version,
+			}
+	raise HTTPException(409, f"{CHANGED_SINCE} Thử lại nhé.")
+
+
+@router.post("/{trip_id}/undo")
+def undo_edit(trip_id: str, body: Undo, store: Store, user: SignedIn) -> dict:
+	trip = _editable(store, trip_id, user)
+	version = None
+	if trip.version == body.version:
+		itinerary = _earlier(store, trip_id, body.to)
+		version = _write(store.save, trip_id, itinerary, trip.version)
+	if version is None:
+		raise HTTPException(409, f"{CHANGED_SINCE} Không hoàn tác được nữa.")
+	return {"itinerary": public_itinerary(itinerary), "version": version}
+
+
+@router.post("/{trip_id}/copy", status_code=201)
+def copy_trip(trip_id: str, store: Store, user: SignedIn) -> dict:
+	trip, _ = _load(store, trip_id, user)
+	return {"id": _write(store.create, trip.request, ensure_ids(trip.itinerary), "web", user.email)}
+
+
+@router.get("/{trip_id}/sharing")
+def read_sharing(trip_id: str, store: Store, user: SignedIn) -> dict:
+	trip = _owned(store, trip_id, user)
+	return _public_sharing(trip.link_access, trip.members)
+
+
+@router.put("/{trip_id}/sharing")
+def change_sharing(trip_id: str, body: Sharing, store: Store, user: SignedIn) -> dict:
+	_owned(store, trip_id, user)
+	members = {member.email.strip().lower(): member.role for member in body.members}
+	members.pop(user.email, None)
+	_write(store.set_sharing, trip_id, body.link_access, members)
+	return _public_sharing(body.link_access, members)
+
+
+def _public_sharing(link_access: str, members: dict[str, str]) -> dict:
+	return {
+		"link_access": link_access,
+		"members": [{"email": email, "role": role} for email, role in members.items()],
+	}
