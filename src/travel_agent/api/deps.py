@@ -20,6 +20,7 @@ from travel_agent.services.places_store import PlacesStore, SupabasePlacesStore
 from travel_agent.services.quota_service import QuotaService, SupabaseQuotaStore
 from travel_agent.services.routing_service import RoutingService
 from travel_agent.services.travel_times import TravelTimes
+from travel_agent.services.trip_extras import SupabaseTripExtras, TripExtrasStore
 from travel_agent.services.trip_jobs import JobStore, SupabaseJobStore
 from travel_agent.services.trip_store import SupabaseTripStore, TripStore
 
@@ -60,6 +61,11 @@ def _supabase_job_store(url: str, key: str) -> SupabaseJobStore:
 
 
 @lru_cache(maxsize=1)
+def _supabase_extras_store(url: str, key: str) -> SupabaseTripExtras:
+	return SupabaseTripExtras(url, key)
+
+
+@lru_cache(maxsize=1)
 def _supabase_quota_store(url: str, key: str) -> SupabaseQuotaStore:
 	return SupabaseQuotaStore(url, key)
 
@@ -83,6 +89,7 @@ def clear_caches() -> None:
 	_supabase_details_store.cache_clear()
 	_supabase_job_store.cache_clear()
 	_supabase_quota_store.cache_clear()
+	_supabase_extras_store.cache_clear()
 
 
 def get_trip_store() -> TripStore:
@@ -90,6 +97,13 @@ def get_trip_store() -> TripStore:
 	if not cfg.supabase_url or not cfg.supabase_key:
 		raise HTTPException(503, TRIP_UNAVAILABLE)
 	return _supabase_trip_store(cfg.supabase_url, cfg.supabase_key)
+
+
+def get_extras_store() -> TripExtrasStore:
+	cfg = get_settings()
+	if not cfg.supabase_url or not cfg.supabase_key:
+		raise HTTPException(503, TRIP_UNAVAILABLE)
+	return _supabase_extras_store(cfg.supabase_url, cfg.supabase_key)
 
 
 def get_job_store() -> JobStore:

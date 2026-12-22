@@ -14,11 +14,13 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "@/app/trip.css";
+import "@/app/desk.css";
 import { loadTrip, type TripResult } from "@/lib/api";
 import { applyChange, type ChatMessage } from "@/lib/chat";
 import { clearDraft, readDraft, saveDraft } from "@/lib/draft";
 import { findPlace, isOption, isTab, nextPlace } from "@/lib/dragPlaces";
 import { describeEdit, dropTarget, moveLocally, sendEdit, type Advice, type EditOp } from "@/lib/edit";
+import { compactDong, dateOfDay, placeBookings, shortTotal, tripCost } from "@/lib/extras";
 import { downloadCalendar } from "@/lib/plan";
 import { saveEdit, saveUndo } from "@/lib/sharing";
 import { dropSound, liftSound } from "@/lib/sound";
@@ -35,7 +37,9 @@ import {
   type PlaceOption,
   type TripData,
 } from "@/lib/trip";
+import type { StayFound } from "@/lib/travelSearch";
 import { useChat } from "@/lib/useChat";
+import { useExtras } from "@/lib/useExtras";
 import { reducedMotion } from "@/lib/useFlash";
 import { isPhone, useSheet } from "@/lib/useSheet";
 import { guideWanted } from "@/lib/guide";
@@ -45,19 +49,22 @@ import AddOption from "./AddOption";
 import AddStop from "./AddStop";
 import AdviceCard from "./AdviceCard";
 import ArrangeDay from "./ArrangeDay";
+import Bookings, { type Desk } from "./Bookings";
 import ChatBox from "./ChatBox";
+import Costs from "./Costs";
 import DayList from "./DayList";
 import DayTabs from "./DayTabs";
 import { Dots, Mark } from "./icons";
 import KeepTrip from "./KeepTrip";
 import Menu from "./Menu";
+import PartTabs, { type Part } from "./PartTabs";
 import ShareDialog from "./ShareDialog";
 import SoundToggle from "./SoundToggle";
 import StopPanel from "./StopPanel";
 import { StopGhost } from "./StopRow";
 import Suggestions from "./Suggestions";
 import TripGuide from "./TripGuide";
-import TripMap, { type Point } from "./TripMap";
+import TripMap, { type Point, type StayPin } from "./TripMap";
 import ViewOnlyBar from "./ViewOnlyBar";
 
 /** `op` is missing for a change the assistant proposed. */
@@ -65,6 +72,11 @@ type LastEdit = { before: TripData; op?: EditOp; label: string; advice: Advice |
 
 /** With more stops than this, a day is planned well enough. */
 const FEW_STOPS = 4;
+
+const PRIVATE_PARTS: Record<Exclude<Part, "plan">, string> = {
+  bookings: "Vé máy bay, khách sạn, bàn ăn đã đặt để chung một chỗ với lịch, tìm phòng và vé ngay tại đây.",
+  costs: "App cộng giá các điểm, vé và phòng thành số tiền dự kiến cho mỗi người.",
+};
 
 type Props = {
   original: TripData;
@@ -97,6 +109,12 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
   const [extrasOpen, setExtrasOpen] = useState(false);
   const [asked, setAsked] = useState<{ option: PlaceOption; day: number } | null>(null);
   const chat = useChat(original.id);
+  const [part, setPart] = useState<Part>("plan");
+  const [desk, setDesk] = useState<Desk>({ at: "list" });
+  const [found, setFound] = useState<StayFound[]>([]);
+  const [hotStay, setHotStay] = useState<string | null>(null);
+  const keepsExtras = saved && !readOnly;
+  const extras = useExtras(original.id, keepsExtras);
   // For work that finishes later than the screen it started on.
   const latest = useRef(data);
   const working = useRef(false);
@@ -105,6 +123,19 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
   const trip = useMemo(() => parseTrip(preview ?? data), [preview, data]);
   const options = useMemo(() => unusedOptions(trip), [trip]);
   const weather = useWeather(trip);
+  const ready = keepsExtras && extras.status === "ready";
+  const bookings = useMemo(() => (ready ? placeBookings(trip, extras.items) : undefined), [ready, trip, extras.items]);
+  const cost = useMemo(() => (ready ? tripCost(trip, extras.items, extras.people) : undefined), [ready, trip, extras.items, extras.people]);
+  const finding = part === "bookings" && desk.at === "stays";
+  const stays = useMemo<StayPin[]>(() => {
+    const at = <T extends { lat?: number; lon?: number }>(place: T, pin: (place: T) => Omit<StayPin, "lat" | "lon">) =>
+      place.lat !== undefined && place.lon !== undefined ? [{ ...pin(place), lat: place.lat, lon: place.lon }] : [];
+    if (finding) {
+      const price = (stay: StayFound) => (stay.total === undefined ? "?" : compactDong(stay.total));
+      return found.flatMap((stay) => at(stay, () => ({ key: stay.name, name: stay.name, price: price(stay) })));
+    }
+    return ready ? extras.items.flatMap((item) => (item.kind === "stay" ? at(item, () => ({ key: item.id, name: item.title })) : [])) : [];
+  }, [finding, found, ready, extras.items]);
   const [selected, setSelected] = useState<DaySelection>(trip.days[0]?.day_number ?? "all");
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const [dragged, setDragged] = useState<string | null>(null);
@@ -167,7 +198,11 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
       setUpdated(true);
     }
   };
-  const others = useTripLive(original.id, saved, refresh);
+  const others = useTripLive(original.id, saved, (version) => {
+    refresh(version);
+    // A change of the bookings comes without a version.
+    if (version === null && keepsExtras) extras.load();
+  });
 
   const start = () => {
     working.current = true;
@@ -285,6 +320,7 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
   };
 
   const selectDay = (day: DaySelection) => {
+    setPart("plan");
     if (day === selected) return;
     const place = (choice: DaySelection) => (choice === "all" ? 0 : choice);
     setFrom(place(day) < place(selected) ? "left" : "right");
@@ -292,7 +328,36 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
     setActiveKey(null);
     setHotKey(null);
     stopAdding();
-    listRef.current?.scrollTo({ top: 0 });
+    toTop();
+  };
+
+  const toTop = () => {
+    if (listRef.current) listRef.current.scrollTop = 0;
+  };
+  const showPart = (next: Part) => {
+    if (next === part) return;
+    setPart(next);
+    stopAdding();
+    toTop();
+  };
+  const showDesk = (next: Desk) => {
+    setDesk(next);
+    if (next.at !== "list") toTop();
+    // Where to stay is weighed against everything there is to see.
+    if (next.at === "stays") setSelected("all");
+  };
+  const openBooking = (id: string) => {
+    setDesk({ at: "list", open: id });
+    setPart("bookings");
+    if (sheet.stop === 2) sheet.setStop(1);
+  };
+  const goToStop = (id: string) => {
+    const day = trip.days.find((other) => other.activities.some((stop) => stop.id === id));
+    if (!day) return;
+    if (selected !== "all") selectDay(day.day_number);
+    setPart("plan");
+    setActiveKey(id);
+    goTo.current = id;
   };
 
   const openChat = (open: boolean) => {
@@ -339,6 +404,11 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
 
   const activateFromMap = (key: string) => {
     setActiveKey(key);
+    if (part !== "plan") {
+      // The list is only there after this render.
+      setPart("plan");
+      goTo.current = key;
+    }
     // Low on a phone, the sheet shows no stops at all.
     if (sheet.stop === 2) sheet.setStop(1);
     scrollToStop(key);
@@ -357,7 +427,7 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
     if (!goTo.current) return;
     scrollToStop(goTo.current);
     goTo.current = null;
-  }, [trip, activeKey, scrollToStop]);
+  }, [trip, activeKey, part, scrollToStop]);
 
   const move = async (op: Extract<EditOp, { type: "move" }>) => {
     // On another day it leaves this list, and the focus with it.
@@ -525,11 +595,52 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
                 {undoButton}
               </div>
             )}
-            <DayTabs days={trip.days} selected={selected} onSelect={selectDay} />
+            {!readOnly && <PartTabs part={part} onSelect={showPart} />}
+            {(part === "plan" || readOnly) && <DayTabs days={trip.days} selected={selected} onSelect={selectDay} />}
           </header>
           <div className="trip-list" ref={listRef} tabIndex={-1} aria-busy={busy}>
+            {part !== "plan" && !saved && (
+              <div className="desk">
+                <p className="desk-empty">{PRIVATE_PARTS[part]}</p>
+                <p>Đây là chuyến mẫu. Lưu thành chuyến của bạn là dùng được phần này.</p>
+                {me !== undefined && (
+                  <div className="form-actions">
+                    <KeepTrip data={data} me={me} onProblem={setProblem} />
+                  </div>
+                )}
+              </div>
+            )}
+            {part !== "plan" && keepsExtras && extras.status === "loading" && <p className="desk-empty">Đang tải…</p>}
+            {part !== "plan" && keepsExtras && extras.status === "failed" && (
+              <div className="desk" role="alert">
+                <p>Chưa tải được đặt chỗ và chi phí. Lịch trình vẫn dùng bình thường.</p>
+                <div className="form-actions">
+                  <button type="button" className="quiet" onClick={extras.load}>
+                    Thử lại
+                  </button>
+                </div>
+              </div>
+            )}
+            {/* Stays while another part is shown, so nothing typed or found is lost. */}
+            {ready && (
+              <div hidden={part !== "bookings"}>
+                <Bookings
+                  trip={trip}
+                  extras={extras}
+                  desk={desk}
+                  onDesk={showDesk}
+                  onStays={setFound}
+                  hotStay={hotStay}
+                  onHotStay={setHotStay}
+                  onGoToStop={goToStop}
+                />
+              </div>
+            )}
+            {ready && part === "costs" && (
+              <Costs trip={trip} extras={extras} onGoToDay={selectDay} onGoToStop={goToStop} onOpenBooking={openBooking} />
+            )}
             {/* A new key for each day, so the list comes in again while the camera flies. */}
-            <div key={selected} className={from ? `days is-from-${from}` : "days"}>
+            <div key={selected} hidden={part !== "plan"} className={from ? `days is-from-${from}` : "days"}>
               <DayList
                 trip={trip}
                 selected={selected}
@@ -539,6 +650,8 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
                 pending={preview !== null}
                 readOnly={readOnly}
                 weather={weather}
+                bookings={bookings}
+                onBooking={openBooking}
                 onToggle={(key) => setActiveKey(activeKey === key ? null : key)}
                 onHot={setHotKey}
                 onMove={move}
@@ -552,6 +665,24 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
                     readOnly={readOnly}
                     savedOnly={!saved}
                     onEdit={edit}
+                    onBook={
+                      ready
+                        ? () => {
+                            const day = trip.days.find((other) => other.activities.some((stop) => stop.id === activity.id));
+                            showPart("bookings");
+                            setDesk({
+                              at: "form",
+                              start: {
+                                kind: activity.is_meal || activity.category === "food" || activity.category === "cafe" ? "meal" : "ticket",
+                                title: placeName(activity),
+                                stop_id: activity.id,
+                                start_date: day && dateOfDay(trip, day.day_number),
+                                start_time: activity.start_time,
+                              },
+                            });
+                          }
+                        : undefined
+                    }
                   />
                 )}
                 renderEnd={(day) =>
@@ -601,6 +732,11 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
                 }
               />
             </div>
+            {part === "plan" && cost?.known && (
+              <button type="button" className="trip-total" onClick={() => showPart("costs")}>
+                Dự kiến <b>{shortTotal(cost.total, trip.money)}</b>
+              </button>
+            )}
           </div>
         </section>
         <DragOverlay dropAnimation={null} zIndex={20}>
@@ -635,6 +771,14 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
           setPoint(next);
           setPicking(false);
           sheet.setStop(1);
+        }}
+        stays={stays}
+        hotStay={hotStay}
+        onHotStay={setHotStay}
+        onStay={(key) => {
+          if (!finding) return openBooking(key);
+          setHotStay(key);
+          if (sheet.stop === 2) sheet.setStop(1);
         }}
       />
       {(busy || problem || last) && (

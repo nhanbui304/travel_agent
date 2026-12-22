@@ -299,7 +299,7 @@
 @media (max-width: 820px) and (min-height: 521px), (max-width: 599px) {
   .trip { --y: 42dvh; }
   .trip[data-sheet="0"] { --y: 0px; }
-  .trip[data-sheet="2"] { --y: calc(100dvh - 64px - 226px); }
+  .trip[data-sheet="2"] { --y: calc(100dvh - 64px - 272px); }
 
   .map { inset: 0; }
   .map .maplibregl-ctrl-top-right { display: none; }

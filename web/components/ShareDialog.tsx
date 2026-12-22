@@ -92,7 +92,7 @@ export default function ShareDialog({ id, onClose }: { id: string; onClose: () =
               Mời
             </button>
           </form>
-          <p className="share-hint">App không gửi thư. Mời xong, bạn gửi link cho họ nhé.</p>
+          <p className="share-hint">App không gửi thư. Mời xong, bạn gửi link cho họ nhé. Người chỉnh sửa thấy cả mã đặt chỗ và giá.</p>
           {sharing.members.length > 0 && (
             <ul className="share-members">
               {sharing.members.map((member) => (

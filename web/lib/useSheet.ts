@@ -10,7 +10,7 @@ export const isPhone = () => matches("(max-width: 820px) and (min-height: 521px)
 
 // These two and the 42% below are also in trip.css, which places the sheet when nobody is dragging it.
 const TOP = 64;
-const LOW = 226;
+const LOW = 272;
 
 /** How far the sheet is pushed down at each of its three stops: full, half, low. */
 const stops = () => [0, window.innerHeight * 0.42, window.innerHeight - TOP - LOW];

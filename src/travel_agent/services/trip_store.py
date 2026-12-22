@@ -79,6 +79,8 @@ class TripStore(Protocol):
 
 	def set_sharing(self, trip_id: str, link_access: str, members: dict[str, str]) -> None: ...
 
+	def set_people(self, trip_id: str, people: int) -> None: ...
+
 	def list_for(self, email: str) -> list[TripSummary]:
 		"""Trips this person made or was invited to, newest change first. The email is in lower case."""
 		...
@@ -254,6 +256,12 @@ class InMemoryTripStore:
 			if entry is not None:
 				entry.link_access = link_access
 				entry.members = dict(members)
+
+	def set_people(self, trip_id: str, people: int) -> None:
+		with self._lock:
+			entry = self._trips.get(trip_id.lower())
+			if entry is not None:
+				entry.request = {**entry.request, "adults": people}
 
 	def list_for(self, email: str) -> list[TripSummary]:
 		with self._lock:
@@ -510,6 +518,16 @@ class SupabaseTripStore:
 			},
 		)
 		response.raise_for_status()
+
+	def set_people(self, trip_id: str, people: int) -> None:
+		where = {"id": f"eq.{trip_id}"}
+		response = self._client.get("/trips", params={**where, "select": "request"})
+		response.raise_for_status()
+		rows = response.json()
+		if rows:
+			# Nothing else changes a saved request, so no other change can be lost here.
+			response = self._client.patch("/trips", params=where, json={"request": {**rows[0]["request"], "adults": people}})
+			response.raise_for_status()
 
 	def list_for(self, email: str) -> list[TripSummary]:
 		found: dict[str, TripSummary] = {}

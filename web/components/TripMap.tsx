@@ -27,6 +27,9 @@ import type { DaySelection, Trip } from "@/lib/trip";
 import { reducedMotion } from "@/lib/useFlash";
 import { isPhone } from "@/lib/useSheet";
 
+/** A place to sleep: one that was found, with its price, or one that is kept with the trip. */
+export type StayPin = { key: string; name: string; lat: number; lon: number; price?: string };
+
 export type Point = { lat: number; lon: number };
 
 type Props = {
@@ -43,6 +46,10 @@ type Props = {
   picking: boolean;
   picked: Point | null;
   onPick: (point: Point) => void;
+  stays: StayPin[];
+  hotStay: string | null;
+  onStay: (key: string) => void;
+  onHotStay: (key: string | null) => void;
 };
 
 /** How long the way down waits for the country to be drawn. */
@@ -57,6 +64,8 @@ type Loaded = {
   /** Starts where the map of the page before was, so the camera can come down from there. */
   fromAbove: boolean;
 };
+
+const BED = `<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5v15M3 16h18v4M21 16v-3a3 3 0 0 0-3-3h-7v6M7 12.5h.01"/></svg>`;
 
 /** Pixels to keep free around the pins, with room at the top for the photo above one. */
 function roomAround(covered: number): Padding {
@@ -100,7 +109,7 @@ function drawPin(element: HTMLElement, pin: Pin): void {
 }
 
 export default function TripMap(props: Props) {
-  const { trip, selected, activeKey, hotKey, onActivate, onHot, covered, picking, picked, onPick } = props;
+  const { trip, selected, activeKey, hotKey, onActivate, onHot, covered, picking, picked, onPick, stays, hotStay, onStay, onHotStay } = props;
   const boxRef = useRef<HTMLDivElement>(null);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [failed, setFailed] = useState(false);
@@ -114,6 +123,8 @@ export default function TripMap(props: Props) {
   });
   const point = useEffectEvent((key: string | null) => onHot(key));
   const pick = useEffectEvent(onPick);
+  const chooseStay = useEffectEvent(onStay);
+  const pointStay = useEffectEvent(onHotStay);
   // An empty trip has no pins to look at yet.
   const city = useEffectEvent(() => (allPins.length ? null : findCity(trip.destination)));
   const padding = useEffectEvent(() => roomAround(covered()));
@@ -359,6 +370,47 @@ export default function TripMap(props: Props) {
       essential: true,
     });
   }, [loaded, activeKey, selected]);
+
+  const stayMarkers = useRef(new Map<string, HTMLElement>());
+  /** Shows what was found together with the stops, to see how far apart they are. */
+  const lookAtStays = useEffectEvent((map: MapLibreMap) => {
+    const pins = [...allPins, ...stays.map(({ lat, lon }) => ({ lat, lon }) as Pin)];
+    cancelMove.current();
+    cancelMove.current = () => {};
+    returnTo(map as unknown as MapLike, pins, roomAround(covered()), reducedMotion());
+  });
+  useEffect(() => {
+    if (!loaded) return;
+    const made = stayMarkers.current;
+    const markers = stays.map((stay) => {
+      const element = document.createElement("button");
+      element.type = "button";
+      element.className = stay.price ? "pin-stay has-price" : "pin-stay";
+      element.setAttribute("aria-label", [stay.name, stay.price].filter(Boolean).join(", "));
+      const sign = document.createElement("span");
+      if (stay.price) sign.textContent = stay.price;
+      else sign.innerHTML = BED;
+      const name = document.createElement("b");
+      name.textContent = stay.name;
+      element.append(name, sign);
+      element.addEventListener("click", (event) => {
+        event.stopPropagation();
+        chooseStay(stay.key);
+      });
+      element.addEventListener("pointerenter", (event) => event.pointerType === "mouse" && pointStay(stay.key));
+      element.addEventListener("pointerleave", () => pointStay(null));
+      made.set(stay.key, element);
+      return new loaded.Marker({ element, anchor: "bottom" }).setLngLat([stay.lon, stay.lat]).addTo(loaded.map);
+    });
+    if (stays.some(({ price }) => price)) lookAtStays(loaded.map);
+    return () => {
+      for (const marker of markers) marker.remove();
+      made.clear();
+    };
+  }, [loaded, stays]);
+  useEffect(() => {
+    for (const [key, element] of stayMarkers.current) element.classList.toggle("is-hot", key === hotStay);
+  }, [loaded, stays, hotStay]);
 
   useEffect(() => {
     if (!loaded || !picking) return;

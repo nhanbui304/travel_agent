@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import { isOption } from "@/lib/dragPlaces";
 import { legUrl, WALK_KM } from "@/lib/directions";
 import type { EditOp } from "@/lib/edit";
+import type { DayBookings, DayLine, Mark } from "@/lib/extras";
 import {
   dayColor,
   dayPart,
@@ -22,6 +23,7 @@ import {
 } from "@/lib/trip";
 import { useFlash } from "@/lib/useFlash";
 import { formatWeather, type DayWeather } from "@/lib/weather";
+import { Icon, type Shape } from "./icons";
 import type { MenuItem } from "./Menu";
 import StopRow from "./StopRow";
 
@@ -37,6 +39,8 @@ type Props = {
   readOnly: boolean;
   /** Forecast by day number, for the days that have one. */
   weather?: Record<number, DayWeather>;
+  bookings?: { days: Record<number, DayBookings>; marks: Record<string, Mark[]> };
+  onBooking?: (id: string) => void;
   onToggle: (key: string) => void;
   onHot?: (key: string | null) => void;
   onMove?: (op: Extract<EditOp, { type: "move" }>) => void;
@@ -87,11 +91,25 @@ function Leg({ leg, pending, transport, from, to }: LegProps) {
   );
 }
 
+/** Bookings between the stops. They are no points on the way, so they have no number. */
+function BookedLines({ lines = [], onOpen }: { lines?: DayLine[]; onOpen?: (id: string) => void }) {
+  return lines.map(({ item, time, text }) => (
+    <button key={`${item.id} ${text}`} type="button" className={`day-line${item.pending ? " is-pending" : ""}`} onClick={() => onOpen?.(item.id)}>
+      <Icon of={item.kind as Shape} />
+      {time && <time>{time}</time>}
+      <span>
+        {text}
+        {item.pending && <small> (chưa đặt)</small>}
+      </span>
+    </button>
+  ));
+}
+
 // The rows stay still while dragging; a line shows where the stop will land.
 const still = () => null;
 
 export default function DayList(props: Props) {
-  const { trip, selected, activeKey, hotKey, busy, pending = false, readOnly, weather = {} } = props;
+  const { trip, selected, activeKey, hotKey, busy, pending = false, readOnly, weather = {}, bookings, onBooking } = props;
   const { onToggle, onHot, onMove, renderPanel, renderEnd } = props;
 
   const movesOf = (activity: Activity, day: Day, index: number): MenuItem[] => {
@@ -115,6 +133,7 @@ export default function DayList(props: Props) {
         if (selected !== "all" && day.day_number !== selected) return null;
         const date = formatDayDate(trip.startDate, day.day_number);
         const mapped = day.activities.some((activity) => activity.lat !== undefined);
+        const booked = bookings?.days[day.day_number];
         let part: string | undefined;
         return (
           <section
@@ -136,6 +155,16 @@ export default function DayList(props: Props) {
                 {warning}
               </p>
             ))}
+            {booked && booked.top.length > 0 && (
+              <div className="day-top">
+                <BookedLines lines={booked.top} onOpen={onBooking} />
+              </div>
+            )}
+            {day.activities.length === 0 && (booked?.before[""]?.length ?? 0) > 0 && (
+              <div className="day-top">
+                <BookedLines lines={booked?.before[""]} onOpen={onBooking} />
+              </div>
+            )}
             {day.activities.length === 0 && (
               <p className={readOnly ? "day-empty" : "day-empty is-open"}>
                 {readOnly ? "Ngày này chưa có điểm nào." : "Đường còn trống. Thêm nơi bạn muốn đi, thứ tự và giờ sửa sau cũng được."}
@@ -151,6 +180,7 @@ export default function DayList(props: Props) {
                     part = dayPart(activity.start_time) ?? part;
                     return (
                       <li key={activity.id}>
+                        <BookedLines lines={booked?.before[activity.id]} onOpen={onBooking} />
                         {part !== before && <p className="day-part">{part}</p>}
                         <StopRow
                           activity={activity}
@@ -162,6 +192,8 @@ export default function DayList(props: Props) {
                           readOnly={readOnly}
                           offMap={mapped && activity.lat === undefined}
                           moves={movesOf(activity, day, index)}
+                          marks={bookings?.marks[activity.id]}
+                          onBooking={onBooking}
                           onToggle={() => onToggle(activity.id)}
                           onHot={(hot) => onHot?.(hot ? activity.id : null)}
                         >
@@ -179,6 +211,11 @@ export default function DayList(props: Props) {
                       </li>
                     );
                   })}
+                  {booked?.before[""] && (
+                    <li>
+                      <BookedLines lines={booked.before[""]} onOpen={onBooking} />
+                    </li>
+                  )}
                 </ol>
               )}
             </SortableContext>

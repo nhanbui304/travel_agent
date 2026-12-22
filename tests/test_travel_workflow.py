@@ -51,7 +51,7 @@ def test_serpapi_results_are_normalized_without_network(monkeypatch):
 		date(2026, 9, 15),
 	)
 
-	assert results[0].airline == "Vietnam Airlines"
+	assert results[0].airlines == ["Vietnam Airlines"]
 	assert results[0].price == 1500000
 
 

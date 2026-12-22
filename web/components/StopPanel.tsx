@@ -16,9 +16,11 @@ type Props = {
   /** Show only what is already known about places. */
   savedOnly?: boolean;
   onEdit: (op: EditOp) => Promise<boolean>;
+  /** Writes down a table or ticket for this stop. */
+  onBook?: () => void;
 };
 
-export default function StopPanel({ activity, city, currency, busy, readOnly, savedOnly, onEdit }: Props) {
+export default function StopPanel({ activity, city, currency, busy, readOnly, savedOnly, onEdit, onBook }: Props) {
   const [chosen, setMode] = useState<"view" | "edit" | "replace">("view");
   const mode = readOnly ? "view" : chosen;
   const { id } = activity;
@@ -70,6 +72,11 @@ export default function StopPanel({ activity, city, currency, busy, readOnly, sa
           >
             {activity.locked ? "Mở khóa giờ" : "Khóa giờ"}
           </button>
+          {onBook && (
+            <button type="button" className="quiet" onClick={onBook}>
+              Ghi đặt chỗ
+            </button>
+          )}
           <button
             type="button"
             className="quiet danger"

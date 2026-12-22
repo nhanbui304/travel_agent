@@ -2,6 +2,7 @@
 
 import { useSortable } from "@dnd-kit/sortable";
 import type { ReactNode } from "react";
+import type { Mark } from "@/lib/extras";
 import { priceLines, type Money } from "@/lib/money";
 import { formatRating, mealName, photoUrl, placeName, planText, type Activity } from "@/lib/trip";
 import { useFlash } from "@/lib/useFlash";
@@ -21,13 +22,16 @@ type Props = {
   /** Say so when this stop is missing from a map that shows the others. */
   offMap: boolean;
   moves: MenuItem[];
+  /** Bookings made for this stop. */
+  marks?: Mark[];
+  onBooking?: (id: string) => void;
   onToggle: () => void;
   onHot: (hot: boolean) => void;
   /** What an open stop shows. */
   children?: ReactNode;
 };
 
-export default function StopRow({ activity, order, money, open, hot, disabled, readOnly, offMap, moves, onToggle, onHot, children }: Props) {
+export default function StopRow({ activity, order, money, open, hot, disabled, readOnly, offMap, moves, marks = [], onBooking, onToggle, onHot, children }: Props) {
   const { setNodeRef, setActivatorNodeRef, listeners, attributes, isDragging, isOver, activeIndex, index } =
     useSortable({ id: activity.id, disabled: { draggable: disabled || readOnly } });
   // Coming from above in the same day it lands after this stop, otherwise before it.
@@ -59,6 +63,17 @@ export default function StopRow({ activity, order, money, open, hot, disabled, r
         )}
         {activity.locked && <span>Đã khóa giờ</span>}
         {offMap && <span className="stop-off">Chưa có vị trí trên bản đồ</span>}
+        {marks.map(({ item, text, moved }) => (
+          <button
+            key={item.id}
+            type="button"
+            className={`booked${moved ? " is-moved" : ""}${item.pending ? " is-pending" : ""}`}
+            title={moved ? "Đặt cho ngày khác với ngày của điểm này" : undefined}
+            onClick={() => onBooking?.(item.id)}
+          >
+            {text}
+          </button>
+        ))}
       </p>
       {plan && (open || plainPlan) && <p className="stop-plan">{plan}</p>}
       {activity.note && <p className="stop-note">{activity.note}</p>}

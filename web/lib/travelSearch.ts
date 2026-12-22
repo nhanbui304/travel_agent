@@ -1,0 +1,154 @@
+import { call, type Answer } from "./api";
+import { middleOf, km } from "./airports";
+import { dateOfDay, type Draft } from "./extras";
+import { keyHeaders } from "./ownKeys";
+import type { Trip } from "./trip";
+
+export type StayFound = {
+  name: string;
+  lat?: number;
+  lon?: number;
+  rating?: number;
+  reviews?: number;
+  stars?: number;
+  per_night?: number;
+  total?: number;
+  currency: string;
+  check_in_time?: string;
+  check_out_time?: string;
+  thumbnail?: string;
+  link?: string;
+  amenities: string[];
+};
+export type FlightFound = {
+  numbers: string[];
+  airlines: string[];
+  from_place: string;
+  to_place: string;
+  start_date: string;
+  start_time: string;
+  end_date: string;
+  end_time: string;
+  minutes?: number;
+  via: string[];
+  price?: number;
+  currency: string;
+  logo?: string;
+  token?: string;
+};
+export type StayQuery = { check_in: string; check_out: string; people: number; area: string };
+export type FlightQuery = { departure: string; arrival: string; leave: string; back: string | null; people: number };
+
+// Each search costs the site something, so what was found stays for as long as the page is open.
+const found = new Map<string, object>();
+export const forgetSearches = () => found.clear();
+
+async function look<T extends object>(url: string, body: object): Promise<Answer<T>> {
+  const key = JSON.stringify([url, body]);
+  const known = found.get(key);
+  if (known) return { ok: true, body: known as T };
+  const answer = await call<T>("POST", url, body, keyHeaders());
+  if (answer.ok) found.set(key, answer.body);
+  return answer;
+}
+
+const path = (trip: string, what: string) => `/api/trips/${encodeURIComponent(trip)}/${what}`;
+export const findStays = (trip: string, query: StayQuery) => look<{ stays: StayFound[] }>(path(trip, "stays"), query);
+/** With the token of a flight there, the flights back that go with it. */
+export const findFlights = (trip: string, query: FlightQuery, token = "") =>
+  look<{ flights: FlightFound[] }>(path(trip, "flights"), { ...query, token });
+
+/** How far a stay is from the stops of the trip, on average, in a straight line. */
+export function kmToStops(trip: Trip, stay: StayFound): number | undefined {
+  if (stay.lat === undefined || stay.lon === undefined) return undefined;
+  const from = { lat: stay.lat, lon: stay.lon };
+  const stops = trip.days
+    .flatMap((day) => day.activities)
+    .flatMap(({ lat, lon }) => (lat !== undefined && lon !== undefined ? [{ lat, lon }] : []));
+  if (!stops.length) {
+    const middle = middleOf(trip);
+    return middle && km(from, middle);
+  }
+  return stops.reduce((sum, stop) => sum + km(from, stop), 0) / stops.length;
+}
+
+export type StayOrder = "near" | "price" | "rating";
+
+export function sortStays(trip: Trip, stays: StayFound[], order: StayOrder): StayFound[] {
+  // Fifty people saying 4,9 is less sure than a thousand saying 4,7.
+  const trust = ({ rating = 0, reviews = 0 }: StayFound) => (rating * reviews + 3.8 * 100) / (reviews + 100);
+  const worth = {
+    near: (stay: StayFound) => kmToStops(trip, stay) ?? Infinity,
+    price: (stay: StayFound) => stay.total ?? stay.per_night ?? Infinity,
+    rating: (stay: StayFound) => -trust(stay),
+  }[order];
+  return [...stays].sort((a, b) => worth(a) - worth(b));
+}
+
+/** Nights at the trip's place: from its first day to its last. */
+export function stayDates(trip: Trip): { check_in: string; check_out: string } {
+  const last = Math.max(2, trip.days.length);
+  return { check_in: dateOfDay(trip, 1) ?? "", check_out: dateOfDay(trip, last) ?? "" };
+}
+
+const defined = <T extends object>(fields: T): T =>
+  Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined && value !== "")) as T;
+
+export const stayDraft = (stay: StayFound, { check_in, check_out }: Pick<StayQuery, "check_in" | "check_out">): Draft =>
+  defined({
+    kind: "stay",
+    title: stay.name.slice(0, 200),
+    lat: stay.lat,
+    lon: stay.lon,
+    start_date: check_in,
+    start_time: stay.check_in_time,
+    end_date: check_out,
+    end_time: stay.check_out_time,
+    amount: stay.total,
+    currency: stay.total === undefined ? undefined : stay.currency,
+    link: /^https?:\/\/\S{1,980}$/.test(stay.link ?? "") ? stay.link : undefined,
+    pending: true,
+  });
+
+/** One booking for each way. The price is for both, so the way back says where it went. */
+export function flightDrafts(there: FlightFound, back?: FlightFound): Draft[] {
+  const draft = (flight: FlightFound, more: Partial<Draft>): Draft =>
+    defined({
+      kind: "flight",
+      title: [flight.numbers.join(", "), flight.airlines.join(", ")].filter(Boolean).join(" ").slice(0, 200) || "Chuyến bay",
+      from_place: flight.from_place,
+      to_place: flight.to_place,
+      start_date: flight.start_date,
+      start_time: flight.start_time,
+      end_date: flight.end_date === flight.start_date ? undefined : flight.end_date,
+      end_time: flight.end_time,
+      pending: true,
+      ...more,
+    });
+  const price = (back ?? there).price;
+  const paid = price === undefined ? {} : { amount: price, currency: there.currency };
+  if (!back) return [draft(there, paid)];
+  return [
+    draft(there, price === undefined ? {} : { ...paid, note: "Giá khứ hồi." }),
+    draft(back, price === undefined ? {} : { amount: 0, currency: there.currency, note: "Giá đã tính ở chuyến đi." }),
+  ];
+}
+
+export const googleHotels = (destination: string, { area, check_in, check_out }: Partial<StayQuery>) =>
+  `https://www.google.com/travel/search?${new URLSearchParams({
+    q: ["khách sạn", area, destination, check_in && check_out && `${check_in} đến ${check_out}`].filter(Boolean).join(" "),
+    hl: "vi",
+    gl: "vn",
+  })}`;
+
+export const googleFlights = ({ departure, arrival, leave, back, people }: FlightQuery) =>
+  `https://www.google.com/travel/flights?${new URLSearchParams({
+    q: `Flights from ${departure} to ${arrival} on ${leave}${back ? ` through ${back}` : " one way"} for ${people} adults`,
+    hl: "vi",
+    gl: "vn",
+    curr: "VND",
+  })}`;
+
+/** "2 giờ 5 phút" */
+export const formatMinutes = (minutes: number) =>
+  [minutes >= 60 && `${Math.floor(minutes / 60)} giờ`, minutes % 60 > 0 && `${minutes % 60} phút`].filter(Boolean).join(" ");

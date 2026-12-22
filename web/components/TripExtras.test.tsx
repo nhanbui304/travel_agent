@@ -1,0 +1,253 @@
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { Extra } from "@/lib/extras";
+import { forgetSearches } from "@/lib/travelSearch";
+import type { TripData } from "@/lib/trip";
+import TripEditor from "./TripEditor";
+
+const live = vi.hoisted(() => ({ news: (() => {}) as (version: number | null) => void }));
+const map = vi.hoisted(() => ({ props: {} as { stays: { key: string; price?: string }[]; onStay: (key: string) => void; onActivate: (key: string) => void } }));
+vi.mock("./TripMap", () => ({
+  default: (props: typeof map.props) => {
+    map.props = props;
+    return null;
+  },
+}));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("@/lib/useTripLive", () => ({
+  useTripLive: (_id: string, enabled: boolean, onNews: typeof live.news) => {
+    if (enabled) live.news = onNews;
+    return [];
+  },
+}));
+vi.mock("@/lib/supabase/session", () => ({
+  authHeaders: async () => ({ Authorization: "Bearer t" }),
+  currentUser: async () => ({ id: "u1", email: "me@x.com", name: "Minh" }),
+  signIn: vi.fn(),
+}));
+
+const trip = (role: "owner" | "view" = "owner"): TripData => ({
+  id: "t1",
+  version: 1,
+  access: { role, sign_in_to_edit: false },
+  request: { destination: "Vũng Tàu", start_date: "2027-01-05" },
+  itinerary: {
+    days: [
+      { day_number: 1, activities: [{ id: "a", title: "Hải đăng", location: "Hải đăng", start_time: "09:00", lat: 10.33, lon: 107.07 }] },
+      { day_number: 2, activities: [{ id: "b", title: "Bánh khọt", location: "Bánh khọt", start_time: "18:00", is_meal: true, price_min: 50000, price_max: 70000 }] },
+    ],
+  },
+});
+const STAY: Extra = {
+  id: "s", kind: "stay", title: "Nhà bà Tư", start_date: "2027-01-05", start_time: "14:00", end_date: "2027-01-06",
+  code: "ABC123", amount: 800_000, currency: "VND", lat: 10.34, lon: 107.08,
+};
+
+let answers: Record<string, { status?: number; body: object }[]>;
+let sent: { call: string; body: Record<string, unknown> }[];
+const sentTo = (call: string) => sent.filter((request) => request.call === call);
+
+beforeEach(() => {
+  forgetSearches();
+  answers = { "GET /extras": [{ body: { items: [STAY], people: 2 } }] };
+  sent = [];
+  localStorage.clear();
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    const call = `${init?.method ?? "GET"} ${url.replace("/api/trips/t1", "")}`;
+    sent.push({ call, body: init?.body ? JSON.parse(String(init.body)) : {} });
+    const queue = answers[call] ?? [];
+    const answer = (queue.length > 1 ? queue.shift() : queue[0]) ?? { status: 404, body: {} };
+    return new Response(JSON.stringify(answer.body), { status: answer.status ?? 200 });
+  }));
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+const tab = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+const type = (label: string | RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+it("shows bookings in their day and what the trip will cost", async () => {
+  render(<TripEditor original={trip()} />);
+  // 60.000 for the meal and half of 800.000 for the room.
+  const total = await screen.findByRole("button", { name: /Dự kiến/ });
+  expect(total.textContent).toContain("460.000đ");
+  expect(map.props.stays).toEqual([{ key: "s", name: "Nhà bà Tư", lat: 10.34, lon: 107.08 }]);
+
+  fireEvent.click(screen.getByRole("button", { name: /Nhận phòng/ }));
+  expect(screen.getByText("ABC123")).toBeTruthy();
+  expect(screen.getByText("800.000đ cả nhóm")).toBeTruthy();
+
+  tab("Chi phí");
+  expect(screen.getByText("Hải đăng", { selector: ".cost-missing *" })).toBeTruthy();
+});
+
+it("adds a booking and keeps the form when that fails", async () => {
+  render(<TripEditor original={trip()} />);
+  await screen.findByRole("button", { name: /Dự kiến/ });
+  tab("Đặt chỗ");
+  tab("Đã đặt rồi, tự ghi vào");
+  fireEvent.click(screen.getByLabelText("Máy bay"));
+  expect(screen.queryByLabelText("Địa chỉ")).toBeNull();
+  type("Số hiệu chuyến bay", "VN 655");
+  type("Đi từ", "SGN");
+  type("Ngày đi", "2027-01-05");
+  type(/^Link/, "vietnamairlines.com");
+  answers["POST /extras"] = [
+    { status: 503, body: { detail: "Chưa lưu được" } },
+    { status: 201, body: { items: [{ id: "f", kind: "flight", title: "VN 655", start_date: "2027-01-05" }] } },
+  ];
+  fireEvent.click(screen.getByText("Lưu"));
+  expect((await screen.findByRole("alert")).textContent).toBe("Chưa lưu được");
+  expect(screen.getByLabelText<HTMLInputElement>("Số hiệu chuyến bay").value).toBe("VN 655");
+  fireEvent.click(screen.getByText("Lưu"));
+  expect(await screen.findByText("VN 655", { selector: ".booking strong" })).toBeTruthy();
+  expect(sentTo("POST /extras")[1].body).toEqual({
+    items: [{ kind: "flight", title: "VN 655", from_place: "SGN", start_date: "2027-01-05", link: "https://vietnamairlines.com" }],
+  });
+});
+
+it("asks before it deletes a booking", async () => {
+  render(<TripEditor original={trip()} />);
+  await screen.findByRole("button", { name: /Dự kiến/ });
+  tab("Đặt chỗ");
+  fireEvent.click(screen.getByText("Nhà bà Tư", { selector: ".booking strong" }));
+  tab("Xóa");
+  expect(sentTo("DELETE /extras/s")).toEqual([]);
+  answers["DELETE /extras/s"] = [{ body: {} }];
+  tab("Xóa hẳn");
+  await waitFor(() => expect(document.querySelector(".booking")).toBeNull());
+});
+
+it("writes down a table for a stop of the plan", async () => {
+  render(<TripEditor original={trip()} />);
+  await screen.findByRole("button", { name: /Dự kiến/ });
+  tab("Ngày 2");
+  fireEvent.click(screen.getByText("Bánh khọt", { selector: ".stop-name" }));
+  tab("Ghi đặt chỗ");
+  const value = (label: string) => screen.getByLabelText<HTMLInputElement>(label).value;
+  expect([value("Tên"), value("Ngày"), value("Giờ"), value("Cho điểm nào trong lịch")]).toEqual(["Bánh khọt", "2027-01-06", "18:00", "b"]);
+  answers["POST /extras"] = [{ status: 201, body: { items: [{ id: "m", kind: "meal", title: "Bánh khọt", stop_id: "b", start_date: "2027-01-06", start_time: "18:00" }] } }];
+  fireEvent.click(screen.getByText("Lưu"));
+  await waitFor(() => expect(sentTo("POST /extras")).toHaveLength(1));
+  tab("Lịch trình");
+  expect(await screen.findByRole("button", { name: "Đã đặt" })).toBeTruthy();
+});
+
+it("changes the number of people and adds another cost", async () => {
+  render(<TripEditor original={trip()} />);
+  fireEvent.click(await screen.findByRole("button", { name: /Dự kiến/ }));
+  answers["PUT /people"] = [{ body: { people: 3 } }];
+  fireEvent.click(screen.getByLabelText("Thêm một người"));
+  expect(screen.getByText("3 người")).toBeTruthy();
+  await waitFor(() => expect(sentTo("PUT /people")[0].body).toEqual({ people: 3 }));
+  tab("Thêm khoản");
+  type("Khoản gì", "Taxi");
+  type("Bao nhiêu", "300000");
+  answers["POST /extras"] = [{ status: 201, body: { items: [{ id: "x", kind: "expense", title: "Taxi", amount: 300000, currency: "VND" }] } }];
+  fireEvent.click(screen.getByText("Lưu"));
+  expect(await screen.findByText("Taxi")).toBeTruthy();
+  expect(screen.getByText("Khoản khác")).toBeTruthy();
+});
+
+it("finds a room, shows it on the map and keeps it as not booked yet", async () => {
+  render(<TripEditor original={trip()} />);
+  await screen.findByRole("button", { name: /Dự kiến/ });
+  tab("Đặt chỗ");
+  tab("Tìm chỗ ở");
+  answers["POST /stays"] = [{ body: { stays: [
+    { name: "Xa", lat: 10.5, lon: 107.2, total: 900000, currency: "VND", amenities: [] },
+    { name: "Gần", lat: 10.331, lon: 107.071, total: 1500000, per_night: 1500000, currency: "VND", amenities: [], link: "https://gan.example" },
+  ] } }];
+  fireEvent.submit(screen.getByLabelText("Nhận phòng").closest("form")!);
+  await screen.findByRole("heading", { name: "Gần" });
+  expect(sentTo("POST /stays")[0].body).toEqual({ check_in: "2027-01-05", check_out: "2027-01-06", people: 2, area: "" });
+  const names = () => [...document.querySelectorAll(".stay h3")].map((heading) => heading.textContent);
+  expect(names()).toEqual(["Gần", "Xa"]);
+  expect(map.props.stays.map(({ key, price }) => [key, price])).toEqual([["Xa", "900k"], ["Gần", "1,5tr"]]);
+  tab("Rẻ nhất");
+  expect(names()).toEqual(["Xa", "Gần"]);
+  act(() => map.props.onStay("Gần"));
+  expect(document.querySelector(".stay.is-hot h3")!.textContent).toBe("Gần");
+
+  // Looking at the plan and back again does not lose what was found, or ask twice.
+  tab("Lịch trình");
+  tab("Đặt chỗ");
+  expect(names()).toEqual(["Xa", "Gần"]);
+
+  answers["POST /extras"] = [{ status: 201, body: { items: [{ id: "g", kind: "stay", title: "Gần", pending: true, start_date: "2027-01-05" }] } }];
+  tab("Đưa Gần vào chuyến");
+  expect(await screen.findByText("Chưa đặt")).toBeTruthy();
+  expect(sentTo("POST /extras")[0].body.items).toEqual([
+    { kind: "stay", title: "Gần", lat: 10.331, lon: 107.071, start_date: "2027-01-05", end_date: "2027-01-06", amount: 1500000, currency: "VND", link: "https://gan.example", pending: true },
+  ]);
+});
+
+it("picks a flight there, then one back, and keeps both", async () => {
+  const flight = (number: string, more = {}) => ({
+    numbers: [number], airlines: ["Vietnam Airlines"], from_place: "HAN", to_place: "SGN", start_date: "2027-01-05", start_time: "07:00",
+    end_date: "2027-01-05", end_time: "09:10", minutes: 130, via: [], price: 3_000_000, currency: "VND", ...more,
+  });
+  render(<TripEditor original={trip()} />);
+  await screen.findByRole("button", { name: /Dự kiến/ });
+  tab("Đặt chỗ");
+  tab("Tìm vé máy bay");
+  expect(screen.getByLabelText<HTMLSelectElement>("Đến").value).toBe("SGN");
+  answers["POST /flights"] = [{ body: { flights: [flight("VN 201", { token: "tok" })] } }, { body: { flights: [flight("VN 280")] } }];
+  fireEvent.submit(screen.getByLabelText("Ngày đi").closest("form")!);
+  fireEvent.click(await screen.findByRole("button", { name: /^Chọn: VN 201/ }));
+  await screen.findByText("Chọn chuyến về");
+  expect(sentTo("POST /flights").map(({ body }) => body.token)).toEqual(["", "tok"]);
+  answers["POST /extras"] = [{ status: 201, body: { items: [] } }];
+  fireEvent.click(screen.getByRole("button", { name: /^Đưa vào chuyến: VN 280/ }));
+  await waitFor(() => expect(sentTo("POST /extras")[0]?.body.items).toHaveLength(2));
+  expect(localStorage.getItem("home-airport")).toBe("HAN");
+});
+
+it("says when nothing could be asked and leaves the way to Google", async () => {
+  render(<TripEditor original={trip()} />);
+  await screen.findByRole("button", { name: /Dự kiến/ });
+  tab("Đặt chỗ");
+  tab("Tìm chỗ ở");
+  answers["POST /stays"] = [{ status: 503, body: { detail: "Chưa tìm được lúc này." } }];
+  fireEvent.submit(screen.getByLabelText("Nhận phòng").closest("form")!);
+  expect((await screen.findByRole("alert")).textContent).toBe("Chưa tìm được lúc này.");
+  expect(screen.getByText<HTMLAnchorElement>("Mở Google Hotels").href).toContain("google.com/travel");
+});
+
+it("keeps the plan working when bookings cannot be loaded", async () => {
+  answers["GET /extras"] = [{ status: 503, body: {} }, { body: { items: [STAY], people: 2 } }];
+  render(<TripEditor original={trip()} />);
+  tab("Chi phí");
+  await screen.findByRole("alert");
+  tab("Lịch trình");
+  expect(screen.queryByRole("button", { name: /Dự kiến/ })).toBeNull();
+  tab("Chi phí");
+  tab("Thử lại");
+  expect(await screen.findByText("Nhà bà Tư", { selector: ".costs *" })).toBeTruthy();
+});
+
+it("loads again when somebody else changed a booking", async () => {
+  render(<TripEditor original={trip()} />);
+  await screen.findByRole("button", { name: /Dự kiến/ });
+  answers["GET /extras"] = [{ body: { items: [{ ...STAY, title: "Nhà cô Ba" }], people: 2 } }];
+  await act(async () => live.news(null));
+  tab("Đặt chỗ");
+  expect(await screen.findByText("Nhà cô Ba", { selector: ".booking strong" })).toBeTruthy();
+});
+
+it("shows nothing of this to someone who may only look", async () => {
+  render(<TripEditor original={trip("view")} />);
+  expect(screen.queryByRole("button", { name: "Đặt chỗ" })).toBeNull();
+  await act(async () => {});
+  expect(sentTo("GET /extras")).toEqual([]);
+});
+
+it("goes back to the plan when a stop on the map is chosen", async () => {
+  render(<TripEditor original={trip()} />);
+  await screen.findByRole("button", { name: /Dự kiến/ });
+  tab("Chi phí");
+  act(() => map.props.onActivate("b"));
+  expect(within(screen.getByRole("navigation", { name: "Phần của chuyến đi" })).getByText("Lịch trình").closest("button")!.getAttribute("aria-current")).toBe("page");
+});

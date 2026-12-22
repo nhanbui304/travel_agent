@@ -1,6 +1,6 @@
 # Bookings, tickets and expected cost of a trip
 
-Date: 2026-12-23. Status: awaiting approval. No code yet.
+Date: 2026-12-23. Status: approved and built, together with finding rooms and flights.
 
 First of five parts agreed on 2026-12-23: **bookings and costs**, map filters, favourites, packing list, free limits. Each gets its own design.
 
@@ -22,7 +22,7 @@ Everything about a trip should be in one place, whether the AI planned it or the
 - Uploading files such as PDF tickets. A link can be saved.
 - Reading bookings from emails or photos.
 - Moving stops because of a booking. The user adjusts the day.
-- Pins on the map and lines in the `.ics` file for bookings. **[proposed]**
+- Pins on the map for bookings other than a room, and lines in the `.ics` file. **[proposed]**
 - Telling the assistant about bookings. It may suggest dinner at an hour that is already booked. **[proposed]**
 - A guide step about the new tabs. **[proposed]**
 
@@ -121,22 +121,40 @@ Form fields. Only the kind and the title are required.
 
 ## Server
 
-New table `trip_bookings`, in `docs/supabase_bookings.sql`, which the user runs once and may safely run again. Only the service key can reach it, like the other tables.
+New table `trip_extras`, in `docs/supabase_trip_extras.sql`, which is run once and may safely be run again. Only the service key can reach it, like the other tables.
 
 - Changing the kind of a booking drops the fields the new kind does not have.
-- One row per booking: id, trip id (deleted with the trip), kind, title, from, to, start and end date and time, address, code, amount (two decimals), currency, per person or not, stop id, link, note, and when it was created and changed.
+- One row per item: id, trip id (deleted with the trip), kind, and the rest as JSON, checked by the API: title, from, to, start and end date and time, address, position of a room, code, amount (two decimals), currency, per person or not, stop id, link, note, and `pending` for something chosen but not booked yet.
+- The packing list is kept in the same table, as rows of kind `packing`.
 - A line added in Chi phí is a row of kind `expense`. It never shows in Đặt chỗ or in a day.
 - A trigger announces a change on the trip's existing live channel, saying only that bookings changed.
 
 | Request | Does |
 |---|---|
-| `GET /api/trips/{id}/bookings` | All rows and the number of people |
-| `POST /api/trips/{id}/bookings` | Add one, answers with it |
-| `PUT /api/trips/{id}/bookings/{booking}` | Replace one |
-| `DELETE /api/trips/{id}/bookings/{booking}` | Delete one |
+| `GET /api/trips/{id}/extras` | All rows and the number of people |
+| `POST /api/trips/{id}/extras` | Add up to 60 at once, answers with them |
+| `PUT /api/trips/{id}/extras/{item}` | Replace one |
+| `DELETE /api/trips/{id}/extras/{item}` | Delete one |
 | `PUT /api/trips/{id}/people` | Change the number of people, kept as `adults` in the trip's request |
 
-Rules checked by the server: at most 100 rows per trip; amount from 0 to 1.000.000.000; currency is VND or the trip's; end is not before start; a booking is only found under its own trip; texts have a maximum length.
+Rules checked by the server: at most 300 rows per trip; amount from 0 to 1.000.000.000; currency is VND or the trip's; end is not before start; a booking is only found under its own trip; texts have a maximum length.
+
+## Finding a room or a flight
+
+Added on 2026-12-23. The search existed only in the LangGraph test workflow; the web app now uses the same `TravelSearchService`.
+
+- It lives in **Đặt chỗ**, because what is found becomes a booking there. The itinerary is not touched.
+- **Tìm chỗ ở** asks for dates (those of the trip), people and optionally a part of the city. The map shows the whole trip and a price at every room found, so one sees how far each is from the stops. The list can be ordered by distance to the stops, price or rating.
+- **Tìm vé máy bay** starts with the airport nearest to the trip and the one used last time. A return trip is chosen in two steps, there and back, because Google sells it that way. The price is for both ways and everybody; it is kept on the flight there.
+- **Đưa vào chuyến** saves it as "Chưa đặt", with a link. The app never books or pays. It counts in the expected cost.
+- Every search costs a SerpAPI credit (a return trip costs two), so results stay for as long as the page is open, and links to Google Hotels and Google Flights are always there and free.
+
+| Request | Does |
+|---|---|
+| `POST /api/trips/{id}/stays` | Rooms for a stay of 1 to 30 nights |
+| `POST /api/trips/{id}/flights` | Flights there, or with the token of one of them the flights back |
+
+Only for people who may edit the trip. Failures say nothing about the reason, because it can hold the key.
 
 ## When something goes wrong
 
