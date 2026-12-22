@@ -14,7 +14,6 @@ from travel_agent.models.place import Place
 from travel_agent.services.chat_service import ChatContext, ChatService, validate_image
 from travel_agent.services.places_store import InMemoryPlacesStore
 from travel_agent.models.trip_request import TripRequest
-from travel_agent.ui import forms as ui_forms
 
 
 class ScriptedLLM:
@@ -396,10 +395,6 @@ def test_place_question_with_none_coords_does_not_crash():
 	assert "Tạm được: Chưa rõ khoảng cách." in res.reply
 
 
-def test_trip_request_reexported_from_ui_forms():
-	assert ui_forms.TripRequest is TripRequest
-
-
 def test_tour_in_other_city_is_not_anchored_on_open_trip():
 	# Regression: a Huế tour uploaded while a Hà Nội trip is open must not be filtered
 	# by distance from Hà Nội.
@@ -478,3 +473,68 @@ def test_edit_trip_ignored_when_no_trip_open_and_empty_ops_clarifies():
 	res_empty = _service(llm_empty).handle("sửa giùm", None, ChatContext(req, it, []))
 	assert res_empty.payload is None
 	assert res_empty.reply == "Bạn muốn bỏ điểm nào?"
+
+
+def test_advise_on_place_skips_maps_lookup_and_returns_add_place_payload():
+	from datetime import date, time
+	from travel_agent.config.settings import Settings
+	from travel_agent.models.chat_schemas import PlaceAdvice
+	from travel_agent.models.itinerary import Itinerary, ItineraryActivity, ItineraryDay
+	from travel_agent.models.place import Place
+	from travel_agent.models.trip_request import TripRequest
+	from travel_agent.services.chat_service import ChatContext, ChatService
+	from travel_agent.services.places_store import InMemoryPlacesStore
+
+	class FakeLLM:
+		used_fallback = False
+
+		def run(self, prompt, schema, **kwargs):
+			assert schema is PlaceAdvice
+			return PlaceAdvice(
+				fit="good",
+				reason="Gần Bãi Dứa, hợp ăn tối ngày 2.",
+				day=2,
+				action="insert",
+				time="18:30",
+				replace_index=None,
+			)
+
+	class ExplodingMaps:
+		api_key = "k"
+
+		def lookup_place(self, *a, **k):
+			raise AssertionError("Should not call Google Maps when place is already resolved")
+
+	req = TripRequest(destination="Vũng Tàu", num_days=2, start_date=date(2026, 12, 20))
+	it = Itinerary(
+		start_date=date(2026, 12, 20),
+		days=[
+			ItineraryDay(1, activities=[ItineraryActivity(1, "Bãi Trước", start_time=time(8, 0), lat=10.345, lon=107.072)]),
+			ItineraryDay(2, activities=[ItineraryActivity(2, "Bãi Dứa", start_time=time(16, 0), lat=10.330, lon=107.070)]),
+		],
+	)
+	place = Place(
+		place_id="pid-bb",
+		name="Hải Sản Bờ Biển",
+		category="food",
+		city="Vũng Tàu",
+		lat=10.331,
+		lon=107.071,
+		rating=4.6,
+		reviews=1200,
+	)
+	svc = ChatService(
+		llm=FakeLLM(),
+		maps=ExplodingMaps(),
+		places_store=InMemoryPlacesStore(),
+		routing_factory=lambda: None,
+		config=Settings(),
+	)
+	res = svc.advise_on_place(place, ChatContext(request=req, itinerary=it, history=[]))
+	assert res.payload is not None
+	assert res.payload["type"] == "add_place"
+	assert res.payload["day"] == 2
+	assert res.payload["time"] == "18:30"
+	assert res.payload["place"]["place_id"] == "pid-bb"
+	assert "Hải Sản Bờ Biển" in res.reply
+	assert "Hợp" in res.reply

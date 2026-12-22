@@ -15,7 +15,7 @@ from travel_agent.services.trip_codec import (
 	request_from_dict,
 	request_to_dict,
 )
-from travel_agent.ui.forms import TripRequest
+from travel_agent.models.trip_request import TripRequest
 
 
 def test_request_round_trip():

@@ -1,4 +1,4 @@
-# Dependencies of the API service on Vercel. The Streamlit app uses ../requirements.txt.
+# Dependencies of the API service on Vercel.
 fastapi
 PyJWT[crypto]
 agno>=2.2.10

@@ -1,6 +1,6 @@
 """Make a trip one step at a time, keeping what each step found as plain JSON in between.
 
-The Streamlit app runs the same work in one go through TravelWorkflow.
+TravelWorkflow runs the same work in one go, for LangGraph Studio and scripts/measure_plan.py.
 """
 
 from collections.abc import Callable

@@ -20,7 +20,7 @@ from travel_agent.prompts.chat_prompts import (
 	MAX_TRIP_SUMMARY_CHARS,
 	trip_summary,
 )
-from travel_agent.ui.forms import TripRequest
+from travel_agent.models.trip_request import TripRequest
 
 
 def test_chat_intent_partial_json_validates():

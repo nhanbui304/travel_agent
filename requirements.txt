@@ -1,15 +1,5 @@
-streamlit[auth]>=1.45
-agno>=2.2.10
-openai
-tavily-python
-google-search-results
-icalendar
-python-dotenv
+# Everything for running and testing on your own computer. Vercel only installs src/requirements.txt.
+-r src/requirements.txt
+uvicorn
 pytest
-google-api-python-client
-google-auth-httplib2
-google-auth-oauthlib
-langgraph
-httpx
-trafilatura
 langgraph-cli[inmem]

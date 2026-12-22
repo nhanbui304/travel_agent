@@ -211,7 +211,7 @@ def test_failed_save_says_so_without_internals(api, monkeypatch):
 	assert "secret-host" not in response.text
 
 
-def test_streamlit_cannot_open_restricted_trips_or_change_web_trips(api):
+def test_saving_without_a_version_cannot_touch_restricted_or_web_trips(api):
 	assert api.store.get(api.trip(link="none")) is None
 	shared = api.trip()
 	itinerary = api.store.get(shared)[1]

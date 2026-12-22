@@ -7,30 +7,12 @@ load_dotenv()
 
 
 def _get_setting(name: str, default: str) -> str:
-	"""Read a setting: Streamlit secrets first (they can change while the app runs), then env."""
-	try:
-		import streamlit as st
-
-		value = st.secrets.get(name)
-		if value not in (None, ""):
-			return str(value)
-	except Exception:
-		pass
 	return os.getenv(name) or default
 
 
 def _get_setting_allow_empty(name: str, default: str) -> str:
 	"""Like _get_setting, but treats an explicitly empty value as disabled instead of missing."""
-	try:
-		import streamlit as st
-
-		if name in st.secrets and st.secrets.get(name) is not None:
-			return str(st.secrets.get(name))
-	except Exception:
-		pass
-	if name in os.environ:
-		return os.environ[name]
-	return default
+	return os.environ.get(name, default)
 
 
 def _get_bool(name: str, default: bool) -> bool:
@@ -72,7 +54,6 @@ class Settings:
 	llm_plan_timeout: float = 60
 	llm_fallback_timeout: float = 180
 	ollama_model: str = "llama3.2:3b"
-	google_calendar_timezone: str = "Asia/Ho_Chi_Minh"
 	ors_api_key: str = ""
 
 	# Server-side keys used for the free trial. Never rendered in the UI.
@@ -91,9 +72,6 @@ class Settings:
 
 	# Dev/test mode: let any visitor use server keys without login (daily global cap still applies).
 	open_access: bool = False
-
-	# Flights, hotels and Google Calendar are still experimental.
-	enable_experimental: bool = False
 
 	@property
 	def trial_available(self) -> bool:
@@ -127,7 +105,7 @@ class Settings:
 
 	@classmethod
 	def load(cls) -> "Settings":
-		"""Build settings from the current secrets/env. Cheap; call it on every app rerun."""
+		"""Build settings from the environment."""
 		tavily_api_key = _get_setting("TAVILY_API_KEY", "")
 		serpapi_api_key = _get_setting("SERPAPI_API_KEY", "")
 		return cls(
@@ -143,7 +121,6 @@ class Settings:
 			llm_plan_timeout=float(_get_setting("LLM_PLAN_TIMEOUT", "60")),
 			llm_fallback_timeout=float(_get_setting("LLM_FALLBACK_TIMEOUT", "180")),
 			ollama_model=_get_setting("OLLAMA_MODEL", "llama3.2:3b"),
-			google_calendar_timezone=_get_setting("GOOGLE_CALENDAR_TIMEZONE", "Asia/Ho_Chi_Minh"),
 			ors_api_key=_get_setting("ORS_API_KEY", ""),
 			trial_llm_api_key=_get_setting("TRIAL_LLM_API_KEY", ""),
 			trial_llm_model=_get_setting("TRIAL_LLM_MODEL", DEFAULT_MODEL),
@@ -156,10 +133,8 @@ class Settings:
 			supabase_url=_get_setting("SUPABASE_URL", ""),
 			supabase_key=_get_setting("SUPABASE_SERVICE_KEY", ""),
 			open_access=_get_bool("OPEN_ACCESS", False),
-			enable_experimental=_get_bool("ENABLE_EXPERIMENTAL", False),
 		)
 
 
-# Snapshot for non-UI callers (CLI, LangGraph dev server, defaults). The Streamlit app
-# calls Settings.load() on every rerun so secret changes apply without a reboot.
+# Snapshot for the LangGraph dev server and for defaults. The API loads its own.
 settings = Settings.load()

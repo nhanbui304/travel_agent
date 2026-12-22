@@ -1,99 +1,54 @@
-# Design decisions
+# Các quyết định thiết kế
 
-Tài liệu này giải thích các lựa chọn thiết kế chính của AI Travel Planner và phạm vi hiện tại của project.
+Tài liệu này ghi lý do đằng sau các lựa chọn chính. Cách từng bước chạy nằm ở [workflow.md](workflow.md), phần giao diện nằm ở [web/DESIGN.md](../web/DESIGN.md).
 
-## Mục tiêu thiết kế
+## Next.js và FastAPI, chung một tên miền
 
-Project hướng tới một trợ lý lập kế hoạch du lịch có thể chạy local dễ dàng, tạo itinerary thực dụng bằng tiếng Việt và cung cấp đầu ra có thể dùng ngay trong ứng dụng calendar. Kiến trúc ưu tiên các module nhỏ, có thể kiểm thử độc lập và thay thế provider khi cần.
+App ban đầu viết bằng Streamlit. Kéo thả, bản đồ và nhiều người cùng sửa đều vướng, vì Streamlit chạy lại cả trang sau mỗi thao tác. Bản hiện tại tách giao diện sang Next.js và giữ phần lập lịch bằng Python sau FastAPI.
 
-## Vì sao dùng LangGraph
+Vercel chạy cả hai từ một repo ([vercel.json](../vercel.json)). Web gọi `/api/...` trên cùng tên miền, nên không cần cấu hình CORS.
 
-Workflow có nhiều bước phụ thuộc tuần tự và có hai nhánh tùy chọn là flight và hotel. LangGraph phù hợp vì biểu diễn được:
+## Trình duyệt không đụng thẳng vào database
 
-- thứ tự `research -> fetch_sources -> plan_itinerary`;
-- nhánh điều kiện theo lựa chọn của người dùng;
-- state chung giữa các node;
-- khả năng quan sát từng node khi chạy LangGraph local;
-- khả năng mở rộng thêm retry, checkpoint hoặc human-in-the-loop sau này.
+Các bảng của Supabase bật row level security và chỉ máy chủ có quyền đọc, ghi bằng `SUPABASE_SERVICE_KEY`. Trình duyệt chỉ dùng Supabase để đăng nhập và nghe tin báo chuyến vừa thay đổi; nội dung chuyến luôn đi qua API, nơi kiểm tra quyền xem và quyền sửa.
 
-Streamlit vẫn là UI chính vì phù hợp với một ứng dụng Python nhỏ và cho phép lặp nhanh trên form, session state và file download. LangGraph không thay thế UI; nó giữ trách nhiệm điều phối workflow.
+## Lập lịch thành nhiều lần gọi ngắn
 
-## Vì sao tách Researcher và Planner
+Một lần lập lịch có thể lâu hơn giới hạn 300 giây của Vercel. Thay vì thêm một hàng đợi riêng, trình duyệt gọi từng bước và Supabase giữ tiến độ. Đổi lại, lịch chỉ chạy tiếp khi có trang đang mở.
 
-Researcher và Planner có hai trách nhiệm khác nhau:
+## Số phiên bản thay cho khóa
 
-- **Researcher** tìm dữ liệu, nguồn tham khảo và thông tin có thể kiểm chứng.
-- **Planner** biến dữ liệu đó thành lịch trình theo số ngày, giờ và sở thích người dùng.
+Mỗi chuyến có một số phiên bản. Trang chỉ gửi thao tác, API áp thao tác đó lên bản mới nhất rồi lưu nếu số phiên bản chưa đổi; nếu vừa đổi thì làm lại. Cách này đơn giản hơn sửa đồng thời kiểu Google Docs, và đủ dùng cho một nhóm bạn cùng sửa lịch.
 
-Tách hai agent giúp prompt ngắn gọn hơn, dễ debug hơn và cho phép thay đổi cách nghiên cứu mà không làm thay đổi quy tắc tạo itinerary.
+## AI trả về dữ liệu có khuôn, code kiểm tra lại
 
-## Vì sao dùng SerpAPI
+AI trả JSON theo model Pydantic. Tọa độ, đánh giá và giờ mở cửa lấy từ danh mục địa điểm, không để AI tự viết. Giờ giấc và quãng đường do code tính, nên sửa tay và sửa qua trợ lý cho kết quả như nhau.
 
-SerpAPI cung cấp một lớp truy cập thống nhất cho tìm kiếm web, chuyến bay và khách sạn. Project dùng nó cho dữ liệu bên ngoài thay vì để LLM tự suy đoán thông tin hiện tại. Kết quả vẫn được xem là dữ liệu tham khảo; Planner được yêu cầu giữ URL nguồn và không bịa thông tin availability.
+Trợ lý chỉ đề xuất thay đổi. Lịch chỉ đổi khi người dùng đồng ý.
 
-Flight và hotel là optional để đường chạy cơ bản chỉ cần nghiên cứu điểm đến. Điều này giảm chi phí, thời gian chờ và số API call khi người dùng chỉ muốn itinerary.
+## Danh mục địa điểm dùng chung
 
-## Vì sao fetch thêm nội dung web
+SerpAPI giới hạn số lượt mỗi tháng, nên địa điểm tìm được đều lưu vào Supabase và dùng lại cho mọi người. Ảnh và đánh giá cũng chỉ tải một lần cho mỗi địa điểm. Việc tải mới mặc định tắt (`LIVE_PLACE_DETAILS`), nên nhiều địa điểm chỉ có số sao mà chưa có bài đánh giá; app nói rõ điều đó và dẫn sang Google Maps.
 
-Snippet từ công cụ tìm kiếm thường ngắn. Bước `fetch_sources` lấy nội dung chính từ một số URL công khai bằng `trafilatura` để Planner có thêm ngữ cảnh cụ thể.
+## Key riêng không lưu ở máy chủ
 
-Bước này có giới hạn có chủ ý:
+Key người dùng nhập nằm trong trình duyệt và được gửi kèm từng lần gọi. Địa chỉ của nhà cung cấp AI được cố định, để không ai khiến máy chủ gửi yêu cầu tới nơi khác.
 
-- tối đa 5 URL;
-- timeout 10 giây mỗi URL;
-- chỉ HTTP/HTTPS;
-- bỏ qua localhost và IP private;
-- lỗi từng trang không làm mất toàn bộ kết quả nghiên cứu.
+## Chuyến mẫu không cần tài khoản
 
-Các giới hạn này giữ context và thời gian chạy trong mức kiểm soát. Nếu deploy public, cần bổ sung SSRF protection, domain allowlist, cache và giới hạn request theo user.
+`/demo` dùng dữ liệu đóng gói sẵn, không gọi AI hay SerpAPI. Bản sửa chỉ nằm trên trình duyệt.
 
-## Vì sao output hiện tại là Markdown-like text
+## Các phần trong code
 
-Planner hiện được hướng dẫn trả về heading ngày và dòng hoạt động có giờ, sau đó `itinerary_service.py` parse thành model `Itinerary`. Cách này dễ đọc khi debug và tương thích với output của nhiều LLM.
+- `web/app`, `web/components`, `web/lib`: trang, thành phần giao diện, và phần tính toán không dính giao diện.
+- `api/`: nhận yêu cầu, kiểm tra đăng nhập và quyền.
+- `workflows/`: các bước lập lịch.
+- `services/`: tìm kiếm, địa điểm, đường đi, sửa lịch, lưu trữ.
+- `models/`, `prompts/`: kiểu dữ liệu và câu lệnh cho AI.
 
-Đây là lựa chọn thực dụng cho phiên bản hiện tại, nhưng có giới hạn: text parser khó bảo đảm tuyệt đối schema, không trùng địa điểm và không chồng thời gian. Hướng nâng cấp phù hợp là yêu cầu structured output bằng JSON/Pydantic rồi validate trước khi xuất calendar.
+## Giới hạn hiện tại
 
-## Vì sao ICS dùng mỗi hoạt động một event
-
-Một event cho từng hoạt động giúp người dùng:
-
-- xem lịch theo timeline;
-- chỉnh sửa hoặc xóa từng hoạt động;
-- đồng bộ tốt hơn với Google Calendar, Apple Calendar và Outlook.
-
-Nếu hoạt động có giờ, thời gian kết thúc lấy theo hoạt động kế tiếp; hoạt động cuối mặc định dài một giờ. Ngày không có giờ được dùng một event cả ngày để không làm mất thông tin itinerary.
-
-## Google Calendar chỉ dành cho local
-
-OAuth hiện tại dùng `InstalledAppFlow` và lưu `token.json`, phù hợp với một user chạy local. Cách này không phù hợp khi public vì token không được tách theo user và redirect dùng local server.
-
-Khi cần deploy public, thiết kế nên chuyển sang OAuth Web Application với redirect URI public, token storage riêng cho từng user, refresh token an toàn và cơ chế xóa/revoke quyền. Trong lúc đó, file `.ics` là phương án export an toàn và đơn giản hơn.
-
-## Cấu hình LLM
-
-Agent dùng `OpenAIChat` với `LLM_BASE_URL`, nên không khóa cứng vào một nhà cung cấp. OpenRouter là cấu hình mặc định; Ollama được giữ như lựa chọn local.
-
-Provider abstraction, retry/fallback model và structured output chưa được tách thành module riêng trong phiên bản hiện tại. Đây là các bước tiếp theo khi cần tăng độ ổn định trong môi trường public.
-
-## Ranh giới module
-
-- `agents/`: khai báo agent và model.
-- `workflows/`: graph và điều phối state.
-- `services/`: tìm kiếm, fetch web, parser và calendar integration.
-- `models/`: các model dữ liệu dùng giữa các lớp.
-- `ui/`: form, session state và Streamlit rendering.
-- `prompts/`: prompt riêng cho research và planning.
-
-Ranh giới này giữ logic nghiệp vụ khỏi Streamlit và giúp test service/workflow mà không cần mở trình duyệt.
-
-## Trade-offs hiện tại
-
-Project ưu tiên khả năng chạy được và dễ đọc hơn các yêu cầu production như queue, database, auth và distributed tracing. Vì vậy:
-
-- state chỉ tồn tại trong lần chạy/session hiện tại;
-- chưa có cache research hoặc fetch web;
-- retry provider còn hạn chế;
-- chưa có rate limiting hoặc authentication cho public app;
-- Google OAuth chưa hỗ trợ multi-user public.
-
-Những giới hạn này nên được xử lý trước khi dùng app ở quy mô lớn hoặc với dữ liệu người dùng nhạy cảm.
+- Chỉ lập lịch trong Việt Nam, mỗi chuyến một thành phố.
+- Chưa tìm chuyến bay và khách sạn trên web.
+- Chuyến cũ không tự xóa.
+- Dự báo thời tiết dùng gói miễn phí của Open-Meteo, chỉ dành cho mục đích phi thương mại.

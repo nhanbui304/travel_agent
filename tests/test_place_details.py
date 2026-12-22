@@ -5,7 +5,6 @@ from travel_agent.services.place_details import (
 	fetch_place_details,
 	parse_place_details_response,
 )
-from travel_agent.ui.trip_board import render_place_detail_error_html, render_place_detail_html
 
 
 FOOD_FIXTURE = {
@@ -111,7 +110,7 @@ class _FakeSummaryLLM:
 		return SightSummary(description=self.text)
 
 
-def test_parse_and_render_food_fixture_caps_escapes_and_no_llm():
+def test_parse_food_fixture_without_llm():
 	clear_place_details_cache()
 	maps = _FakeDetailsMaps(primary=FOOD_FIXTURE)
 	details = fetch_place_details(
@@ -133,42 +132,6 @@ def test_parse_and_render_food_fixture_caps_escapes_and_no_llm():
 	assert len(details.reviews) == 3
 	assert details.reviews[0].author_first_name == "Minh"
 	assert all("javascript:" not in u for u in details.photos)
-
-	# Food rendering: no repeated card header, starts with photos (capped 4), keeps price level, 3 reviews, escapes XSS, lazy-loads.
-	rendered = render_place_detail_html(details, is_food=True, price_text="~50–80k/người · ước tính")
-	assert rendered.startswith('<div class="tb-detail-content"><div class="tb-detail-photos">')
-	assert "tb-detail-title" not in rendered
-	assert "tb-detail-price\"" not in rendered
-	assert "★ 4.3 (3.2k)" not in rendered
-	assert "Mức giá: ₫₫" in rendered
-	assert rendered.count('class="tb-detail-photo"') == 4
-	assert rendered.count('class="tb-rev"') == 3
-	assert "Bánh khọt tôm" in rendered
-	assert "50.000đ" in rendered
-	assert "Xem menu" in rendered
-	assert "Xem thêm" in rendered
-	assert "hidden>Xem thêm</button>" in rendered
-	assert "Mở trên Google Maps" in rendered
-	assert 'loading="lazy"' in rendered
-	assert 'referrerpolicy="no-referrer"' in rendered
-	assert "<script>alert(1)</script>" not in rendered
-	assert "&lt;script&gt;alert(1)&lt;/script&gt;" in rendered
-	assert "<b>Rất ngon</b>" not in rendered
-	assert "javascript:alert(1)" not in rendered
-	assert "tóm tắt tự động" not in rendered
-
-	# Menu URL without highlight items renders "Xem menu" link without inventing items.
-	no_items = {**details.__dict__, "menu_highlights": []}
-	rendered_link_only = render_place_detail_html(no_items, is_food=True)
-	assert "Menu nổi bật" not in rendered_link_only
-	assert 'href="https://menu.example.com/banh-khot"' in rendered_link_only
-	assert "Xem menu" in rendered_link_only
-
-	# Unsafe non-https Maps/menu URLs are dropped.
-	unsafe_links = {**details.__dict__, "maps_url": "http://insecure.example/map", "menu_url": "javascript:bad()"}
-	rendered_unsafe = render_place_detail_html(unsafe_links, is_food=True)
-	assert "insecure.example" not in rendered_unsafe
-	assert "javascript:bad()" not in rendered_unsafe
 
 
 def test_sight_fallback_engines_auto_summary_and_cache_behavior():
@@ -209,14 +172,6 @@ def test_sight_fallback_engines_auto_summary_and_cache_behavior():
 	assert [c[0] for c in maps.calls] == ["details", "reviews", "photos"]
 	assert llm.calls == 1
 
-	rendered = render_place_detail_html(d1, is_food=False, price_text="Vé ~15k · ước tính")
-	assert rendered.startswith('<div class="tb-detail-content"><div class="tb-detail-photos">')
-	assert "(tóm tắt tự động)" in rendered
-	assert rendered.count('class="tb-detail-photo"') == 6
-	assert rendered.count('class="tb-rev"') == 2
-	assert "tb-detail-title" not in rendered
-	assert "Vé Vé" not in rendered
-
 	# Second open hits cache immediately without extra Maps or LLM calls.
 	d2 = fetch_place_details(
 		"pid-bach-dinh",
@@ -231,7 +186,7 @@ def test_sight_fallback_engines_auto_summary_and_cache_behavior():
 	assert llm.calls == 1
 
 
-def test_place_details_failure_is_not_cached_and_renders_retry():
+def test_place_details_failure_is_not_cached():
 	maps = _FakeDetailsMaps(primary=FOOD_FIXTURE, fail_times=1)
 	cache = {}
 
@@ -250,10 +205,6 @@ def test_place_details_failure_is_not_cached_and_renders_retry():
 	assert "pid-bk-vs" in cache
 	assert len(maps.calls) == 2
 
-	err_html = render_place_detail_error_html()
-	assert "Không tải được thông tin địa điểm này" in err_html
-	assert "Thử lại" in err_html
-
 
 def test_parse_place_details_rejects_missing_place_results():
 	try:
@@ -261,92 +212,6 @@ def test_parse_place_details_rejects_missing_place_results():
 		raise AssertionError("Expected PlaceDetailsError")
 	except PlaceDetailsError:
 		pass
-
-
-def test_handle_board_event_open_and_close_place_detail(monkeypatch):
-	from datetime import date, time
-	from streamlit.util import AttributeDictionary
-	from travel_agent.config.settings import Settings
-	from travel_agent.models.itinerary import Itinerary, ItineraryActivity, ItineraryDay
-	from travel_agent.models.trip_request import TripRequest
-	from travel_agent.services.places_store import InMemoryPlacesStore
-	from travel_agent.services.trip_store import InMemoryTripStore
-	from travel_agent.ui import streamlit_app
-
-	fake_state = AttributeDictionary({"selected_day": 1})
-	monkeypatch.setattr(streamlit_app.st, "session_state", fake_state)
-	req = TripRequest(destination="Vũng Tàu", num_days=1, start_date=date(2026, 12, 20))
-	it = Itinerary(
-		start_date=date(2026, 12, 20),
-		days=[ItineraryDay(1, activities=[ItineraryActivity(1, "Bánh khọt", start_time=time(7, 30), place_id="pid-bk-vs", category="food", is_meal=True)])],
-	)
-	store = InMemoryTripStore()
-	places_store = InMemoryPlacesStore()
-
-	def fake_fetch(pid, **kwargs):
-		return parse_place_details_response(FOOD_FIXTURE, category="food", destination="Vũng Tàu", is_meal=True)
-
-	monkeypatch.setattr(streamlit_app, "fetch_place_details", fake_fetch)
-
-	open_ev = {
-		"id": "ev-pd-1",
-		"type": "open_place_detail",
-		"request_key": "rk-1",
-		"place_id": "pid-bk-vs",
-		"name": "Bánh Khọt Gốc Vú Sữa",
-		"category": "food",
-		"is_meal": True,
-		"price_text": "~50k/người · ước tính",
-		"selected_day": 1,
-	}
-	assert streamlit_app.handle_board_event(
-		open_ev,
-		it,
-		req,
-		catalog=[],
-		search_result=None,
-		run_settings=Settings(),
-		routing_factory=lambda: None,
-		trip_id=None,
-		trip_store=store,
-		places_store=places_store,
-	) is True
-	assert fake_state["board_place_detail"]["status"] == "ready"
-	assert fake_state["board_place_detail"]["request_key"] == "rk-1"
-	assert fake_state["board_place_detail"]["is_food"] is True
-
-	# Error path sets error state.
-	monkeypatch.setattr(streamlit_app, "fetch_place_details", lambda *a, **k: (_ for _ in ()).throw(PlaceDetailsError("down")))
-	err_ev = {**open_ev, "id": "ev-pd-2", "request_key": "rk-2"}
-	assert streamlit_app.handle_board_event(
-		err_ev,
-		it,
-		req,
-		catalog=[],
-		search_result=None,
-		run_settings=Settings(),
-		routing_factory=lambda: None,
-		trip_id=None,
-		trip_store=store,
-		places_store=places_store,
-	) is True
-	assert fake_state["board_place_detail"] == {"request_key": "rk-2", "status": "error"}
-
-	# Close clears detail state.
-	close_ev = {"id": "ev-pd-3", "type": "close_place_detail", "selected_day": 1}
-	assert streamlit_app.handle_board_event(
-		close_ev,
-		it,
-		req,
-		catalog=[],
-		search_result=None,
-		run_settings=Settings(),
-		routing_factory=lambda: None,
-		trip_id=None,
-		trip_store=store,
-		places_store=places_store,
-	) is True
-	assert fake_state["board_place_detail"] is None
 
 
 def test_hours_collapsing_and_holiday_note_stripping():
@@ -379,20 +244,6 @@ def test_hours_collapsing_and_holiday_note_stripping():
 	assert summary2 == "07:00–20:00, T7–CN đến 21:00"
 	assert all("Lễ" not in line for line in cleaned2)
 
-	rendered = render_place_detail_html(
-		{
-			"name": "Quán Test",
-			"hours": weekend_later,
-			"photos": [],
-			"reviews": [],
-		},
-		is_food=True,
-	)
-	assert "07:00–20:00, T7–CN đến 21:00" in rendered
-	assert "<details" in rendered
-	assert "Xem giờ từng ngày" in rendered
-	assert "Lễ có thể thay đổi" not in rendered
-
 
 def test_sized_photo_urls_used_for_strip_full_size_for_lightbox():
 	from travel_agent.services.place_details import sized_photo_url
@@ -403,13 +254,6 @@ def test_sized_photo_urls_used_for_strip_full_size_for_lightbox():
 	assert sized_photo_url(full_google) == "https://lh3.googleusercontent.com/p/AF1QipTest=w480-h320-k-no"
 	assert sized_photo_url(no_suffix_google) == "https://lh5.googleusercontent.com/p/AF1QipBare=w480-h320-k-no"
 	assert sized_photo_url(other) == other
-
-	rendered = render_place_detail_html(
-		{"name": "Bạch Dinh", "photos": [full_google, other], "reviews": []},
-		is_food=False,
-	)
-	assert 'src="https://lh3.googleusercontent.com/p/AF1QipTest=w480-h320-k-no"' in rendered
-	assert f'data-full-src="{full_google}"' in rendered
 
 
 def test_menu_parsed_for_non_food_category_and_concurrent_fallback_fetch():

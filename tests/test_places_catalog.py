@@ -14,8 +14,6 @@ from travel_agent.services.itinerary_service import (
 )
 from travel_agent.services.maps_search_service import MapsSearchService
 from travel_agent.services.places_store import InMemoryPlacesStore, SupabasePlacesStore
-from travel_agent.ui.streamlit_app import STEP_LABELS
-from travel_agent.ui.trip_board import _format_rating
 from travel_agent.workflows import travel_graph
 from travel_agent.workflows.travel_graph import TravelGraph
 import httpx
@@ -383,16 +381,6 @@ def test_optimize_routes_geocodes_only_activities_without_coords(monkeypatch):
 
 	assert geocoded == ["Quán mới"]
 	assert len(result["itinerary"].days[0].legs) == 1
-
-
-# ---------- AC8: UI helpers ----------
-
-def test_ui_step_label_and_rating_format():
-	assert STEP_LABELS["collect_places"] == "Đã lấy danh sách địa điểm từ Google Maps"
-	assert _format_rating(4.5, 1200) == "★ 4.5 (1.2k)"
-	assert _format_rating(4.8, 350) == "★ 4.8 (350)"
-	assert _format_rating(4.3, None) == "★ 4.3"
-	assert _format_rating(None, 500) == ""
 
 
 def test_graph_routes_all_branches_through_collect_places_before_plan():

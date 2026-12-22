@@ -88,7 +88,6 @@ class SupabaseQuotaStore:
 	"""Talks to Supabase's REST API (PostgREST) directly with httpx.
 
 	Uses the SQL functions in docs/supabase_quota.sql so check-and-increment is atomic.
-	Avoids the supabase-py package, whose dependency tree conflicted on Streamlit Cloud.
 	"""
 
 	def __init__(self, url: str, key: str, timeout: float = 10.0) -> None:

@@ -409,7 +409,7 @@ class SupabaseTripStore:
 		if not rows:
 			return None
 		row = rows[0]
-		# The Streamlit app cannot tell who is asking, so it never opens a restricted trip.
+		# This cannot tell who is asking, so it never opens a restricted trip.
 		if row.get("link_access") == "none":
 			return None
 		loaded = (
