@@ -176,7 +176,12 @@ khai OAuth Web riêng cho từng user.
 
 ## Bản web mới (đang làm)
 
-Giao diện Next.js trong `web/`, API FastAPI trong `src/travel_agent/api/`. Hiện xem và sửa tay được chuyến đã lưu (bản sửa chỉ nằm trên trình duyệt); bản Streamlit vẫn là bản chính.
+Giao diện Next.js trong `web/`, API FastAPI trong `src/travel_agent/api/`. Bản Streamlit vẫn là bản chính. Đã có trên bản web:
+
+- Trang chủ (`/`): lập lịch mới, hoặc gửi ảnh / dán chữ lịch của công ty tour. Cần đăng nhập. Lập lịch tính vào lượt miễn phí mỗi tuần, đọc lịch tour thì không.
+- `/new/<id>`: tiến độ lập lịch. Mỗi lần gọi API chỉ làm một bước nên không vượt 300 giây của Vercel; đóng trang rồi mở lại thì làm tiếp.
+- `/trip/<id>`: xem, sửa tay, chia sẻ và sửa chung. `/trips`: chuyến của tôi, chuyến được mời, xóa chuyến.
+- `/demo`: chuyến mẫu, không cần đăng nhập, không gọi AI hay SerpAPI. Bản sửa chỉ nằm trên trình duyệt.
 
 Chạy ở máy, mỗi khối một cửa sổ:
 
@@ -196,6 +201,7 @@ Mở `http://localhost:3000/trip/<id chuyến>`. Link cũ dạng `/?trip=<id>` c
 | Biến | Dùng ở |
 |---|---|
 | `SUPABASE_URL`, `SUPABASE_SERVICE_KEY` | API |
+| Khóa AI, `TAVILY_API_KEY`, `SERPAPI_API_KEY` | API, để lập lịch và đọc lịch tour (giống bản Streamlit) |
 | `ORS_API_KEY` | API, để tính đường đi khi sửa lịch; thiếu thì ước lượng theo khoảng cách |
 | `LIVE_PLACE_DETAILS=true` | API, cho phép tải ảnh và đánh giá từ SerpAPI (mặc định tắt) |
 | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Web, để bật đăng nhập (xem `web/.env.example`) |
@@ -203,6 +209,8 @@ Mở `http://localhost:3000/trip/<id chuyến>`. Link cũ dạng `/?trip=<id>` c
 Trước khi bật `LIVE_PLACE_DETAILS`, chạy `docs/supabase_place_details.sql` một lần trong Supabase. Mỗi địa điểm chỉ tốn lượt SerpAPI (1 đến 3) ở lần tải đầu tiên.
 
 Chạy thêm `docs/supabase_sharing.sql` một lần trong Supabase trước khi deploy: quyền chia sẻ, số phiên bản, hoàn tác và báo thay đổi trực tiếp. Thiếu file này thì trang lịch trình không mở được.
+
+Sau đó chạy `docs/supabase_jobs.sql` một lần: bảng giữ tiến độ lập lịch. Thiếu file này thì không lập được chuyến mới trên bản web.
 
 `SUPABASE_SERVICE_KEY` không bao giờ được đặt trong biến `NEXT_PUBLIC_*`.
 

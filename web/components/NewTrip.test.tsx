@@ -1,0 +1,241 @@
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { demoTrip } from "@/lib/demo";
+import { parseTrip } from "@/lib/trip";
+import DemoBar from "./DemoBar";
+import Home from "./Home";
+import JobProgress from "./JobProgress";
+import MyTrips from "./MyTrips";
+import PlaceDetails from "./PlaceDetails";
+
+const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
+const me = vi.hoisted(() => ({ user: null as object | null, signIn: vi.fn(async () => true) }));
+vi.mock("next/navigation", () => ({ useRouter: () => router }));
+vi.mock("@/lib/supabase/session", () => ({
+  authHeaders: async () => ({ Authorization: "Bearer t" }),
+  currentUser: async () => me.user,
+  signIn: me.signIn,
+}));
+
+// "METHOD path" -> answers, the last one is kept.
+let answers: Record<string, { status?: number; body: object }[]>;
+let sent: { call: string; body: unknown; type: string | null }[];
+const sentTo = (call: string) => sent.filter((request) => request.call === call);
+
+beforeEach(() => {
+  answers = { "GET /api/quota": [{ body: { remaining: 3, weekly: 5 } }] };
+  sent = [];
+  me.user = { id: "u", email: "me@x.com", name: "Minh" };
+  router.push.mockClear();
+  router.replace.mockClear();
+  me.signIn.mockClear();
+  sessionStorage.clear();
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init?: RequestInit) => {
+      const call = `${init?.method ?? "GET"} ${url}`;
+      sent.push({
+        call,
+        body: typeof init?.body === "string" ? JSON.parse(init.body) : init?.body,
+        type: new Headers(init?.headers).get("Content-Type"),
+      });
+      const queue = answers[call] ?? [];
+      const answer = (queue.length > 1 ? queue.shift() : queue[0]) ?? { status: 404, body: {} };
+      return new Response(JSON.stringify(answer.body), { status: answer.status ?? 200 });
+    }),
+  );
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+const home = () => render(<Home today="2027-01-05" demo={{ destination: "Vũng Tàu", days: ["Bãi Trước", "Hải đăng"] }} />);
+const fill = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+const planForm = () => screen.getByLabelText("Điểm đến").closest("form")!;
+
+it("sends the form and opens the progress page", async () => {
+  answers["POST /api/jobs"] = [{ status: 201, body: { id: "j1" } }];
+  home();
+  await screen.findByText("Còn 3/5 lượt lập lịch tuần này");
+  fill("Điểm đến", " Huế ");
+  fill("Số ngày", "2");
+  fireEvent.click(screen.getByText("Lập lịch"));
+  await waitFor(() => expect(router.push).toHaveBeenCalledWith("/new/j1"));
+  expect(sentTo("POST /api/jobs")[0].body).toEqual({
+    destination: "Huế",
+    num_days: 2,
+    start_date: "2027-01-05",
+    pace: "balanced",
+    transport: "motorbike",
+  });
+});
+
+it("says why a trip was refused and lets the visitor try again", async () => {
+  answers["POST /api/jobs"] = [{ status: 429, body: { detail: "Bạn đã dùng hết lượt." } }];
+  home();
+  await screen.findByText("Lập lịch");
+  fireEvent.submit(planForm());
+  await screen.findByText("Bạn muốn đi đâu? Nhập điểm đến nhé.");
+  fill("Điểm đến", "Huế");
+  fireEvent.submit(planForm());
+  await screen.findByText("Bạn đã dùng hết lượt.");
+  expect((screen.getByText("Lập lịch") as HTMLButtonElement).disabled).toBe(false);
+  expect(router.push).not.toHaveBeenCalled();
+});
+
+it("keeps what was typed while signing in, except a day that has passed", async () => {
+  me.user = null;
+  home();
+  fireEvent.click(await screen.findByText("Đăng nhập để lập lịch"));
+  expect(me.signIn).not.toHaveBeenCalled();
+  fill("Điểm đến", "Đà Lạt");
+  fill("Nhịp đi", "packed");
+  fireEvent.submit(planForm());
+  await waitFor(() => expect(me.signIn).toHaveBeenCalled());
+  expect(sent).toEqual([]);
+  cleanup();
+  render(<Home today="2027-01-09" demo={{ destination: "Vũng Tàu", days: [] }} />);
+  expect((screen.getByLabelText("Điểm đến") as HTMLInputElement).value).toBe("Đà Lạt");
+  expect((screen.getByLabelText("Nhịp đi") as HTMLSelectElement).value).toBe("packed");
+  expect((screen.getAllByLabelText("Ngày đi")[0] as HTMLInputElement).value).toBe("2027-01-09");
+});
+
+it("sends a tour picture with its text", async () => {
+  answers["POST /api/jobs/tour"] = [{ status: 201, body: { id: "j2" } }];
+  home();
+  const picker = await screen.findByLabelText("Ảnh lịch tour");
+  const choose = (file: File) => fireEvent.change(picker, { target: { files: [file] } });
+  choose(new File(["x"], "a.pdf", { type: "application/pdf" }));
+  expect(screen.getByText("Chỉ nhận ảnh png, jpg hoặc webp.")).toBeTruthy();
+  choose(new File([new Uint8Array(4 * 1024 * 1024 + 1)], "to.png", { type: "image/png" }));
+  expect(screen.getByText(/lớn hơn 4 MB/)).toBeTruthy();
+  fireEvent.click(screen.getByText("Dựng lịch"));
+  expect(screen.getByText("Hãy chọn ảnh hoặc dán chữ của lịch tour.")).toBeTruthy();
+  choose(new File(["x"], "tour.png", { type: "image/png" }));
+  fill("Hoặc dán chữ của lịch tour", "Đà Nẵng");
+  fireEvent.click(screen.getByText("Dựng lịch"));
+  await waitFor(() => expect(router.push).toHaveBeenCalledWith("/new/j2"));
+  const { body, type } = sentTo("POST /api/jobs/tour")[0];
+  // The browser has to add the separator itself.
+  expect(type).toBeNull();
+  const form = body as FormData;
+  expect([(form.get("image") as File).name, form.get("text")]).toEqual(["tour.png", "Đà Nẵng"]);
+});
+
+const job = (step: string, more = {}) => ({
+  body: { id: "j1", kind: "plan", destination: "Huế", step, busy: false, trip_id: null, error: null, ...more },
+});
+
+it("runs one step after another and opens the trip", async () => {
+  answers["GET /api/jobs/j1"] = [job("research")];
+  answers["POST /api/jobs/j1/run"] = [job("places"), job("plan"), job("routes"), job("done", { trip_id: "t9" })];
+  sessionStorage.setItem("plan-form", "{}");
+  render(<JobProgress id="j1" />);
+  await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/trip/t9"));
+  expect(sentTo("POST /api/jobs/j1/run")).toHaveLength(4);
+  expect(sessionStorage.getItem("plan-form")).toBeNull();
+});
+
+it("waits while another page works on it and after a lost connection", async () => {
+  vi.useFakeTimers();
+  answers["GET /api/jobs/j1"] = [job("plan")];
+  answers["POST /api/jobs/j1/run"] = [job("plan", { busy: true }), { status: 504, body: {} }, job("done", { trip_id: "t9" })];
+  render(<JobProgress id="j1" />);
+  await act(async () => void (await vi.advanceTimersByTimeAsync(100)));
+  expect(screen.getByText("Đang lập lịch Huế")).toBeTruthy();
+  expect(screen.getAllByText("Xong")).toHaveLength(2);
+  expect(sentTo("POST /api/jobs/j1/run")).toHaveLength(1);
+  await act(async () => void (await vi.advanceTimersByTimeAsync(4000)));
+  expect(sentTo("POST /api/jobs/j1/run")).toHaveLength(2);
+  await act(async () => void (await vi.advanceTimersByTimeAsync(4000)));
+  expect(router.replace).toHaveBeenCalledWith("/trip/t9");
+});
+
+it("stops asking when the page is closed", async () => {
+  vi.useFakeTimers();
+  answers["GET /api/jobs/j1"] = answers["POST /api/jobs/j1/run"] = [job("plan", { busy: true })];
+  const page = render(<JobProgress id="j1" />);
+  await act(async () => void (await vi.advanceTimersByTimeAsync(100)));
+  page.unmount();
+  await vi.advanceTimersByTimeAsync(30000);
+  expect(sentTo("POST /api/jobs/j1/run")).toHaveLength(1);
+});
+
+it("shows why a trip failed, and gives up when the job is not theirs", async () => {
+  answers["GET /api/jobs/j1"] = [job("research")];
+  answers["POST /api/jobs/j1/run"] = [job("failed", { error: "Gemini đang quá tải." })];
+  render(<JobProgress id="j1" />);
+  await screen.findByText("Gemini đang quá tải.");
+  expect(screen.getByText("Lượt này không bị trừ.")).toBeTruthy();
+  cleanup();
+  answers["POST /api/jobs/j2/run"] = [{ status: 404, body: { detail: "Không tìm thấy lịch đang lập này." } }];
+  render(<JobProgress id="j2" />);
+  await screen.findByText("Không tìm thấy lịch đang lập này.");
+  expect(sentTo("POST /api/jobs/j2/run")).toHaveLength(1);
+});
+
+const summary = (id: string, more = {}) => ({
+  id,
+  destination: `Nơi ${id}`,
+  num_days: 3,
+  start_date: "2027-01-05",
+  updated_at: "",
+  role: "owner",
+  ...more,
+});
+
+it("lists trips and deletes only after asking", async () => {
+  answers["GET /api/trips"] = [{ body: { trips: [summary("a"), summary("b", { role: "edit", owner: "ban@x.com" })] } }];
+  answers["GET /api/jobs"] = [{ body: { jobs: [job("plan").body] } }];
+  answers["DELETE /api/trips/a"] = [{ status: 503, body: { detail: "Chưa lưu được." } }, { body: {} }];
+  render(<MyTrips />);
+  await screen.findByText("Nơi a");
+  expect(screen.getByText("ban@x.com mời bạn cùng sửa")).toBeTruthy();
+  expect(await screen.findByText("Làm tiếp")).toBeTruthy();
+  // Somebody else's trip cannot be deleted.
+  expect(screen.getAllByText("Xóa")).toHaveLength(1);
+  fireEvent.click(screen.getByText("Xóa"));
+  expect(sentTo("DELETE /api/trips/a")).toHaveLength(0);
+  fireEvent.click(screen.getByText("Xóa chuyến"));
+  await screen.findByText("Chưa lưu được.");
+  fireEvent.click(screen.getByText("Xóa chuyến"));
+  await waitFor(() => expect(screen.queryByText("Nơi a")).toBeNull());
+  expect(screen.getByText("Nơi b")).toBeTruthy();
+});
+
+it("saves the sample trip as an own trip, after signing in", async () => {
+  answers["POST /api/trips"] = [{ status: 201, body: { id: "t5" } }];
+  me.user = null;
+  render(<DemoBar data={demoTrip} stored>{null}</DemoBar>);
+  fireEvent.click(await screen.findByText("Đăng nhập để lưu"));
+  await waitFor(() => expect(me.signIn).toHaveBeenCalled());
+  expect(sent).toEqual([]);
+  cleanup();
+  me.user = { id: "u" };
+  render(<DemoBar data={demoTrip} stored>{null}</DemoBar>);
+  fireEvent.click(await screen.findByText("Lưu thành chuyến của tôi"));
+  await waitFor(() => expect(router.push).toHaveBeenCalledWith("/trip/t5"));
+  expect(sentTo("POST /api/trips")[0].body).toEqual({ request: demoTrip.request, itinerary: demoTrip.itinerary });
+});
+
+it("never offers to fetch from Google on the sample trip", async () => {
+  const info = { place: { place_id: "p", address: "Số 4", hours: "" }, details: null, can_load: true };
+  answers["GET /api/places/p"] = [{ body: info }];
+  render(<PlaceDetails activity={{ id: "a", title: "A", place_id: "p" }} savedOnly />);
+  await screen.findByText("Số 4");
+  expect(screen.queryByText("Tải ảnh và đánh giá")).toBeNull();
+  cleanup();
+  render(<PlaceDetails activity={{ id: "a", title: "A", place_id: "p" }} />);
+  expect(screen.getByText("Tải ảnh và đánh giá")).toBeTruthy();
+});
+
+it("has a sample trip with stops on every day", () => {
+  const trip = parseTrip(demoTrip);
+  expect(demoTrip.access).toBeUndefined();
+  expect(trip.days.map((day) => day.activities.length)).toEqual([7, 7, 7]);
+});

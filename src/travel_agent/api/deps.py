@@ -16,12 +16,15 @@ from travel_agent.api.auth import (
 from travel_agent.config.settings import Settings
 from travel_agent.services.place_details_store import PlaceDetailsStore, SupabasePlaceDetailsStore
 from travel_agent.services.places_store import PlacesStore, SupabasePlacesStore
+from travel_agent.services.quota_service import QuotaService, SupabaseQuotaStore
 from travel_agent.services.routing_service import RoutingService
 from travel_agent.services.travel_times import TravelTimes
+from travel_agent.services.trip_jobs import JobStore, SupabaseJobStore
 from travel_agent.services.trip_store import SupabaseTripStore, TripStore
 
 TRIP_UNAVAILABLE = "Chưa tải được chuyến đi, thử lại sau."
 PLACES_UNAVAILABLE = "Chưa tải được thông tin địa điểm, thử lại sau."
+PLANNING_UNAVAILABLE = "Chưa lập lịch được lúc này, thử lại sau."
 AUTH_UNAVAILABLE = "Chưa kiểm tra được đăng nhập, thử lại sau."
 
 
@@ -50,6 +53,16 @@ def _supabase_details_store(url: str, key: str) -> SupabasePlaceDetailsStore:
 	return SupabasePlaceDetailsStore(url, key)
 
 
+@lru_cache(maxsize=1)
+def _supabase_job_store(url: str, key: str) -> SupabaseJobStore:
+	return SupabaseJobStore(url, key)
+
+
+@lru_cache(maxsize=1)
+def _supabase_quota_store(url: str, key: str) -> SupabaseQuotaStore:
+	return SupabaseQuotaStore(url, key)
+
+
 class _Routing:
 	"""A new RoutingService per request: one timeout switches an instance off for good."""
 
@@ -67,6 +80,8 @@ def clear_caches() -> None:
 	_jwks_key_source.cache_clear()
 	_supabase_places_store.cache_clear()
 	_supabase_details_store.cache_clear()
+	_supabase_job_store.cache_clear()
+	_supabase_quota_store.cache_clear()
 
 
 def get_trip_store() -> TripStore:
@@ -74,6 +89,21 @@ def get_trip_store() -> TripStore:
 	if not cfg.supabase_url or not cfg.supabase_key:
 		raise HTTPException(503, TRIP_UNAVAILABLE)
 	return _supabase_trip_store(cfg.supabase_url, cfg.supabase_key)
+
+
+def get_job_store() -> JobStore:
+	cfg = get_settings()
+	if not cfg.supabase_url or not cfg.supabase_key or not cfg.trial_available:
+		raise HTTPException(503, PLANNING_UNAVAILABLE)
+	return _supabase_job_store(cfg.supabase_url, cfg.supabase_key)
+
+
+def get_quota() -> QuotaService:
+	cfg = get_settings()
+	if not cfg.supabase_url or not cfg.supabase_key:
+		raise HTTPException(503, PLANNING_UNAVAILABLE)
+	store = _supabase_quota_store(cfg.supabase_url, cfg.supabase_key)
+	return QuotaService(store, cfg.weekly_quota, cfg.daily_global_cap)
 
 
 def get_places_store() -> PlacesStore:

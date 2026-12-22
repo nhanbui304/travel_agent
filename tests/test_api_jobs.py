@@ -1,0 +1,442 @@
+"""Making a trip step by step, reading tour schedules, listing and deleting trips."""
+
+from dataclasses import replace
+from datetime import datetime, timedelta, timezone
+import json
+
+from fastapi.testclient import TestClient
+import httpx
+import pytest
+
+from travel_agent.agents import llm as llm_module
+from travel_agent.agents.llm import OutOfTime, StructuredLLM
+from travel_agent.api import deps, jobs as jobs_api
+from travel_agent.api.app import app
+from travel_agent.api.auth import User
+from travel_agent.config.settings import Settings
+from travel_agent.models.chat_schemas import TourStop
+from travel_agent.models.itinerary import Itinerary, ItineraryActivity, ItineraryDay
+from travel_agent.models.llm_schemas import ResearchFindings, ResearchPlace
+from travel_agent.models.place import Place
+from travel_agent.services.places_store import InMemoryPlacesStore
+from travel_agent.services.plan_builder import Candidate
+from travel_agent.services.quota_service import InMemoryQuotaStore, QuotaService
+from travel_agent.services.tour_import import TourSchedule
+from travel_agent.services.trip_codec import itinerary_to_dict
+from travel_agent.services.trip_jobs import InMemoryJobStore, SupabaseJobStore
+from travel_agent.services.trip_store import InMemoryTripStore, SupabaseTripStore
+from travel_agent.workflows.trip_steps import TripSteps, UnfinishedStep
+
+ME, OTHER = "me@x.com", "other@x.com"
+FORM = {"destination": " Huế ", "num_days": 2, "start_date": "2027-01-10", "pace": "relaxed", "transport": "car"}
+PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 20
+ITINERARY = Itinerary(days=[ItineraryDay(day_number=1, title="", activities=[ItineraryActivity(1, "Đại Nội")])])
+
+
+class FakeSteps:
+	"""Stands in for the AI and Google Maps. `plan` holds what each run of a step does."""
+
+	def __init__(self):
+		self.ran, self.plan, self.schedule, self.seen = [], {}, TourSchedule(), None
+
+	def run(self, step, state):
+		self.ran.append(step)
+		outcome = (self.plan.get(step) or [None]).pop(0) if self.plan.get(step) else None
+		if outcome:
+			raise outcome
+		if step in ("plan", "stops"):
+			return {**state, "itinerary": itinerary_to_dict(ITINERARY)}
+		return {**state, step: "ok"}
+
+	def read_tour(self, text, image):
+		self.seen = (text, image)
+		if isinstance(self.schedule, Exception):
+			raise self.schedule
+		return self.schedule
+
+
+class Api:
+	def __init__(self):
+		self.now = datetime(2027, 1, 1, tzinfo=timezone.utc)
+		self.jobs = InMemoryJobStore(clock=lambda: self.now)
+		self.trips, self.steps = InMemoryTripStore(), FakeSteps()
+		self.quota = QuotaService(InMemoryQuotaStore(), weekly_limit=2, daily_limit=100)
+		self.http = TestClient(app)
+
+	def call(self, method, path, body=None, who=ME, **kwargs):
+		app.dependency_overrides[deps.optional_user] = lambda: User("id", who) if who else None
+		return self.http.request(method, f"/api{path}", json=body, **kwargs)
+
+	def start(self, **changes):
+		return self.call("POST", "/jobs", {**FORM, **changes}).json()["id"]
+
+	def run(self, job, who=ME):
+		return self.call("POST", f"/jobs/{job}/run", who=who).json()
+
+	def left(self):
+		return self.quota.remaining(ME)
+
+
+@pytest.fixture
+def api():
+	made = Api()
+	app.dependency_overrides |= {
+		deps.get_job_store: lambda: made.jobs,
+		deps.get_trip_store: lambda: made.trips,
+		deps.get_quota: lambda: made.quota,
+		jobs_api.get_steps: lambda: lambda: made.steps,
+	}
+	yield made
+	app.dependency_overrides.clear()
+
+
+def test_a_trip_is_made_one_step_per_call(api):
+	job = api.start()
+	assert api.left() == 1
+	assert [api.run(job)["step"] for _ in range(3)] == ["places", "plan", "routes"]
+	assert api.call("GET", "/jobs").json()["jobs"][0]["destination"] == "Huế"
+	last = api.run(job)
+	assert last["step"] == "done" and api.steps.ran == ["research", "places", "plan", "routes"]
+	trip = api.trips.load(last["trip_id"])
+	assert (trip.owner_email, trip.request.num_days, trip.request.pace) == (ME, 2, "relaxed")
+	assert trip.itinerary.days[0].activities[0].id
+	assert api.call("GET", "/jobs").json()["jobs"] == []
+	# Asking again does not make a second trip.
+	assert api.run(job)["trip_id"] == last["trip_id"]
+	assert len(api.trips.list_for(ME)) == 1
+
+
+@pytest.mark.parametrize(
+	"wrong",
+	[{"destination": "  "}, {"destination": "x" * 101}, {"num_days": 0}, {"num_days": 15}, {"pace": "fast"}, {"start_date": ""}],
+)
+def test_wrong_form_costs_nothing(api, wrong):
+	assert api.call("POST", "/jobs", {**FORM, **wrong}).status_code == 422
+	assert api.left() == 2
+
+
+def test_quota_is_enforced_and_shown(api):
+	api.start(), api.start()
+	refused = api.call("POST", "/jobs", FORM)
+	assert refused.status_code == 429 and "thứ Hai" in refused.json()["detail"]
+	assert api.call("GET", "/quota").json() == {"remaining": 0, "weekly": 2}
+
+
+def test_a_job_that_could_not_be_stored_is_refunded(api, monkeypatch):
+	monkeypatch.setattr(api.jobs, "create", lambda *_: 1 / 0)
+	assert api.call("POST", "/jobs", FORM).status_code == 503
+	assert api.left() == 2
+
+
+def test_a_hopeless_step_fails_once_and_is_refunded(api):
+	api.steps.plan["research"] = [RuntimeError("HTTP 429: secret provider text")]
+	job = api.start()
+	failed = api.run(job)
+	assert failed["step"] == "failed" and "hết lượt" in failed["error"] and "secret" not in failed["error"]
+	assert api.left() == 2
+	api.run(job)
+	assert api.left() == 2 and api.steps.ran == ["research"]
+
+
+def test_an_unfinished_step_runs_again_with_what_it_learned(api):
+	job = api.start()
+	state = api.jobs.get(job).state
+	api.steps.plan["research"] = [UnfinishedStep({**state, "used_fallback": True})]
+	assert api.run(job)["step"] == "research"
+	assert api.jobs.get(job).state["used_fallback"] is True
+	assert api.run(job)["step"] == "places"
+	assert api.jobs.get(job).tries == 0
+
+
+def test_an_unfinished_step_gives_up_after_three_tries(api):
+	job = api.start()
+	state = api.jobs.get(job).state
+	api.steps.plan["research"] = [UnfinishedStep(state) for _ in range(5)]
+	assert [api.run(job)["step"] for _ in range(3)] == ["research", "research", "failed"]
+	assert api.left() == 2
+
+
+def test_two_open_pages_do_not_work_on_the_same_step(api):
+	job = api.start()
+	api.jobs.claim(api.jobs.get(job))
+	assert api.run(job)["busy"] is True and api.steps.ran == []
+	# The first call was cut off, so its step runs again later.
+	api.now += timedelta(minutes=6)
+	assert api.run(job)["step"] == "places"
+
+
+def test_a_step_that_keeps_getting_cut_off_ends(api):
+	job = api.start()
+	for _ in range(3):
+		api.jobs.claim(api.jobs.get(job))
+		api.now += timedelta(minutes=6)
+	assert api.run(job)["step"] == "failed"
+	assert api.left() == 2 and api.steps.ran == []
+
+
+def test_a_late_call_cannot_save_over_a_newer_one(api):
+	job = api.start()
+	late = api.jobs.claim(api.jobs.get(job))
+	api.now += timedelta(minutes=6)
+	api.run(job)
+	assert api.jobs.finish(late, "failed", {}) is False
+	assert api.jobs.get(job).step == "places"
+
+
+def test_a_trip_that_could_not_be_saved_is_tried_again(api, monkeypatch):
+	job = api.start()
+	for _ in range(3):
+		api.run(job)
+	with monkeypatch.context() as broken:
+		broken.setattr(api.trips, "create", lambda *_: 1 / 0)
+		assert api.run(job)["step"] == "routes"
+	assert api.run(job)["step"] == "done"
+
+
+@pytest.mark.parametrize("method,path", [("GET", ""), ("POST", "/run")])
+def test_jobs_are_private(api, method, path):
+	job = api.start()
+	assert api.call(method, f"/jobs/{job}{path}", who=OTHER).status_code == 404
+	assert api.call(method, f"/jobs/{job}{path}", who=None).status_code == 401
+	assert api.call(method, f"/jobs/nonsense{path}").status_code == 404
+
+
+def send_tour(api, text="", image=None, who=ME):
+	app.dependency_overrides[deps.optional_user] = lambda: User("id", who) if who else None
+	files = {"image": ("tour.jpg", image, "image/jpeg")} if image else None
+	return api.http.post("/api/jobs/tour", data={"text": text, "start_date": "2027-02-01"}, files=files)
+
+
+def test_a_tour_picture_becomes_a_trip(api):
+	api.steps.schedule = TourSchedule(city="Đà Nẵng", stops=[TourStop(day=0, name="Bà Nà"), TourStop(day=2, name="Hội An")])
+	started = send_tour(api, "ghi chú", PNG)
+	assert started.status_code == 201 and api.steps.seen == ("ghi chú", (PNG, "png"))
+	done = api.run(started.json()["id"])
+	request = api.trips.load(done["trip_id"]).request
+	assert (request.destination, request.num_days, request.start_date.isoformat()) == ("Đà Nẵng", 2, "2027-02-01")
+	assert api.left() == 2
+
+
+@pytest.mark.parametrize(
+	"text,image,schedule,says",
+	[
+		("", None, TourSchedule(), "chọn ảnh"),
+		("", b"GIF89a", TourSchedule(), "4 MB"),
+		("", PNG + b"0" * jobs_api.MAX_IMAGE_BYTES, TourSchedule(), "4 MB"),
+		("x", None, TourSchedule(city="Huế"), "điểm dừng"),
+		("x", None, TourSchedule(stops=[TourStop(name="A")]), "ở đâu"),
+		("x", None, TourSchedule(city="Huế", stops=[TourStop(name="A", day=400)]), "quá dài"),
+		("x", None, TourSchedule(city="Huế", stops=[TourStop(name="A")] * 26), "quá dài"),
+	],
+)
+def test_tours_that_cannot_be_used(api, text, image, schedule, says):
+	api.steps.schedule = schedule
+	answer = send_tour(api, text, image)
+	assert answer.status_code == 422 and says in answer.json()["detail"]
+
+
+def test_tour_needs_sign_in_and_hides_provider_errors(api):
+	assert send_tour(api, "x", who=None).status_code == 401
+	api.steps.schedule = RuntimeError("HTTP 503: secret")
+	answer = send_tour(api, "x")
+	assert answer.status_code == 503 and "secret" not in answer.text
+
+
+def test_my_trips_lists_mine_and_shared(api):
+	from datetime import date
+	from travel_agent.models.trip_request import TripRequest
+
+	def add(name, owner, members=None):
+		made = api.trips.create(TripRequest(name, 3, date(2027, 1, 1)), ITINERARY, "web", owner)
+		api.trips.set_sharing(made, "none", members or {})
+		return made
+
+	mine = add("Huế", ME)
+	add("Lạ", OTHER), add("Cũ", None, {ME: "edit"})
+	shared = add("Đà Lạt", OTHER, {ME: "view"})
+	listed = {trip["id"]: trip for trip in api.call("GET", "/trips").json()["trips"]}
+	assert set(listed) == {mine, shared}
+	assert listed[mine]["role"] == "owner" and "owner" not in listed[mine]
+	assert (listed[shared]["role"], listed[shared]["owner"]) == ("view", OTHER)
+	assert api.call("GET", "/trips", who=None).status_code == 401
+
+	assert api.call("DELETE", f"/trips/{shared}").status_code == 403
+	assert api.call("DELETE", f"/trips/{mine}", who=None).status_code in (401, 403)
+	assert api.call("DELETE", f"/trips/{mine}").status_code == 200
+	assert api.call("GET", f"/trips/{mine}").status_code == 404
+
+
+def test_a_browser_only_trip_can_be_kept(api):
+	body = {"request": {**FORM, "destination": "Vũng Tàu"}, "itinerary": itinerary_to_dict(ITINERARY)}
+	made = api.call("POST", "/trips", body)
+	assert made.status_code == 201
+	assert api.trips.load(made.json()["id"]).owner_email == ME
+	assert api.call("POST", "/trips", body, who=None).status_code == 401
+	body["itinerary"] = {"days": [{"day_number": n, "activities": []} for n in range(31)]}
+	assert api.call("POST", "/trips", body).status_code == 422
+	body["itinerary"] = {"days": [{"day_number": 1, "title": "x" * 600_000}]}
+	assert api.call("POST", "/trips", body).status_code == 422
+
+
+# ---------- the real steps ----------
+
+
+class FakeGraph:
+	def __init__(self, config, places_store):
+		self.seen = {}
+
+	def _research(self, state):
+		return {"research": ResearchFindings(places=[ResearchPlace(name="A", kind="food")]), "notices": ["n"]}
+
+	def _collect_places(self, state):
+		assert state["research"].places[0].name == "A"
+		place = Place("p1", "A", "food", "Huế", 1.0, 2.0)
+		return {"candidates": [Candidate("P1", "A", "food", place), Candidate("P2", "B", "sight")]}
+
+	def _plan_itinerary(self, state):
+		assert state["candidates"][0].place.lat == 1.0 and state["candidates"][1].place is None
+		assert state["notices"] == ["n"] and state["preferences"].pace == "relaxed"
+		self.llm.used_fallback = True
+		return {"itinerary": ITINERARY}
+
+	def _optimize_routes(self, state):
+		assert state["itinerary"].days[0].activities[0].title == "Đại Nội"
+		return {"itinerary": state["itinerary"]}
+
+
+def make_state():
+	return {"kind": "plan", "request": {**FORM, "destination": "Huế"}}
+
+
+def test_steps_pass_everything_on_as_json():
+	steps, state = TripSteps(Settings(), InMemoryPlacesStore(), FakeGraph), make_state()
+	for step in ("research", "places", "plan", "routes"):
+		state = json.loads(json.dumps(steps.run(step, state)))
+	assert state["used_fallback"] is True
+	assert state["itinerary"]["days"][0]["activities"][0]["title"] == "Đại Nội"
+
+
+@pytest.mark.parametrize("error,fallback", [(OutOfTime("x", use_fallback=True), True), (ValueError("bad"), False)])
+def test_steps_that_may_work_next_time(monkeypatch, error, fallback):
+	def broken(self, state):
+		raise error
+
+	monkeypatch.setattr(FakeGraph, "_research", broken)
+	with pytest.raises(UnfinishedStep) as caught:
+		TripSteps(Settings(), InMemoryPlacesStore(), FakeGraph).run("research", make_state())
+	assert caught.value.state["used_fallback"] is fallback
+
+
+def test_tour_stops_use_saved_places_before_google(monkeypatch):
+	places = InMemoryPlacesStore()
+	places.upsert([Place("p1", "Chùa Thiên Mụ", "sight", "Huế", 16.4, 107.5)])
+	asked = []
+
+	def lookup(self, name, city, category, near=None):
+		asked.append(name)
+		if name == "Hỏng":
+			raise RuntimeError
+		return Place("p2", name, category, city, 16.5, 107.6)
+
+	monkeypatch.setattr("travel_agent.workflows.trip_steps.MapsSearchService.lookup_place", lookup)
+	stops = [{"name": n, "day": d, "time": "", "note": ""} for n, d in [("Chùa Thiên Mụ", 1), ("Quán Lạ", 1), ("Hỏng", 2)]]
+	state = {**make_state(), "kind": "tour", "stops": stops}
+	days = TripSteps(Settings(serpapi_api_key="k"), places).run("stops", state)["itinerary"]["days"]
+	assert sorted(asked) == ["Hỏng", "Quán Lạ"]
+	assert [a.get("place_id") for a in days[0]["activities"]] == ["p1", "p2"]
+	assert "place_id" not in days[1]["activities"][0]
+	assert "p2" in places.get_many(["p2"])
+
+
+# ---------- time limit of the AI calls ----------
+
+
+class Clock:
+	def __init__(self):
+		self.now = 0.0
+
+	def __call__(self):
+		return self.now
+
+
+def slow_llm(monkeypatch, budget, *, error="HTTP 503: overloaded"):
+	clock, calls = Clock(), []
+	config = Settings(llm_api_key="k")
+
+	def invoke(self, prompt, schema, *, model_id, read_timeout, **_):
+		calls.append((model_id == config.llm_model, read_timeout))
+		clock.now += read_timeout
+		return None, error, None
+
+	monkeypatch.setattr(llm_module.StructuredLLM, "_invoke_once", invoke)
+	sleep = lambda seconds: setattr(clock, "now", clock.now + seconds)
+	return StructuredLLM(config, sleep=sleep, budget=budget, clock=clock), clock, calls
+
+
+def test_ai_calls_stay_within_the_time_limit(monkeypatch):
+	llm, clock, calls = slow_llm(monkeypatch, 220)
+	with pytest.raises(OutOfTime) as caught:
+		llm.run("p", ResearchFindings, step="x", deadline=60)
+	assert clock.now <= 220 and all(primary for primary, _ in calls)
+	assert caught.value.use_fallback is True
+
+
+def test_the_next_call_goes_straight_to_the_other_model(monkeypatch):
+	llm, clock, calls = slow_llm(monkeypatch, 220)
+	llm.used_fallback = True
+	with pytest.raises(RuntimeError):
+		llm.run("p", ResearchFindings, step="x", deadline=60)
+	assert calls[0] == (False, 180) and clock.now <= 220
+
+
+def test_without_a_limit_nothing_changes(monkeypatch):
+	llm, _, calls = slow_llm(monkeypatch, None)
+	with pytest.raises(RuntimeError):
+		llm.run("p", ResearchFindings, step="x", deadline=60)
+	assert calls == [(True, 60)] * 4 + [(False, 180)]
+
+
+# ---------- Supabase requests ----------
+
+
+def recorder(rows):
+	sent = []
+
+	def answer(request):
+		sent.append(request)
+		return httpx.Response(200, json=rows(request) if callable(rows) else rows)
+
+	return sent, httpx.MockTransport(answer)
+
+
+ROW = {"id": "j1", "owner_email": ME, "step": "plan", "state": {}, "claims": 4, "tries": 1, "busy_until": None}
+
+
+def test_supabase_jobs_claim_and_finish_only_their_own_turn():
+	sent, transport = recorder([ROW])
+	store = SupabaseJobStore("https://x.supabase.co", "k", transport=transport)
+	job = store.get("j1")
+	claimed = store.claim(job)
+	assert sent[-1].url.params["claims"] == "eq.4" and json.loads(sent[-1].content)["claims"] == 5
+	assert store.finish(claimed, "plan", {}) and json.loads(sent[-1].content)["tries"] == 1
+	assert store.finish(claimed, "routes", {}) and json.loads(sent[-1].content)["tries"] == 0
+	busy = replace(job, busy_until=datetime.now(timezone.utc) + timedelta(minutes=1))
+	assert store.claim(busy) is None
+	assert store.create(ME, "research", {}) == "j1"
+	assert (sent[-1].method, sent[-1].url.params["created_at"][:3]) == ("DELETE", "lt.")
+
+
+def test_supabase_lists_trips_by_owner_and_member():
+	row = {"id": "t", "updated_at": "2027", "destination": "Huế", "num_days": 2, "start_date": "2027-01-01"}
+
+	def rows(request):
+		if request.url.params.get("owner_email") == f"eq.{ME}":
+			return [{**row, "owner_email": ME, "members": []}]
+		return [{**row, "id": "s", "updated_at": "2028", "owner_email": OTHER, "members": [{"email": ME, "role": "edit"}]}]
+
+	sent, transport = recorder(rows)
+	store = SupabaseTripStore("https://x.supabase.co", "k", transport=transport)
+	assert [trip.id for trip in store.list_for(ME)] == ["s", "t"]
+	assert sent[1].url.params["members"] == 'cs.[{"email": "me@x.com"}]'
+	store.delete("t")
+	assert (sent[-1].method, sent[-1].url.params["id"]) == ("DELETE", "eq.t")

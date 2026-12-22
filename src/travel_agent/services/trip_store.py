@@ -3,6 +3,7 @@
 import copy
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
+import json
 import logging
 import threading
 from typing import Callable, Protocol
@@ -44,6 +45,17 @@ class TripRecord:
 	members: dict[str, str] = field(default_factory=dict)  # email -> view | edit
 
 
+@dataclass
+class TripSummary:
+	id: str
+	destination: str
+	num_days: int
+	start_date: str
+	updated_at: str
+	owner_email: str
+	members: dict[str, str]
+
+
 class TripStore(Protocol):
 	def create(
 		self,
@@ -66,6 +78,12 @@ class TripStore(Protocol):
 	def load_version(self, trip_id: str, version: int) -> Itinerary | None: ...
 
 	def set_sharing(self, trip_id: str, link_access: str, members: dict[str, str]) -> None: ...
+
+	def list_for(self, email: str) -> list[TripSummary]:
+		"""Trips this person made or was invited to, newest change first. The email is in lower case."""
+		...
+
+	def delete(self, trip_id: str) -> None: ...
 
 	def purge_stale(self, days: int) -> None: ...
 
@@ -236,6 +254,33 @@ class InMemoryTripStore:
 			if entry is not None:
 				entry.link_access = link_access
 				entry.members = dict(members)
+
+	def list_for(self, email: str) -> list[TripSummary]:
+		with self._lock:
+			mine = [
+				(trip_id, entry)
+				for trip_id, entry in self._trips.items()
+				if entry.owner_email and (entry.owner_email == email or email in entry.members)
+			]
+		mine.sort(key=lambda item: item[1].updated_at, reverse=True)
+		return [
+			TripSummary(
+				id=trip_id,
+				destination=entry.request["destination"],
+				num_days=entry.request["num_days"],
+				start_date=entry.request["start_date"],
+				updated_at=entry.updated_at.isoformat(),
+				owner_email=entry.owner_email,
+				members=dict(entry.members),
+			)
+			for trip_id, entry in mine
+		]
+
+	def delete(self, trip_id: str) -> None:
+		with self._lock:
+			self._trips.pop(trip_id.lower(), None)
+			for msg in self._messages.pop(trip_id.lower(), ()):
+				self._message_index.pop(msg.id, None)
 
 	def purge_stale(self, days: int) -> None:
 		cutoff = self._clock() - timedelta(days=days)
@@ -464,6 +509,37 @@ class SupabaseTripStore:
 				"members": [{"email": email, "role": role} for email, role in members.items()],
 			},
 		)
+		response.raise_for_status()
+
+	def list_for(self, email: str) -> list[TripSummary]:
+		found: dict[str, TripSummary] = {}
+		member = json.dumps([{"email": email}])
+		for who in ({"owner_email": f"eq.{email}"}, {"members": f"cs.{member}", "owner_email": "not.is.null"}):
+			response = self._client.get(
+				"/trips",
+				params={
+					**who,
+					"select": "id,updated_at,owner_email,members,destination:request->>destination,"
+					"num_days:request->num_days,start_date:request->>start_date",
+					"order": "updated_at.desc",
+					"limit": "200",
+				},
+			)
+			response.raise_for_status()
+			for row in response.json():
+				found[row["id"]] = TripSummary(
+					id=str(row["id"]),
+					destination=row["destination"] or "",
+					num_days=row["num_days"] or 0,
+					start_date=row["start_date"] or "",
+					updated_at=row["updated_at"],
+					owner_email=row["owner_email"],
+					members={m["email"]: m["role"] for m in row["members"]},
+				)
+		return sorted(found.values(), key=lambda trip: trip.updated_at, reverse=True)
+
+	def delete(self, trip_id: str) -> None:
+		response = self._client.delete("/trips", params={"id": f"eq.{trip_id}"})
 		response.raise_for_status()
 
 	def purge_stale(self, days: int) -> None:

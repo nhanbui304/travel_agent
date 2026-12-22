@@ -4,6 +4,7 @@ import type { TripData } from "@/lib/trip";
 import TripEditor from "./TripEditor";
 
 vi.mock("./TripMap", () => ({ default: () => null }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 
 const stop = (id: string, extra = {}) => ({ id, title: `Điểm ${id}`, start_time: "08:00", ...extra });
 const trip = (...days: object[][]): TripData => ({
@@ -56,7 +57,7 @@ it("opens the saved draft and can go back to the original, which can be undone",
   localStorage.setItem("trip-draft:t1", JSON.stringify(trip([stop("x")])));
   render(<TripEditor original={original} />);
   expect(screen.getByText("Điểm x")).toBeTruthy();
-  fireEvent.click(screen.getByText("Về bản gốc"));
+  fireEvent.click(screen.getByText("Làm lại từ đầu"));
   expect(screen.getByText("Điểm a")).toBeTruthy();
   fireEvent.click(screen.getByText("Hoàn tác"));
   expect(screen.getByText("Điểm x")).toBeTruthy();

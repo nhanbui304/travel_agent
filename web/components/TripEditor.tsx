@@ -25,6 +25,7 @@ import AddStop from "./AddStop";
 import AdviceCard from "./AdviceCard";
 import DayList from "./DayList";
 import DayTabs from "./DayTabs";
+import DemoBar from "./DemoBar";
 import ShareDialog from "./ShareDialog";
 import StopPanel from "./StopPanel";
 import { StopFace } from "./StopRow";
@@ -52,7 +53,7 @@ type Props = {
 };
 
 export default function TripEditor({ original, onGone }: Props) {
-  // A trip without access settings lives only in this browser; others are saved on the server.
+  // The sample trip has no access settings and lives only in this browser; others are saved on the server.
   const saved = original.access !== undefined;
   const [data, setData] = useState(() => (saved ? null : readDraft(original.id)) ?? original);
   const readOnly = data.access?.role === "view";
@@ -294,15 +295,8 @@ export default function TripEditor({ original, onGone }: Props) {
                 )}
               </div>
             )}
-            {!saved && (edited || history.length > 0) && (
-              <div className="draft">
-                {edited && (
-                  <p>
-                    {stored
-                      ? "Bản sửa chỉ lưu trên trình duyệt này."
-                      : "Trình duyệt không cho lưu, bản sửa sẽ mất khi đóng trang."}
-                  </p>
-                )}
+            {!saved && (
+              <DemoBar data={data} stored={stored}>
                 {history.length > 0 && (
                   <button type="button" className="link" disabled={busy} onClick={undo}>
                     Hoàn tác
@@ -310,10 +304,10 @@ export default function TripEditor({ original, onGone }: Props) {
                 )}
                 {edited && (
                   <button type="button" className="link" disabled={busy} onClick={reset}>
-                    Về bản gốc
+                    Làm lại từ đầu
                   </button>
                 )}
-              </div>
+              </DemoBar>
             )}
             <DayTabs days={trip.days} selected={selected} onSelect={selectDay} />
           </header>
@@ -334,6 +328,7 @@ export default function TripEditor({ original, onGone }: Props) {
                   city={trip.destination}
                   busy={busy}
                   readOnly={readOnly}
+                  savedOnly={!saved}
                   onEdit={edit}
                 />
               )}

@@ -1,6 +1,6 @@
 import { parseTrip, type TripData } from "./trip";
 
-// Until trips can be saved to an account, edits live in this browser.
+// Edits to the sample trip live in this browser.
 const keyOf = (id: string) => `trip-draft:${id}`;
 
 export function readDraft(id: string): TripData | null {

@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from travel_agent.api.auth import User
 from travel_agent.api.deps import TRIP_UNAVAILABLE, get_trip_store, optional_user, require_user
-from travel_agent.api.plan import Op, Places, Travel, public_advice, public_itinerary, run_edit
+from travel_agent.api.plan import Op, Places, Travel, parse_trip, public_advice, public_itinerary, run_edit
 from travel_agent.services.plan_edit import EditError, ensure_ids
 from travel_agent.services.trip_access import role_of, sign_in_to_edit
 from travel_agent.services.trip_codec import request_to_dict
@@ -20,7 +20,7 @@ router = APIRouter(prefix="/api/trips")
 NOT_FOUND = "Không tìm thấy chuyến đi này."
 RESTRICTED = "Chuyến này chỉ dành cho người được mời."
 VIEW_ONLY = "Bạn chỉ có quyền xem chuyến này."
-OWNER_ONLY = "Chỉ chủ chuyến mới đổi được quyền chia sẻ."
+OWNER_ONLY = "Chỉ chủ chuyến mới làm được việc này."
 SAVE_FAILED = "Chưa lưu được, thử lại nhé."
 CHANGED_SINCE = "Có người vừa sửa chuyến này."
 SAVE_ATTEMPTS = 4
@@ -45,6 +45,11 @@ class SavedEdit(_Body):
 class Undo(_Body):
 	version: Version
 	to: Version
+
+
+class NewTrip(_Body):
+	request: dict
+	itinerary: dict
 
 
 class Member(_Body):
@@ -102,6 +107,39 @@ def _earlier(store: TripStore, trip_id: str, version: int):
 
 
 # Plain def: the store uses a synchronous HTTP client, so FastAPI runs these in a thread.
+@router.get("")
+def list_trips(store: Store, user: SignedIn) -> dict:
+	try:
+		trips = store.list_for(user.email)
+	except Exception as error:
+		logger.warning("trip list failed: %s", type(error).__name__)
+		raise HTTPException(503, "Chưa tải được danh sách chuyến đi, thử lại sau.") from error
+	return {
+		"trips": [
+			{
+				"id": trip.id,
+				"destination": trip.destination,
+				"num_days": trip.num_days,
+				"start_date": trip.start_date,
+				"updated_at": trip.updated_at,
+				**(
+					{"role": "owner"}
+					if trip.owner_email == user.email
+					else {"role": trip.members[user.email], "owner": trip.owner_email}
+				),
+			}
+			for trip in trips
+		]
+	}
+
+
+@router.post("", status_code=201)
+def create_trip(body: NewTrip, store: Store, user: SignedIn) -> dict:
+	"""Keep a trip that so far lived only in the browser."""
+	request, itinerary = parse_trip(body.request, body.itinerary)
+	return {"id": _write(store.create, request, ensure_ids(itinerary), "web", user.email)}
+
+
 @router.get("/{trip_id}")
 def read_trip(trip_id: str, store: Store, user: Annotated[User | None, Depends(optional_user)]) -> dict:
 	trip, role = _load(store, trip_id, user)
@@ -112,6 +150,13 @@ def read_trip(trip_id: str, store: Store, user: Annotated[User | None, Depends(o
 		"version": trip.version,
 		"access": {"role": role, "sign_in_to_edit": sign_in_to_edit(trip, user and user.email)},
 	}
+
+
+@router.delete("/{trip_id}")
+def delete_trip(trip_id: str, store: Store, user: SignedIn) -> dict:
+	_owned(store, trip_id, user)
+	_write(store.delete, trip_id.lower())
+	return {}
 
 
 @router.post("/{trip_id}/edit")

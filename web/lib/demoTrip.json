@@ -1,0 +1,563 @@
+{
+ "id": "demo",
+ "request": {
+  "destination": "Vũng Tàu",
+  "num_days": 3,
+  "start_date": "2026-12-20",
+  "include_flights": false,
+  "include_hotels": false,
+  "departure_airport": "",
+  "adults": 2,
+  "pace": "balanced",
+  "meal_times": [
+   "07:30",
+   "12:00",
+   "18:30"
+  ],
+  "transport": "motorbike"
+ },
+ "itinerary": {
+  "days": [
+   {
+    "day_number": 1,
+    "title": "Bạch Dinh và Bãi Trước",
+    "activities": [
+     {
+      "day_number": 1,
+      "title": "Ăn sáng tại Quán Hủ tiếu mực Vũng Tàu",
+      "description": "07:30 Ăn sáng tại Quán Hủ tiếu mực Vũng Tàu | Quán Hủ tiếu mực Vũng Tàu",
+      "start_time": "07:30",
+      "location": "Quán Hủ tiếu mực Vũng Tàu",
+      "is_meal": true,
+      "lat": 10.3466266,
+      "lon": 107.0908245,
+      "place_id": "ChIJ9SQuv-tvdTERU9MJVMml_Bk",
+      "rating": 4.0,
+      "reviews": 580,
+      "thumbnail": "https://lh3.googleusercontent.com/grass-cs/AL4_8WjTClqTDajWFxSMUzbUQZ5toqJkCS5e0aU0r1oi-vjMtPyay6zUDsVSRwl1NM1z94dqH0ePq3Rtg-eSiBALx-RC-O5uvuB5tYnAJvRV6IrHYjuyt4N9sr_SmCOI2qt73et5_AFW=w1000-h1000-c-n",
+      "category": "food",
+      "price_min": 50000,
+      "price_max": 70000,
+      "id": "2760c75b4c75"
+     },
+     {
+      "day_number": 1,
+      "title": "Khám phá kiến trúc lịch sử tại Bạch Dinh",
+      "description": "09:00 Khám phá kiến trúc lịch sử tại Bạch Dinh | Bạch Dinh",
+      "start_time": "09:00",
+      "location": "Bạch Dinh",
+      "lat": 10.3508458,
+      "lon": 107.0686614,
+      "place_id": "ChIJiYPhWQBvdTER1K7cVVymRng",
+      "rating": 4.7,
+      "reviews": 1103,
+      "thumbnail": "https://lh3.googleusercontent.com/grass-cs/AL4_8WhHapzcfk7q9-IHIvnPSKq2-tua2z-M43wydAI1LPScZkRGrmJSGtrIH5OiEf42os_uvEsOny2WuqreNzYcpkNyN5GwNbk2IyLJvM1zkvn-Llu7-LMRx7aVXaiAuClZBzLwvo_y=w1000-h1000-c-n",
+      "category": "sight",
+      "price_min": 15000,
+      "price_max": 15000,
+      "id": "be249ebe8526"
+     },
+     {
+      "day_number": 1,
+      "title": "Chiêm ngưỡng bộ sưu tập lịch sử tại Bảo tàng Vũ khí cổ Robert Taylor",
+      "description": "10:30 Chiêm ngưỡng bộ sưu tập lịch sử tại Bảo tàng Vũ khí cổ Robert Taylor | Bảo tàng Vũ khí cổ Robert Taylor",
+      "start_time": "10:30",
+      "location": "Bảo tàng Vũ khí cổ Robert Taylor",
+      "lat": 10.3512036,
+      "lon": 107.0747192,
+      "place_id": "ChIJFQ4AgItvdTERzVlC_Q5w4hU",
+      "rating": 4.7,
+      "reviews": 2615,
+      "thumbnail": "https://lh3.googleusercontent.com/grass-cs/AL4_8Wj275XOCulwHCqmP3EGZH5dQvWgR6WhDSpagbHSVLwmakLTkNLrGJUCaIlAhzEabTQeYal0zLEl_oly95crfQ_k2okRrLcOM0c-HMM_9UnJ1RnHLIj_rGE4sYO0iwxK7igo75nKtA=w1000-h1000-c-n",
+      "category": "sight",
+      "price_min": 70000,
+      "price_max": 100000,
+      "id": "763873a3fabc"
+     },
+     {
+      "day_number": 1,
+      "title": "Ăn trưa cơm niêu tại Cơm Niêu Vũng Tàu",
+      "description": "12:00 Ăn trưa cơm niêu tại Cơm Niêu Vũng Tàu | Cơm Niêu Vũng Tàu",
+      "start_time": "12:00",
+      "location": "Cơm Niêu Vũng Tàu",
+      "is_meal": true,
+      "lat": 10.3465296,
+      "lon": 107.0908649,
+      "place_id": "ChIJ_Y2n0_1vdTERoLg6Ju0_I0k",
+      "rating": 4.1,
+      "reviews": 438,
+      "thumbnail": "https://lh3.googleusercontent.com/grass-cs/AL4_8WhgpshHiOcKc8zJsDmSXxnTaY7SGuMBDienFT9XUEQzW-u_c126CVvXjolQFBhIgaIh3gYGibxN8Rwcpu4wCdqJ9Tbem29XFGG75F9ThfEoZXLf_gN1wYRpQ2xOM7aNiL8khq9k=w1000-h1000-c-n",
+      "category": "food",
+      "price_min": 80000,
+      "price_max": 150000,
+      "id": "81abce197edf"
+     },
+     {
+      "day_number": 1,
+      "title": "Tản bộ thư giãn tại Bãi Trước",
+      "description": "14:00 Tản bộ thư giãn tại Bãi Trước | Bãi Trước",
+      "start_time": "14:00",
+      "location": "Bãi Trước",
+      "lat": 10.3429493,
+      "lon": 107.0742653,
+      "place_id": "ChIJlT6uuxNvdTER9UBLxzwaLY4",
+      "rating": 4.7,
+      "reviews": 521,
+      "thumbnail": "https://lh3.googleusercontent.com/grass-cs/AL4_8WhHf1WsuNtg4zfpfX5pBVPU9ikm6wYZrHkfK6v5ljz8fogq18lKuQsa92YiuttlV4c4E0S6j1egBAI_76pDxavJRXDKtkSe6BoA_O4eNuzXt-ekuGNdswOiuMQuYSajGANS78cm=w1000-h1000-c-n",
+      "category": "sight",
+      "price_min": 0,
+      "price_max": 0,
+      "id": "b1719f5c9d56"
+     },
+     {
+      "day_number": 1,
+      "title": "Vui chơi giải trí và ngắm cảnh tại Hồ Mây Park",
+      "description": "16:00 Vui chơi giải trí và ngắm cảnh tại Hồ Mây Park | Hồ Mây Park",
+      "start_time": "16:00",
+      "location": "Hồ Mây Park",
+      "lat": 10.3508906,
+      "lon": 107.0667095,
+      "place_id": "ChIJb1_uCLBvdTERuhsrsibZPXA",
+      "rating": 4.1,
+      "reviews": 6186,
+      "thumbnail": "https://lh3.googleusercontent.com/grass-cs/AL4_8WhTg3GzguNWf-HTDN7lmgO1-4V8IEaoAgnoMK-crgyA0W9MTBNnTvyZWUgDg8MNUjyDJmU1bIwgE0MCFrhaenCRr0n1VE9fU8QH2OxTIbVYPYxLjOQsUEeZ7WKVSU306WpVfqaV4g=w1000-h1000-c-n",
+      "category": "sight",
+      "price_min": 400000,
+      "price_max": 400000,
+      "id": "6f76cf609194"
+     },
+     {
+      "day_number": 1,
+      "title": "Ăn tối tại Chợ hải sản Vũng Tàu",
+      "description": "18:30 Ăn tối tại Chợ hải sản Vũng Tàu | Chợ hải sản Vũng Tàu",
+      "start_time": "18:30",
+      "location": "Chợ hải sản Vũng Tàu",
+      "is_meal": true,
+      "lat": 10.3524426,
+      "lon": 107.0654174,
+      "place_id": "ChIJLQdgAwBvdTERJxEwLdrDmAM",
+      "rating": 4.3,
+      "reviews": 16,
+      "thumbnail": "https://lh3.googleusercontent.com/grass-cs/AL4_8Wht5B-fEIXes_Zk6DwrSB_PIY3DaQJZHIOH9aj-HjDVu1JI3g2l5nIVNz5_1MCTX5o3yUJ6LnHALomdpMXY-ujzLnCcDaLX980iA-SWqHcYCYF-nCI3h3GSbOs4dbgx9-ZqEF_1mssXQ35J=w1000-h1000-c-n",
+      "category": "food",
+      "price_min": 150000,
+      "price_max": 300000,
+      "id": "fd7aad39975e"
+     }
+    ],
+    "legs": [
+     [
+      5,
+      3.9
+     ],
+     [
+      1,
+      1.0
+     ],
+     [
+      4,
+      2.8
+     ],
+     [
+      4,
+      3.2
+     ],
+     [
+      2,
+      1.7
+     ],
+     [
+      1,
+      0.5
+     ]
+    ]
+   },
+   {
+    "day_number": 2,
+    "title": "Hải đăng và Mũi Nghinh Phong",
+    "activities": [
+     {
+      "day_number": 2,
+      "title": "Ăn sáng với bánh khọt trứ danh tại Bánh khọt Dì Hương",
+      "description": "07:30 Ăn sáng với bánh khọt trứ danh tại Bánh khọt Dì Hương | Bánh khọt Dì Hương",
+      "start_time": "07:30",
+      "location": "Bánh khọt Dì Hương",
+      "is_meal": true,
+      "lat": 10.3397363,
+      "lon": 107.0827211,
+      "place_id": "ChIJP3PAwRRvdTER2YOsU4ecFs0",
+      "rating": 4.1,
+      "reviews": 992,
+      "thumbnail": "https://lh3.googleusercontent.com/grass-cs/AL4_8Wg_ZCFlxrxQXYPLdRg8b7s103TsGh_5jTl3sG23VdgDJG8gCHwIPIMWbYoiXCmLsg-_kaaV5to-URdZjqDa_w19vxoUzw_FgKKPWzh6jw-3YqiLHUsftGVn_m7PP2sSQgnGrO_zxiy1Hsk=w1000-h1000-c-n",
+      "category": "food",
+      "price_min": 50000,
+      "price_max": 80000,
+      "id": "5da0c19b9ca3"
+     },
+     {
+      "day_number": 2,
+      "title": "Tham quan và ngắm cảnh từ Hải đăng Vũng Tàu",
+      "description": "09:00 Tham quan và ngắm cảnh từ Hải đăng Vũng Tàu | Hải đăng Vũng Tàu",
+      "start_time": "09:00",
+      "location": "Hải đăng Vũng Tàu",
+      "lat": 10.334091,
+      "lon": 107.077663,
+      "place_id": "ChIJuakDoFJldTERuT_34laWdjI",
+      "rating": 4.7,
+      "reviews": 4025,
+      "thumbnail": "https://lh3.googleusercontent.com/grass-cs/AL4_8Whq4yRZH4_OpPOdVhRjYnny6a_pdpT2ZdAwmfbyRZ2F9eeag-v93k7o-dLRtxJ4Q5yhGIJy7dkA8GLgkRB_APE3XW6Clfvg5vDBztEWeibVRZp_71YZGKeqJYJ7odHP7AsViPBalsR91sjY=w1000-h1000-c-n",
+      "category": "sight",
+      "price_min": 0,
+      "price_max": 0,
+      "id": "067cd8fe6096"
+     },
+     {
+      "day_number": 2,
+      "title": "Chinh phục biểu tượng Tượng Chúa Kitô Vua",
+      "description": "10:30 Chinh phục biểu tượng Tượng Chúa Kitô Vua | Tượng Chúa Kitô Vua",
+      "start_time": "10:30",
+      "location": "Tượng Chúa Kitô Vua",
+      "lat": 10.32657,
+      "lon": 107.08452609999999,
+      "place_id": "ChIJn-7imVtldTERAQvITlQ9u0M",
+      "rating": 4.6,
+      "reviews": 10974,
+      "thumbnail": "https://lh3.googleusercontent.com/grass-cs/AL4_8Wi01LAYhtzKIMkcmPZj5BjewkwH9P4nFo92NOKIOT5Vh9uVjbEKMzH07oQQKwtDu73bACzArnoLS2AVNT5i2pLjgQOKpfNmlDjXPuXcVcGlLkLM2ZsXQB9y5G5izGClXflvnMZ51Q=w1000-h1000-c-n",
+      "category": "sight",
+      "price_min": 0,
+      "price_max": 0,
+      "id": "adbeef6882c7"
+     },
+     {
+      "day_number": 2,
+      "title": "Ăn trưa các món cơm tấm và bún tại Quán Ăn Ngon Miệng",
+      "description": "12:30 Ăn trưa các món cơm tấm và bún tại Quán Ăn Ngon Miệng | Quán Ăn Ngon Miệng",
+      "start_time": "12:30",
+      "location": "Quán Ăn Ngon Miệng",
+      "is_meal": true,
+      "lat": 10.3392815,
+      "lon": 107.08778099999999,
+      "place_id": "ChIJyT8dA-JvdTERSEJgeTvU3eQ",
+      "rating": 4.8,
+      "reviews": 1721,
+      "thumbnail": "https://lh3.googleusercontent.com/grass-cs/AL4_8WjYnmdiZfu6etFGBf5Tkz9tx--KdR2kXkUtMvfNiaEmbVZBXtuj-Lh_66GSJYjFcfucvWI9_nCEA1htVZgbw-8dDVcfisDay-g5kLXjQm-eEhuqZ0VFn6W8RQ7HzbUyvFodIItZ=w1000-h1000-c-n",
+      "category": "food",
+      "price_min": 50000,
+      "price_max": 90000,
+      "id": "252fad25e196"
+     },
+     {
+      "day_number": 2,
+      "title": "Đón gió biển lồng lộng tại Mũi Nghinh Phong",
+      "description": "14:00 Đón gió biển lồng lộng tại Mũi Nghinh Phong | Mũi Nghinh Phong",
+      "start_time": "14:00",
+      "location": "Mũi Nghinh Phong",
+      "lat": 10.3219444,
+      "lon": 107.0836111,
+      "place_id": "ChIJwcwQ225ldTERS3dDhVZnzhQ",
+      "rating": 4.6,
+      "reviews": 895,
+      "thumbnail": "https://lh3.googleusercontent.com/grass-cs/AL4_8Wh4sSRuPBlq7Xz5X8J4ucmM3-Q_dXFIe096W90nsXf5FSz-EFtUTslw3NcwuqppyIh1fozZZRdORzAJX24GrTlTdebE0NDko628653TY2cUe0q8C05qSZjDejfOIMquEQD7WEI=w1000-h1000-c-n",
+      "category": "sight",
+      "price_min": 0,
+      "price_max": 0,
+      "id": "724c53293552"
+     },
+     {
+      "day_number": 2,
+      "title": "Khám phá phong cảnh yên bình tại Bãi Dứa",
+      "description": "15:30 Khám phá phong cảnh yên bình tại Bãi Dứa | Bãi Dứa",
+      "start_time": "15:30",
+      "location": "Bãi Dứa",
+      "lat": 10.3295288,
+      "lon": 107.0767365,
+      "place_id": "ChIJl7HgoWBldTER0vk8huhYGfg",
+      "rating": 4.5,
+      "reviews": 313,
+      "thumbnail": "https://lh3.googleusercontent.com/grass-cs/AL4_8WhXd-8BLdGpo1eB840NECQ-WyGBOug8m_-8-8YEAGY8r-PIHvk8Apch0Zvt9ofkHWYPADkyEDSPyeuKiH3i5EW08cJIJ21cAbZk7elqS2CdBv40fAurjOcvNQAVRm085Vr3mvw=w1000-h1000-c-n",
+      "category": "sight",
+      "price_min": 0,
+      "price_max": 0,
+      "id": "0c361e0d08ab"
+     },
+     {
+      "day_number": 2,
+      "title": "Ăn tối hải sản tươi ngon tại nhà hàng",
+      "description": "18:30 Ăn tối hải sản tươi ngon tại nhà hàng | Nhà hàng hải sản La Sirena",
+      "start_time": "18:30",
+      "location": "Nhà hàng hải sản La Sirena",
+      "is_meal": true,
+      "lat": 10.3438225,
+      "lon": 107.0947848,
+      "place_id": "ChIJKfyGn_xvdTERtS4gpofOt9A",
+      "rating": 4.6,
+      "reviews": 1839,
+      "thumbnail": "https://lh3.googleusercontent.com/grass-cs/AL4_8Wgu_g-Te61V0sg0VQHnGPXGl18R9LEMV7jlpxy5eWhqJboX-856IeFVo2R8sCuTklVYfz44vmqtmwlFVhpfJuZ5OgUGrwVQg1uPA24rppDoRFe01CiovG96-NLl7-ytVgD2CSQhcvQpsS4=w1000-h1000-c-n",
+      "category": "food",
+      "price_min": 200000,
+      "price_max": 400000,
+      "id": "2eb39fcd190c"
+     }
+    ],
+    "legs": [
+     [
+      10,
+      4.1
+     ],
+     [
+      16,
+      6.3
+     ],
+     [
+      8,
+      2.7
+     ],
+     [
+      3,
+      2.5
+     ],
+     [
+      2,
+      1.3
+     ],
+     [
+      4,
+      3.8
+     ]
+    ]
+   },
+   {
+    "day_number": 3,
+    "title": "Bãi Sau và Chợ Hải Sản",
+    "activities": [
+     {
+      "day_number": 3,
+      "title": "Ăn sáng bún bề bề hải sản tại Bún hải sản bề bề Lộc Dương",
+      "description": "07:30 Ăn sáng bún bề bề hải sản tại Bún hải sản bề bề Lộc Dương | Bún hải sản bề bề Lộc Dương",
+      "start_time": "07:30",
+      "location": "Bún hải sản bề bề Lộc Dương",
+      "is_meal": true,
+      "lat": 10.3508332,
+      "lon": 107.0900169,
+      "place_id": "ChIJuXsKnTlvdTERpEBNXSUamEw",
+      "rating": 4.4,
+      "reviews": 679,
+      "thumbnail": "https://lh3.googleusercontent.com/grass-cs/AL4_8WgtilqIVcgk11GOO9gMn3-pJmTOAOPVQBuzSs4FSNVgVefgg8gy7qvzhtygDqxn1bbLXCBBhsxrZ9DmjqtRUgq_Xy6qhzLLru3p5FoCKMm1rgtpEXr17rDC-OlxgzKsErIOgA1u=w1000-h1000-c-n",
+      "category": "food",
+      "price_min": 50000,
+      "price_max": 75000,
+      "id": "a211df71af52"
+     },
+     {
+      "day_number": 3,
+      "title": "Tắm biển và dạo chơi tại Bãi Sau",
+      "description": "09:00 Tắm biển và dạo chơi tại Bãi Sau | Bãi Sau",
+      "start_time": "09:00",
+      "location": "Bãi Sau",
+      "lat": 10.3453959,
+      "lon": 107.1000134,
+      "place_id": "ChIJ_R7ll-JvdTERv4MM2rAvPLs",
+      "rating": 4.4,
+      "reviews": 13563,
+      "thumbnail": "https://lh3.googleusercontent.com/grass-cs/AL4_8WjiPt93nMsNPkXh8Jslam7owY4ypNiEXMGcQZ3DBANJdPOXk7vntiXIVZgeLjQEwOUNKGS_Gar3NdNn0gQ52F0rfnt73A1O1LnqLaMjB798U5WTovUWBDGiqkipiJOWF9ChGEaS=w1000-h1000-c-n",
+      "category": "sight",
+      "price_min": 0,
+      "price_max": 0,
+      "id": "3f00546bbac9"
+     },
+     {
+      "day_number": 3,
+      "title": "Tham quan miếu linh thiêng Hòn Bà",
+      "description": "10:30 Tham quan miếu linh thiêng Hòn Bà | Hòn Bà",
+      "start_time": "10:30",
+      "location": "Hòn Bà",
+      "price_min": 0,
+      "price_max": 0,
+      "id": "e68b69fe2ea7"
+     },
+     {
+      "day_number": 3,
+      "title": "Ăn trưa cơm niêu truyền thống tại Cơm Niêu Ngon Vũng Tàu",
+      "description": "12:00 Ăn trưa cơm niêu truyền thống tại Cơm Niêu Ngon Vũng Tàu | Cơm Niêu Ngon Vũng Tàu ( Sân vườn thoáng mát) 42 Hoàng Hoa Thám Phường Vũng Tàu, TP HCM",
+      "start_time": "12:00",
+      "location": "Cơm Niêu Ngon Vũng Tàu ( Sân vườn thoáng mát) 42 Hoàng Hoa Thám Phường Vũng Tàu, TP HCM",
+      "is_meal": true,
+      "lat": 10.3401588,
+      "lon": 107.0804507,
+      "place_id": "ChIJ87AFGBlvdTER1ZA0O4RflnI",
+      "rating": 4.3,
+      "reviews": 835,
+      "thumbnail": "https://lh3.googleusercontent.com/grass-cs/AL4_8Wj7yH6Xt2PhculroryraDsCwgR2x9H80v0bcd8G_NUOyDL7bjhUO6PHaiMgK3SNzn80BjZ2bkIJtE0zCt94vzfv497a5gQvUNAeqUj3W4Ypw5u7eRU5L5Pwe-z--4OoZyFO1sZn=w1000-h1000-c-n",
+      "category": "food",
+      "price_min": 70000,
+      "price_max": 130000,
+      "id": "09280d1428c4"
+     },
+     {
+      "day_number": 3,
+      "title": "Mua sắm hải sản tươi sống làm quà tại Chợ Xóm Lưới",
+      "description": "14:00 Mua sắm hải sản tươi sống làm quà tại Chợ Xóm Lưới | Chợ Xóm Lưới",
+      "start_time": "14:00",
+      "location": "Chợ Xóm Lưới",
+      "lat": 10.3419179,
+      "lon": 107.0770877,
+      "place_id": "ChIJA5euNQBvdTERAh0TBjeaeZk",
+      "rating": 4.4,
+      "reviews": 720,
+      "thumbnail": "https://lh3.googleusercontent.com/grass-cs/AL4_8WhzUg0GTQKR-C8h_czeiGzQtuZyC8mHkF8ExG-8ApLUHXdh_NjfXu38blGO_Vu4nwCKx7bW-Uv9HaYDCdWYTh6jwtmqIgczif4eR1ccnMi3KTJQM_ZecDjjNNfEbUgYSHzPP_DjqQaJ_xFW=w1000-h1000-c-n",
+      "category": "sight",
+      "price_min": 100000,
+      "price_max": 300000,
+      "id": "a007ef9670c5"
+     },
+     {
+      "day_number": 3,
+      "title": "Check-in góc nhìn toàn cảnh thành phố tại Đồi Con Heo",
+      "description": "16:00 Check-in góc nhìn toàn cảnh thành phố tại Đồi Con Heo | Đồi Con Heo",
+      "start_time": "16:00",
+      "location": "Đồi Con Heo",
+      "lat": 10.3275348,
+      "lon": 107.0863676,
+      "place_id": "ChIJDZyD-9JldTER_SVJERg6sbw",
+      "rating": 4.5,
+      "reviews": 838,
+      "thumbnail": "https://lh3.googleusercontent.com/grass-cs/AL4_8WgLmH4tOlftRFWYbo47SqLc75__sWWv78G1ddkH1lJxFgOX0ne3kaUc_jE_8_kN-Az76Ko9-Dbz5et9uVsCaLJJEdzTLIpqlbGkY7rNoD_QUhxO_Tao8gXxStw1a64GoKqYIL0=w1000-h1000-c-n",
+      "category": "sight",
+      "price_min": 0,
+      "price_max": 0,
+      "id": "a0150e4929b5"
+     },
+     {
+      "day_number": 3,
+      "title": "Ăn tối thưởng thức các món ốc đa dạng tại Ốc Tự Nhiên Vũng Tàu",
+      "description": "18:30 Ăn tối thưởng thức các món ốc đa dạng tại Ốc Tự Nhiên Vũng Tàu | Ốc Tự Nhiên Vũng Tàu - Ốc Tự Nhiên 3",
+      "start_time": "18:30",
+      "location": "Ốc Tự Nhiên Vũng Tàu - Ốc Tự Nhiên 3",
+      "is_meal": true,
+      "lat": 10.3525547,
+      "lon": 107.0649821,
+      "place_id": "ChIJe-MQlchvdTERxHFkQqkIwcU",
+      "rating": 4.2,
+      "reviews": 2970,
+      "thumbnail": "https://lh3.googleusercontent.com/grass-cs/AL4_8WhKZe8QnFb0yUUDMPv49OPWrxEQozpqqYxx6blVFt-5VkWMh3jWU8f0DOPrVHZrBCzsHgZ95DSJA4WJXxCdybbxJAb0Km-beCWBQfI2ZFnPJkXxZREvNtRmkcSwJuY2gyPjsVTj0A=w1000-h1000-c-n",
+      "category": "food",
+      "price_min": 100000,
+      "price_max": 200000,
+      "id": "bdc3422c84e7"
+     }
+    ],
+    "legs": [
+     [
+      2,
+      1.2
+     ],
+     null,
+     null,
+     [
+      1,
+      0.4
+     ],
+     [
+      4,
+      2.2
+     ],
+     [
+      6,
+      4.1
+     ]
+    ]
+   }
+  ],
+  "start_date": "2026-12-20",
+  "options": [
+   {
+    "name": "Hồ Đá Xanh",
+    "place_id": "ChIJi1V8SloNdTERb43z22WLFAs",
+    "lat": 10.5086427,
+    "lon": 107.1472241,
+    "rating": 4.0,
+    "reviews": 444,
+    "thumbnail": "https://lh3.googleusercontent.com/grass-cs/AL4_8Wh0HeA-Vm_5CefeXIH8qh1_ONzQyAhzeuERHqIOEKDUcOtjw84uRFCqv22WgeG42mOXM4czzdDPR3idtRlHZ9cN7YoIPf09aSKLhEqQ4NOQvsNEYKoqWmsErn6OXBO3iSsV-5ye5w=w1000-h1000-c-n",
+    "category": "sight",
+    "distance_km": 19.6
+   },
+   {
+    "name": "Đồi Cừu Suối Nghệ",
+    "place_id": "ChIJ-filJuUJdTERLwMrfQHzFpI",
+    "lat": 10.594996,
+    "lon": 107.197231,
+    "rating": 3.4,
+    "reviews": 1105,
+    "thumbnail": "https://lh3.googleusercontent.com/grass-cs/AL4_8WidyS_f6j1446_AJ0E3iQ_Kx_TUWd5nO9gUVNg5MpNPF7aL_NjpY34nTCbN406DvTPlIh-4CRvfc-uRj9hjehfo4qqIIV98fNdHCQ21Guz69d4pZDjyRsyQPOvDyupAtAFa8YuuisgKdP7c=w1000-h1000-c-n",
+    "category": "sight",
+    "distance_km": 30.6
+   },
+   {
+    "name": "Cafe Lavender",
+    "place_id": "ChIJvVZEEKVvdTER7fRgxImpUpg",
+    "lat": 10.3378,
+    "lon": 107.080451,
+    "rating": 4.9,
+    "reviews": 232,
+    "thumbnail": "https://lh3.googleusercontent.com/grass-cs/AL4_8WgGpBdd-ddduAkL04g11MmHcEunTsv-7VeKOhZEXxRw_YrQOfOhHMkx0fffCrBMvxBez5Ie2YvwH1xwa4NvOmZcxcmIoRVSezf1qyaewHkmbKvWP83ZeSyH3LBDuTWAi_EvVHUoM04YMTc=w1000-h1000-c-n",
+    "category": "cafe",
+    "distance_km": 0.9
+   },
+   {
+    "name": "CARIBAN COFFEE",
+    "place_id": "ChIJO--aKlZvdTERIV2zaMdv9RM",
+    "lat": 10.337724,
+    "lon": 107.0853465,
+    "rating": 4.8,
+    "reviews": 515,
+    "thumbnail": "https://lh3.googleusercontent.com/grass-cs/AL4_8Wgv5vZbFuDTOePKAYasN4cDR_zWmbwULCkEEV0zy8pdEYSVZQe3dxrOYfv24-HamGin5x-wpF0uLGo68BqLIVeYTyHMvQs64qIJ8BCytnJG8lEqEV9sG7FiX3tfMIPa-0gAqBUg=w1000-h1000-c-n",
+    "category": "cafe",
+    "distance_km": 1.1
+   },
+   {
+    "name": "Tiệm cà phê Khứa Tóc Dài Cafe Matcha Nhật",
+    "place_id": "ChIJdbbHZgBvdTERr28MYfb3Nbk",
+    "lat": 10.3415377,
+    "lon": 107.0791634,
+    "rating": 4.8,
+    "reviews": 193,
+    "thumbnail": "https://lh3.googleusercontent.com/grass-cs/AL4_8WgVHwopP__ty3r2kh86IVrLPIPMM4IVTOjY0XGCNGzFEEhHyuGukkOEDQ1PMhsuNcGqBB9C440TBG1AETTIcEHxTAskUczo6QHGPA6TOjCT2QBgY6s1DyETva1WBW-daFMBdkoFdBgl1SD1=w1000-h1000-c-n",
+    "category": "cafe",
+    "distance_km": 0.4
+   },
+   {
+    "name": "Tháp Tam Thắng",
+    "place_id": "ChIJF0YafgBvdTER56f7LNxvVBk",
+    "lat": 10.3455507,
+    "lon": 107.0977038,
+    "rating": 4.7,
+    "reviews": 3687,
+    "thumbnail": "https://lh3.googleusercontent.com/grass-cs/AL4_8WjEcogYj2iDZyvWgadTvuv8BqAHx5UtYA5d6D_Rv2BsjvWe4ykeBvFq-82mjpfjvFFUgyiVaA26FG8liFUsG0SE45dO7x_AIV5swSBRNyFwqhV0oDNqE0iAPy2CAMgg3KkRpXZ7iv2dykqV=w1000-h1000-c-n",
+    "category": "sight",
+    "distance_km": 2.1
+   },
+   {
+    "name": "Bảo tàng Bà Rịa–Vũng Tàu",
+    "place_id": "ChIJPf9PMJFvdTERSVkIHFs8NkQ",
+    "lat": 10.3501878,
+    "lon": 107.0695199,
+    "rating": 4.7,
+    "reviews": 3101,
+    "thumbnail": "https://lh3.googleusercontent.com/grass-cs/AL4_8WhuhCXVhyBzLpt0AGCUruY1DU9-YVnn6bOpQCOEdE8qdCg9ZrHnpWJm7ZAjanAhPWcpPDI3bTEcz_T9sluJsZgWO6RigLZNE8hOreQ4H80gJw60es4v43G8kE7q66W6UGY4XVLgtA=w1000-h1000-c-n",
+    "category": "sight",
+    "distance_km": 1.1
+   },
+   {
+    "name": "Phê La - Lê Lợi, Vũng Tàu",
+    "place_id": "ChIJhdDhigdvdTERIenubrXPWy4",
+    "lat": 10.3456802,
+    "lon": 107.0745125,
+    "rating": 4.7,
+    "reviews": 2192,
+    "thumbnail": "https://lh3.googleusercontent.com/grass-cs/AL4_8WijjfII1qGhLM8l-B2oleEVO1ZgsLX11elFWpXWhY_JEfYCQEUlXusJ6Tclj3ZN-6qEuPjt-yFbGBZDunQpITPgOoH3QlbRHC28Pzo__u-1ymXJfa5iV8L_DUKGjqVgYIZAIazklKPmjOpM=w1000-h1000-c-n",
+    "category": "cafe",
+    "distance_km": 0.5
+   }
+  ]
+ }
+}

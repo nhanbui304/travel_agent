@@ -29,8 +29,8 @@ function ReviewText({ text }: { text: string }) {
 
 type State = PlaceInfo | "loading" | "none" | "failed";
 
-/** What is known about the place of an open stop. */
-export default function PlaceDetails({ activity }: { activity: Activity }) {
+/** What is known about the place of an open stop. `savedOnly`: never offer to fetch more from Google. */
+export default function PlaceDetails({ activity, savedOnly }: { activity: Activity; savedOnly?: boolean }) {
   const placeId = activity.place_id;
   const [state, setState] = useState<State>(() => (placeId ? (knownPlace(placeId) ?? "loading") : "none"));
   const [fetching, setFetching] = useState<"idle" | "busy" | "failed">("idle");
@@ -49,6 +49,7 @@ export default function PlaceDetails({ activity }: { activity: Activity }) {
 
   const info = typeof state === "object" ? state : null;
   const details = info?.details;
+  const canLoad = !savedOnly && info?.can_load;
   const address = details?.address || info?.place.address;
   const hours = details?.hours || info?.place.hours;
   const link = mapsLink(activity);
@@ -127,10 +128,10 @@ export default function PlaceDetails({ activity }: { activity: Activity }) {
           ))}
         </ul>
       )}
-      {info && !details && !info.can_load && (
+      {info && !details && !canLoad && (
         <p className="place-muted">Chưa có ảnh và đánh giá đã lưu cho địa điểm này.</p>
       )}
-      {info?.can_load && (
+      {canLoad && (
         <button type="button" className="quiet" disabled={fetching === "busy"} onClick={fetchMore}>
           {fetching === "busy" ? "Đang tải…" : "Tải ảnh và đánh giá"}
         </button>

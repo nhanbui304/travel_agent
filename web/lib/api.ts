@@ -3,22 +3,27 @@ import { parseTrip, type TripData } from "./trip";
 
 export type TripResult = { status: "ok"; data: TripData } | { status: "missing" } | { status: "forbidden" } | { status: "error" };
 
-export type Answer<T> = { ok: true; body: T } | { ok: false; message: string };
+/** `status` is 0 when the server could not be reached. */
+export type Answer<T> = { ok: true; body: T } | { ok: false; status: number; message: string };
 
 /** A signed-in request. Problems come back as a message that can be shown. */
-export async function call<T>(method: "GET" | "POST" | "PUT", url: string, body?: object): Promise<Answer<T>> {
+export async function call<T>(method: "GET" | "POST" | "PUT" | "DELETE", url: string, body?: object): Promise<Answer<T>> {
+  let status = 0;
+  const form = body instanceof FormData;
   try {
     const response = await fetch(url, {
       method,
-      headers: { ...(await authHeaders()), ...(body && { "Content-Type": "application/json" }) },
-      body: body && JSON.stringify(body),
+      // The browser itself sets the type of a form, because it holds the separator between parts.
+      headers: { ...(await authHeaders()), ...(body && !form && { "Content-Type": "application/json" }) },
+      body: form ? body : body && JSON.stringify(body),
       cache: "no-store",
     });
+    status = response.status;
     const answer = await response.json();
     if (response.ok) return { ok: true, body: answer };
-    return { ok: false, message: typeof answer?.detail === "string" ? answer.detail : FAILED };
+    return { ok: false, status, message: typeof answer?.detail === "string" ? answer.detail : FAILED };
   } catch {
-    return { ok: false, message: FAILED };
+    return { ok: false, status, message: FAILED };
   }
 }
 
@@ -82,7 +87,10 @@ export async function loadPlace(id: string): Promise<PlaceInfo | null> {
 
 export async function loadPlaceDetails(info: PlaceInfo): Promise<PlaceInfo> {
   const id = info.place.place_id;
-  const response = await fetch(`/api/places/${encodeURIComponent(id)}/details`, { method: "POST" });
+  const response = await fetch(`/api/places/${encodeURIComponent(id)}/details`, {
+    method: "POST",
+    headers: await authHeaders(),
+  });
   if (!response.ok) throw new Error("details");
   const next = { ...info, details: (await response.json()).details, can_load: false };
   known.set(id, next);

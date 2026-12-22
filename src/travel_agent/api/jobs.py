@@ -1,0 +1,238 @@
+"""Make a trip from the home page form or a tour schedule, one short call at a time."""
+
+from datetime import date
+import logging
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from pydantic import BaseModel, ConfigDict, Field
+
+from travel_agent.api.auth import User
+from travel_agent.api.deps import (
+	PLANNING_UNAVAILABLE,
+	get_job_store,
+	get_places_store,
+	get_quota,
+	get_settings,
+	get_trip_store,
+	require_user,
+)
+from travel_agent.api.plan import MAX_DAYS, MAX_STOPS_PER_DAY, TOO_LONG
+from travel_agent.config.settings import Settings
+from travel_agent.models.trip_request import TripRequest
+from travel_agent.services.places_store import PlacesStore
+from travel_agent.services.plan_edit import ensure_ids
+from travel_agent.services.quota_service import ConsumeResult, QuotaService
+from travel_agent.services.tour_import import sniff_image_format
+from travel_agent.services.trip_codec import itinerary_from_dict, request_from_dict, request_to_dict
+from travel_agent.services.trip_jobs import DONE, FAILED, JobStore, TripJob
+from travel_agent.services.trip_store import TripStore, is_valid_trip_id
+
+logger = logging.getLogger(__name__)
+router = APIRouter(prefix="/api")
+
+NEXT_STEP = {"research": "places", "places": "plan", "plan": "routes", "routes": DONE, "stops": DONE}
+MAX_TRIES = 3
+MAX_IMAGE_BYTES = 4 * 1024 * 1024
+MAX_TEXT = 20_000
+BAD_IMAGE = "Chỉ nhận ảnh png, jpg, webp tối đa 4 MB."
+
+
+def get_steps(
+	cfg: Annotated[Settings, Depends(get_settings)], places: Annotated[PlacesStore, Depends(get_places_store)]
+):
+	"""Returns a function, so the AI libraries load only when a step really runs."""
+
+	def load():
+		from travel_agent.workflows.trip_steps import TripSteps
+
+		return TripSteps(cfg.for_trial(), places)
+
+	return load
+
+
+Jobs = Annotated[JobStore, Depends(get_job_store)]
+Quota = Annotated[QuotaService, Depends(get_quota)]
+Steps = Annotated[object, Depends(get_steps)]
+SignedIn = Annotated[User, Depends(require_user)]
+
+
+class PlanRequest(BaseModel):
+	model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+	destination: Annotated[str, Field(min_length=1, max_length=100)]
+	num_days: Annotated[int, Field(ge=1, le=14)]
+	start_date: date
+	pace: Literal["relaxed", "balanced", "packed"] = "balanced"
+	transport: Literal["motorbike", "car", "walk"] = "motorbike"
+
+
+def _guard(message: str, action, *args):
+	try:
+		return action(*args)
+	except Exception as error:
+		logger.warning("%s failed: %s", getattr(action, "__name__", "call"), type(error).__name__)
+		raise HTTPException(503, message) from error
+
+
+def _refund(quota: QuotaService, email: str) -> None:
+	try:
+		quota.refund(email)
+	except Exception as error:
+		logger.warning("refund failed: %s", type(error).__name__)
+
+
+def _friendly(error: Exception) -> str:
+	from travel_agent.agents.llm import classify_error
+
+	if classify_error(str(error)) == "quota":
+		return "Gemini đã hết lượt miễn phí lúc này. Bạn thử lại sau nhé."
+	return "Gemini đang quá tải hoặc trả lời quá chậm. Bạn thử lại sau ít phút nhé."
+
+
+def _public(job: TripJob, busy: bool = False) -> dict:
+	return {
+		"id": job.id,
+		"kind": job.state["kind"],
+		"destination": job.state["request"]["destination"],
+		"step": job.step,
+		"busy": busy,
+		"trip_id": job.state.get("trip_id"),
+		"error": job.state.get("error"),
+	}
+
+
+def _mine(jobs: JobStore, job_id: str, user: User) -> TripJob:
+	job = _guard(PLANNING_UNAVAILABLE, jobs.get, job_id.lower()) if is_valid_trip_id(job_id) else None
+	if job is None or job.owner_email != user.email:
+		raise HTTPException(404, "Không tìm thấy lịch đang lập này.")
+	return job
+
+
+@router.get("/quota")
+def read_quota(quota: Quota, user: SignedIn) -> dict:
+	return {"remaining": _guard(PLANNING_UNAVAILABLE, quota.remaining, user.email), "weekly": quota.weekly_limit}
+
+
+@router.get("/jobs")
+def list_jobs(jobs: Jobs, user: SignedIn) -> dict:
+	return {"jobs": [_public(job) for job in _guard(PLANNING_UNAVAILABLE, jobs.unfinished, user.email)]}
+
+
+@router.post("/jobs", status_code=201)
+def start_plan(body: PlanRequest, jobs: Jobs, quota: Quota, user: SignedIn) -> dict:
+	taken = _guard(PLANNING_UNAVAILABLE, quota.consume, user.email)
+	if taken is ConsumeResult.USER_LIMIT:
+		raise HTTPException(429, "Bạn đã dùng hết lượt miễn phí tuần này. Lượt mới có vào thứ Hai.")
+	if taken is ConsumeResult.GLOBAL_LIMIT:
+		raise HTTPException(429, "Hôm nay app đã hết lượt miễn phí chung. Bạn quay lại vào ngày mai nhé.")
+	request = TripRequest(**body.model_dump())
+	try:
+		job_id = jobs.create(user.email, "research", {"kind": "plan", "request": request_to_dict(request)})
+	except Exception as error:
+		logger.warning("job create failed: %s", type(error).__name__)
+		_refund(quota, user.email)
+		raise HTTPException(503, PLANNING_UNAVAILABLE) from error
+	return {"id": job_id}
+
+
+@router.post("/jobs/tour", status_code=201)
+def start_tour(
+	jobs: Jobs,
+	steps: Steps,
+	user: SignedIn,
+	start_date: Annotated[date, Form()],
+	text: Annotated[str, Form(max_length=MAX_TEXT)] = "",
+	image: Annotated[UploadFile | None, File()] = None,
+) -> dict:
+	"""Reads the schedule right away, so the picture never has to be stored."""
+	picture = None
+	if image is not None:
+		data = image.file.read(MAX_IMAGE_BYTES + 1)
+		kind = sniff_image_format(data)
+		if kind is None or len(data) > MAX_IMAGE_BYTES:
+			raise HTTPException(422, BAD_IMAGE)
+		picture = (data, kind)
+	if picture is None and not text.strip():
+		raise HTTPException(422, "Hãy chọn ảnh hoặc dán chữ của lịch tour.")
+	try:
+		schedule = steps().read_tour(text.strip(), picture)
+	except Exception as error:
+		logger.warning("tour read failed: %s", type(error).__name__)
+		raise HTTPException(503, _friendly(error)) from error
+	if not schedule.stops:
+		raise HTTPException(422, "Chưa đọc được điểm dừng nào. Bạn thử ảnh rõ hơn, hoặc dán chữ của lịch tour.")
+	if not schedule.city:
+		raise HTTPException(422, "Chưa rõ tour này ở đâu. Bạn ghi thêm tên thành phố vào ô chữ rồi gửi lại nhé.")
+	per_day: dict[int, int] = {}
+	for stop in schedule.stops:
+		stop.day = max(1, stop.day)
+		per_day[stop.day] = per_day.get(stop.day, 0) + 1
+	if max(per_day) > MAX_DAYS or max(per_day.values()) > MAX_STOPS_PER_DAY:
+		raise HTTPException(422, TOO_LONG)
+	request = TripRequest(schedule.city[:100], max(per_day), start_date, transport="car")
+	state = {
+		"kind": "tour",
+		"request": request_to_dict(request),
+		"stops": [stop.model_dump() for stop in schedule.stops],
+	}
+	return {"id": _guard(PLANNING_UNAVAILABLE, jobs.create, user.email, "stops", state)}
+
+
+@router.get("/jobs/{job_id}")
+def read_job(job_id: str, jobs: Jobs, user: SignedIn) -> dict:
+	return _public(_mine(jobs, job_id, user))
+
+
+@router.post("/jobs/{job_id}/run")
+def run_job(
+	job_id: str,
+	jobs: Jobs,
+	steps: Steps,
+	quota: Quota,
+	trips: Annotated[TripStore, Depends(get_trip_store)],
+	user: SignedIn,
+) -> dict:
+	"""Do the next step. The browser calls this until the step is "done" or "failed"."""
+	job = _mine(jobs, job_id, user)
+	if job.step in (DONE, FAILED):
+		return _public(job)
+	claimed = _guard(PLANNING_UNAVAILABLE, jobs.claim, job)
+	if claimed is None:
+		return _public(job, busy=True)
+	job = claimed
+
+	def finish(step: str, state: dict) -> dict:
+		saved = _guard(PLANNING_UNAVAILABLE, jobs.finish, job, step, state)
+		if saved and step == FAILED and state["kind"] == "plan":
+			_refund(quota, user.email)
+		# When a newer call took over, its result counts instead of this one.
+		return read_job(job_id, jobs, user)
+
+	def fail(message: str) -> dict:
+		return finish(FAILED, {"kind": job.state["kind"], "request": job.state["request"], "error": message})
+
+	if job.tries > MAX_TRIES:
+		return fail("Lập lịch lâu quá nên đã dừng. Bạn thử lại nhé.")
+	try:
+		state = steps().run(job.step, job.state)
+	except Exception as error:
+		logger.warning("job step %s failed: %s", job.step, type(error).__name__)
+		again = getattr(error, "state", None)
+		if again is not None and job.tries < MAX_TRIES:
+			return finish(job.step, again)
+		return fail(_friendly(error.__cause__ or error))
+
+	step = NEXT_STEP[job.step]
+	if step != DONE:
+		return finish(step, state)
+	request, itinerary = request_from_dict(state["request"]), itinerary_from_dict(state["itinerary"])
+	try:
+		trip_id = trips.create(request, ensure_ids(itinerary), "web", user.email)
+	except Exception as error:
+		# The last step is short, so it simply runs again.
+		logger.warning("trip save failed: %s", type(error).__name__)
+		if job.tries < MAX_TRIES:
+			return finish(job.step, job.state)
+		return fail("Chưa lưu được chuyến đi. Bạn thử lại sau nhé.")
+	return finish(DONE, {"kind": state["kind"], "request": state["request"], "trip_id": trip_id})

@@ -14,10 +14,12 @@ type Props = {
   city: string;
   busy: boolean;
   readOnly: boolean;
+  /** Show only what is already known about places. */
+  savedOnly?: boolean;
   onEdit: (op: EditOp) => Promise<boolean>;
 };
 
-export default function StopPanel({ activity, day, days, city, busy, readOnly, onEdit }: Props) {
+export default function StopPanel({ activity, day, days, city, busy, readOnly, savedOnly, onEdit }: Props) {
   const [chosen, setMode] = useState<"view" | "edit" | "replace">("view");
   const mode = readOnly ? "view" : chosen;
   const { id } = activity;
@@ -98,7 +100,7 @@ export default function StopPanel({ activity, day, days, city, busy, readOnly, o
           </button>
         </div>
       )}
-      {mode === "view" && <PlaceDetails key={activity.place_id ?? id} activity={activity} />}
+      {mode === "view" && <PlaceDetails key={activity.place_id ?? id} activity={activity} savedOnly={savedOnly} />}
     </div>
   );
 }

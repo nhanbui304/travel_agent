@@ -21,7 +21,12 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="vi" className={font.variable}>
       <body>
         <header className="top">
-          <Link href="/">Đi đây đi đó</Link>
+          <nav aria-label="Trang chính">
+            <Link href="/">Đi đây đi đó</Link>
+            <Link href="/trips" className="top-link">
+              Chuyến của tôi
+            </Link>
+          </nav>
           <Suspense>
             <AuthButton />
           </Suspense>

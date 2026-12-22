@@ -191,7 +191,7 @@ button:disabled, select:disabled { opacity: 0.55; cursor: default; }
 .form { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; font-size: 14px; }
 .form .wide { grid-column: 1 / -1; }
 .form label, .picker label { display: grid; gap: 4px; color: var(--muted); font-size: 13px; }
-.form input:not([type="checkbox"]), .form textarea, .picker input {
+.form input:not([type="checkbox"]), .form textarea, .form select, .picker input {
   width: 100%;
   min-width: 0;
   padding: 8px 10px;
@@ -267,7 +267,53 @@ button:disabled, select:disabled { opacity: 0.55; cursor: default; }
 .pin.is-active span { transform: scale(1.35); }
 .pin.is-hidden { opacity: 0 !important; visibility: hidden; }
 
+.top nav { display: flex; align-items: baseline; gap: 20px; }
+.top .top-link { font-weight: 400; font-size: 14px; }
+.top .top-link:hover { text-decoration: underline; text-underline-offset: 4px; }
+.problem { color: #8a1f14; }
+
+.home { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 48px 64px; align-content: start; width: min(1040px, 100%); margin: 0 auto; padding: 56px 24px 64px; }
+.home h1 { font-size: clamp(32px, 5vw, 48px); line-height: 1.1; letter-spacing: -0.03em; }
+.home h2 { font-size: 20px; line-height: 1.3; }
+.plan-form { margin-top: 24px; gap: 14px; }
+.plan-form .solid { min-height: 44px; padding: 8px 20px; font-size: 16px; }
+.home .form-actions { align-items: center; }
+.home-demo { align-self: end; padding-left: 24px; border-left: 3px solid var(--amber); }
+.home-demo ol { display: grid; gap: 8px; margin: 14px 0; }
+.home-demo li span { display: block; color: var(--muted); font-size: 13px; }
+.home-demo p { color: var(--muted); font-size: 14px; }
+.home-demo .quiet { display: inline-flex; align-items: center; margin-top: 14px; text-decoration: none; }
+.home-demo .quiet:hover { border-color: var(--green); }
+.tour { display: grid; grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 16px 48px; align-items: start; padding-top: 32px; border-top: 1px solid var(--line); }
+.tour h2 + p { margin-top: 6px; color: var(--muted); }
+.tour > .quiet { justify-self: start; }
+.tour > .problem { grid-column: 2; }
+.drop { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 16px; border: 2px dashed #b9c2bb; border-radius: 8px; }
+.drop.is-over { border-color: var(--green); background: #e4efe9; }
+.drop p { flex: 1 1 10rem; min-width: 0; overflow-wrap: anywhere; }
+.drop-name { font-weight: 500; }
+
+.steps { display: grid; gap: 10px; margin-top: 24px; color: var(--muted); }
+.steps li { display: flex; justify-content: space-between; gap: 16px; padding-left: 14px; border-left: 3px solid var(--line); }
+.steps .is-done { border-color: var(--green); }
+.steps .is-now { border-color: var(--amber); color: var(--ink); font-weight: 500; }
+.steps span { font-size: 13px; font-weight: 400; }
+
+.mine { width: min(720px, 100%); margin: 0 auto; padding: 40px 24px 64px; }
+.mine h1 { margin-bottom: 20px; font-size: 32px; line-height: 1.2; letter-spacing: -0.02em; }
+.mine section h2 { margin: 32px 0 8px; font-size: 18px; }
+.mine a, .notice a { color: var(--green); }
+.mine li { display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--line); }
+.mine li a { display: flex; flex: 1; flex-wrap: wrap; gap: 0 14px; min-width: 0; padding: 14px 0; color: var(--ink); text-decoration: none; overflow-wrap: anywhere; }
+.mine li a:hover strong { text-decoration: underline; text-underline-offset: 3px; }
+.mine li a span { color: var(--muted); }
+
 @media (max-width: 899px) {
+  .home { grid-template-columns: minmax(0, 1fr); gap: 36px; padding: 28px 16px 48px; }
+  .tour { grid-template-columns: minmax(0, 1fr); }
+  .tour > .problem { grid-column: 1; }
+  .mine { padding: 24px 16px 48px; }
+
   .map { position: sticky; top: 0; z-index: 1; height: 38vh; }
   .trip { display: flex; flex-direction: column-reverse; justify-content: flex-end; flex: none; }
   .trip-side { border: 0; }
@@ -279,6 +325,11 @@ button:disabled, select:disabled { opacity: 0.55; cursor: default; }
   .solid, .quiet, .panel-actions select { min-height: 44px; }
   .feedback { position: sticky; bottom: 0; z-index: 2; max-height: 45vh; padding: 12px 16px; overflow-y: auto; box-shadow: 0 -4px 16px rgb(23 51 43 / 0.12); }
   .stop { scroll-margin: calc(38vh + 12px) 0 16px; }
+}
+
+@media (max-width: 599px) {
+  .top { padding: 6px 16px; }
+  .auth-email { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -20,10 +20,10 @@ from travel_agent.prompts.chat_prompts import (
 	build_intent_prompt,
 	trip_summary,
 )
-from travel_agent.services.day_routing import refresh_day_routes
 from travel_agent.services.maps_search_service import MapsSearchService, haversine_km
 from travel_agent.services.places_store import PlacesStore
 from travel_agent.services.routing_service import RoutingService
+from travel_agent.services.tour_import import resolve_stops, route_days, sniff_image_format
 from travel_agent.services.trip_editor import build_itinerary_from_stops, parse_hhmm
 from travel_agent.services.trip_edits import prepare_edit_preview
 from travel_agent.models.trip_request import TripRequest
@@ -70,22 +70,12 @@ class ChatResult:
 	new_trip: tuple[TripRequest, Itinerary] | None = None
 
 
-def _sniff_image_format(data: bytes) -> str | None:
-	if data.startswith(b"\x89PNG\r\n\x1a\n"):
-		return "png"
-	if data.startswith(b"\xff\xd8\xff"):
-		return "jpeg"
-	if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
-		return "webp"
-	return None
-
-
 def validate_image(name: str, data: bytes) -> tuple[bytes, str] | str:
 	ext = Path(name or "").suffix.lower()
 	ext_fmt = _ALLOWED_IMAGE_FORMATS.get(ext)
 	if ext_fmt is None or not data or len(data) > MAX_IMAGE_BYTES:
 		return _INVALID_IMAGE_ERROR
-	sniffed_fmt = _sniff_image_format(data)
+	sniffed_fmt = sniff_image_format(data)
 	if sniffed_fmt is None or sniffed_fmt != ext_fmt:
 		return _INVALID_IMAGE_ERROR
 	return data, sniffed_fmt
@@ -130,15 +120,6 @@ def _with_fallback_notice(reply: str, llm: StructuredLLM) -> str:
 	if getattr(llm, "used_fallback", False) and "đang dùng Gemma" not in reply:
 		return reply + _FALLBACK_NOTICE
 	return reply
-
-
-def _guess_stop_category(name: str, note: str = "") -> str:
-	text = f"{name} {note}".lower()
-	if any(k in text for k in ("cà phê", "ca phe", "cafe", "coffee", "trà sữa", "tra sua")):
-		return "cafe"
-	if any(k in text for k in ("ăn ", "quán", "nhà hàng", "phở", "bún", "cơm", "lẩu", "bánh", "hải sản", "buffet")):
-		return "food"
-	return "sight"
 
 
 class ChatService:
@@ -417,20 +398,7 @@ class ChatService:
 			return ChatResult(reply="Lịch tour này ở thành phố nào?")
 		near = _search_anchor(city, ctx)
 
-		unique_stops: dict[str, str] = {}
-		for stop in stops:
-			name = stop.name.strip()
-			if name not in unique_stops:
-				unique_stops[name] = _guess_stop_category(name, stop.note)
-
-		def lookup_one(item: tuple[str, str]) -> tuple[str, Place | None]:
-			name, cat = item
-			return name, self._safe_lookup(name, city, cat, near)
-
-		with ThreadPoolExecutor(max_workers=5) as pool:
-			results = list(pool.map(lookup_one, unique_stops.items()))
-
-		resolved = {name: place for name, place in results if place is not None}
+		resolved = resolve_stops(stops, lambda name, category: self._safe_lookup(name, city, category, near))
 		if resolved:
 			self._safe_save_places(list(resolved.values()), source="tour_upload")
 
@@ -446,13 +414,7 @@ class ChatService:
 				logger.warning("routing_factory failed: %s", type(exc).__name__)
 				routing = None
 			if routing is not None:
-				for day in itinerary.days:
-					if sum(1 for act in day.activities if act.lat is not None and act.lon is not None) < 2:
-						continue
-					try:
-						refresh_day_routes(day, city, "motorbike", routing, geocode_missing=False)
-					except Exception as exc:
-						logger.warning("tour refresh_day_routes failed day %s: %s", day.day_number, type(exc).__name__)
+				route_days(itinerary, city, "motorbike", routing)
 
 		num_days = len(itinerary.days)
 		request = TripRequest(

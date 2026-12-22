@@ -1,12 +1,18 @@
 """Saved places: search them for free, and show what is known about one."""
 
-from dataclasses import replace
 import logging
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from travel_agent.api.deps import get_details_store, get_places_store, get_settings, live_details_allowed
+from travel_agent.api.auth import User
+from travel_agent.api.deps import (
+	get_details_store,
+	get_places_store,
+	get_settings,
+	live_details_allowed,
+	require_user,
+)
 from travel_agent.config.settings import Settings
 from travel_agent.models.place import Place
 from travel_agent.services.maps_search_service import MapsSearchService
@@ -87,6 +93,7 @@ def load_details(
 	saved: Annotated[PlaceDetailsStore, Depends(get_details_store)],
 	live: Annotated[bool, Depends(live_details_allowed)],
 	cfg: Annotated[Settings, Depends(get_settings)],
+	_user: Annotated[User, Depends(require_user)],
 ) -> dict:
 	"""Costs 1 to 3 SerpAPI credits the first time a place is opened, nothing after that."""
 	place = _find(places, place_id)
@@ -102,14 +109,8 @@ def load_details(
 		# Loaded here because the AI libraries would slow down every cold start.
 		from travel_agent.agents.llm import StructuredLLM
 
-		llm = StructuredLLM(
-			replace(
-				cfg,
-				llm_api_key=cfg.trial_llm_api_key,
-				llm_model=cfg.trial_llm_model,
-				llm_base_url=cfg.trial_llm_base_url,
-			)
-		)
+		shared = cfg.for_trial()
+		llm = StructuredLLM(shared)
 		try:
 			details = details_to_dict(
 				fetch_place_details(
@@ -117,8 +118,8 @@ def load_details(
 					name=place.name,
 					category=place.category,
 					destination=place.city,
-					maps=MapsSearchService(cfg.trial_serpapi_api_key or cfg.serpapi_api_key),
-					llm=llm if cfg.trial_llm_api_key else None,
+					maps=MapsSearchService(shared.serpapi_api_key),
+					llm=llm if shared.llm_api_key else None,
 					llm_timeout=cfg.llm_extract_timeout,
 				)
 			)

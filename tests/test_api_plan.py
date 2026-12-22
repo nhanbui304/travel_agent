@@ -10,6 +10,7 @@ import pytest
 
 from travel_agent.api import deps, places as places_api
 from travel_agent.api.app import app
+from travel_agent.api.auth import User
 from travel_agent.models.place import Place
 from travel_agent.models.trip_request import TripRequest
 from travel_agent.services.place_details import PlaceDetails, PlaceDetailsError
@@ -55,6 +56,7 @@ def client(details):
 		deps.get_details_store: lambda: details,
 		deps.get_travel_times: lambda: travel,
 		deps.live_details_allowed: lambda: False,
+		deps.optional_user: lambda: User("id", "me@x.com"),
 	}
 	yield TestClient(app)
 	app.dependency_overrides.clear()
@@ -177,6 +179,13 @@ def test_live_details_are_off_by_default(monkeypatch):
 	assert deps.live_details_allowed() is False
 	monkeypatch.setenv("LIVE_PLACE_DETAILS", "true")
 	assert deps.live_details_allowed() is True
+
+
+def test_only_signed_in_people_may_spend_credits(client, monkeypatch):
+	monkeypatch.setattr(places_api, "fetch_place_details", lambda *a, **k: pytest.fail("spent credits"))
+	app.dependency_overrides[deps.live_details_allowed] = lambda: True
+	app.dependency_overrides[deps.optional_user] = lambda: None
+	assert client.post("/api/places/p1/details").status_code == 401
 
 
 def test_details_are_refused_when_live_is_off(client, monkeypatch):

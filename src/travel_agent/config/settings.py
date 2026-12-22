@@ -1,5 +1,5 @@
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from dotenv import load_dotenv
 
@@ -84,6 +84,17 @@ class Settings:
 	@property
 	def trial_available(self) -> bool:
 		return bool(self.trial_llm_api_key and self.trial_tavily_api_key)
+
+	def for_trial(self) -> "Settings":
+		"""The same settings, using the server's shared keys."""
+		return replace(
+			self,
+			tavily_api_key=self.trial_tavily_api_key,
+			serpapi_api_key=self.trial_serpapi_api_key or self.serpapi_api_key,
+			llm_api_key=self.trial_llm_api_key,
+			llm_model=self.trial_llm_model,
+			llm_base_url=self.trial_llm_base_url,
+		)
 
 	@classmethod
 	def load(cls) -> "Settings":

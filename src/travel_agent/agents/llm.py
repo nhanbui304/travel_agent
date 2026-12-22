@@ -104,10 +104,26 @@ def friendly_llm_error(text: str) -> str:
 	return text[:300]
 
 
+class OutOfTime(RuntimeError):
+	"""The allowed time ran out before the model answered, so it is worth calling again."""
+
+	def __init__(self, step: str, *, use_fallback: bool):
+		super().__init__(f"Bước {step} chưa xong trong thời gian cho phép: timed out")
+		self.use_fallback = use_fallback
+
+
+# Less time than this is not worth starting a call for.
+_MIN_PRIMARY_SECONDS = 20.0
+_MIN_FALLBACK_SECONDS = 75.0
+
+
 class StructuredLLM:
-	def __init__(self, config: Settings, sleep=time.sleep):
+	def __init__(self, config: Settings, sleep=time.sleep, *, budget: float | None = None, clock=time.monotonic):
+		"""budget: seconds from now for everything this object does. No limit when None."""
 		self.config = config
 		self._sleep = sleep
+		self._clock = clock
+		self._ends = clock() + budget if budget is not None else None
 		self.used_fallback: bool = False
 		self.json_mode: bool = False
 
@@ -117,6 +133,15 @@ class StructuredLLM:
 
 	def _fallback_available(self) -> bool:
 		return bool(self.config.llm_fallback_model) and _GEMINI_HOST in self.config.llm_base_url
+
+	def _time_for(self, wanted: float, minimum: float, step: str, *, use_fallback: bool) -> float:
+		"""How long the next call may take."""
+		if self._ends is None:
+			return wanted
+		left = self._ends - self._clock()
+		if left < min(wanted, minimum):
+			raise OutOfTime(step, use_fallback=use_fallback)
+		return min(wanted, left)
 
 	def _invoke_once(
 		self,
@@ -195,7 +220,10 @@ class StructuredLLM:
 					prompt,
 					schema,
 					model_id=self.config.llm_model,
-					read_timeout=deadline,
+					read_timeout=self._time_for(
+						# The main model already failed in this run, so the next one starts with the other.
+						deadline, _MIN_PRIMARY_SECONDS, step, use_fallback=attempt > 0 and fallback_available
+					),
 					description=description,
 					instructions=instructions,
 					images=images,
@@ -232,7 +260,9 @@ class StructuredLLM:
 					prompt,
 					schema,
 					model_id=self.config.llm_fallback_model,
-					read_timeout=self.config.llm_fallback_timeout,
+					read_timeout=self._time_for(
+						self.config.llm_fallback_timeout, _MIN_FALLBACK_SECONDS, step, use_fallback=True
+					),
 					description=description,
 					instructions=instructions,
 					images=images,

@@ -1,5 +1,6 @@
 """Edit a trip without saving it: the browser sends the trip and gets the changed one back."""
 
+import json
 import logging
 from typing import Annotated, Literal
 
@@ -18,6 +19,8 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/plan")
 
 BAD_TRIP = "Dữ liệu lịch trình không đúng."
+TOO_LONG = "Lịch này quá dài: tối đa 30 ngày, mỗi ngày 25 điểm."
+MAX_TRIP_BYTES = 500_000
 MAX_DAYS = 30
 MAX_STOPS_PER_DAY = 25
 # Only the server needs the route matrices; they are most of a trip's size.
@@ -105,13 +108,26 @@ def public_advice(advice: Advice | None) -> dict | None:
 	}
 
 
-@router.post("/edit")
-def edit_plan(body: EditBody, places: Places, travel: Travel) -> dict:
+def too_long(itinerary: Itinerary) -> bool:
+	return len(itinerary.days) > MAX_DAYS or any(len(d.activities) > MAX_STOPS_PER_DAY for d in itinerary.days)
+
+
+def parse_trip(request: dict, itinerary: dict) -> tuple[TripRequest, Itinerary]:
+	"""Read a trip sent by a browser."""
+	if len(json.dumps([request, itinerary])) > MAX_TRIP_BYTES:
+		raise HTTPException(422, TOO_LONG)
 	try:
-		request = request_from_dict(body.request)
-		itinerary = itinerary_from_dict(body.itinerary)
+		trip = request_from_dict(request), itinerary_from_dict(itinerary)
 	except (ValueError, TypeError, KeyError, AttributeError, IndexError) as error:
 		raise HTTPException(422, BAD_TRIP) from error
+	if too_long(trip[1]):
+		raise HTTPException(422, TOO_LONG)
+	return trip
+
+
+@router.post("/edit")
+def edit_plan(body: EditBody, places: Places, travel: Travel) -> dict:
+	request, itinerary = parse_trip(body.request, body.itinerary)
 	try:
 		result = run_edit(request, itinerary, body.op, places, travel)
 	except EditError as error:
@@ -123,8 +139,8 @@ def run_edit(
 	request: TripRequest, itinerary: Itinerary, change: _Op, places: PlacesStore, travel: TravelTimes
 ) -> EditResult:
 	"""Apply one edit. Raises EditError when it does not fit the trip."""
-	if len(itinerary.days) > MAX_DAYS or any(len(d.activities) > MAX_STOPS_PER_DAY for d in itinerary.days):
-		raise HTTPException(422, "Lịch này quá dài để sửa.")
+	if too_long(itinerary):
+		raise HTTPException(422, TOO_LONG)
 
 	# Only the fields that were sent: a missing price means "leave it", null means "clear it".
 	op = change.model_dump(exclude_unset=True)
