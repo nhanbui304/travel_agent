@@ -209,31 +209,29 @@ def search_destination_places(
 	if cache is not None and cache_key in cache:
 		return cache[cache_key]
 
-	if maps is None or not getattr(maps, "api_key", ""):
-		return PlaceSearchResult(
-			query=q,
-			places=[],
-			message="Chưa cấu hình tìm kiếm Google Maps lúc này.",
-			is_error=True,
-		)
-
 	category = category or infer_search_category(q)
 	scope = area or dest
 	scoped_query = f"{q}, {scope}" if scope else q
-	try:
-		if isinstance(maps, MapsSearchService):
-			raw_places = maps.search_places(scoped_query, dest, category, raise_on_error=True)
-		else:
-			raw_places = maps.search_places(scoped_query, dest, category)
-	except Exception as exc:
-		logger.warning("search_destination_places failed: %s", type(exc).__name__)
+	raw_places, problem = None, ""
+	if maps is None or not getattr(maps, "api_key", ""):
+		problem = "Chưa cấu hình tìm kiếm Google Maps lúc này."
+	else:
+		try:
+			if isinstance(maps, MapsSearchService):
+				raw_places = maps.search_places(scoped_query, dest, category, raise_on_error=True)
+			else:
+				raw_places = maps.search_places(scoped_query, dest, category)
+		except Exception as exc:
+			logger.warning("search_destination_places failed: %s", type(exc).__name__)
+			problem = "Không tìm được trên Google Maps lúc này, thử lại sau nhé."
+	if problem:
 		# Also when the searches of this month are used up: what is saved already may do.
 		raw_places = _saved_places(places_store, dest, q)
 		if not raw_places:
 			return PlaceSearchResult(
 				query=q,
 				places=[],
-				message="Không tìm được trên Google Maps lúc này, thử lại sau nhé.",
+				message=problem,
 				is_error=True,
 			)
 		places_store = cache = None

@@ -164,6 +164,15 @@ def test_saved_places_do_when_the_searches_are_used_up(shared):
 	assert search_destination_places("bún bò", "Huế", MapsSearchService("shared"), store).is_error
 
 
+def test_saved_places_do_without_a_key_for_google():
+	store = InMemoryPlacesStore()
+	store.upsert([Place("p", "Gà nướng Bà Năm", "food", "Huế", 16.46, 107.59)])
+	for maps in (None, MapsSearchService("")):
+		found = search_destination_places("gà nướng", "Huế", maps, store)
+		assert [place.name for place in found.places] == ["Gà nướng Bà Năm"] and not found.is_error
+		assert "Chưa cấu hình" in search_destination_places("bún bò", "Huế", maps, store).message
+
+
 def test_searches_go_on_when_the_counter_is_down(shared, monkeypatch):
 	from travel_agent.services import usage_service
 
