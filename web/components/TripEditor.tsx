@@ -38,6 +38,7 @@ import {
 import { useChat } from "@/lib/useChat";
 import { reducedMotion } from "@/lib/useFlash";
 import { isPhone, useSheet } from "@/lib/useSheet";
+import { guideWanted } from "@/lib/guide";
 import { useTripLive } from "@/lib/useTripLive";
 import { useWeather } from "@/lib/weather";
 import AddOption from "./AddOption";
@@ -55,6 +56,7 @@ import SoundToggle from "./SoundToggle";
 import StopPanel from "./StopPanel";
 import { StopGhost } from "./StopRow";
 import Suggestions from "./Suggestions";
+import TripGuide from "./TripGuide";
 import TripMap, { type Point } from "./TripMap";
 import ViewOnlyBar from "./ViewOnlyBar";
 
@@ -63,11 +65,13 @@ type LastEdit = { before: TripData; op?: EditOp; label: string; advice: Advice |
 
 type Props = {
   original: TripData;
+  /** Shows people around on their first visit. */
+  welcome?: boolean;
   /** The trip was deleted, or this person may no longer open it. */
   onGone?: (result: TripResult) => void;
 };
 
-export default function TripEditor({ original, onGone }: Props) {
+export default function TripEditor({ original, welcome, onGone }: Props) {
   // The sample trip has no access settings and lives only in this browser; others are saved on the server.
   const saved = original.access !== undefined;
   const [data, setData] = useState(() => (saved ? null : readDraft(original.id)) ?? original);
@@ -84,6 +88,8 @@ export default function TripEditor({ original, onGone }: Props) {
   const [updated, setUpdated] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
+  // Not by itself on a trip somebody only came to look at.
+  const [guiding, setGuiding] = useState(() => Boolean(welcome) && !readOnly && guideWanted());
   // The list of other places. It and the assistant share the right side, one at a time.
   const [extrasOpen, setExtrasOpen] = useState(false);
   const [asked, setAsked] = useState<{ option: PlaceOption; day: number } | null>(null);
@@ -295,6 +301,12 @@ export default function TripEditor({ original, onGone }: Props) {
     if (open) setChatOpen(false);
   };
 
+  const showGuide = () => {
+    setChatOpen(false);
+    setExtrasOpen(false);
+    setGuiding(true);
+  };
+
   const askToAdd = (option: PlaceOption, day?: number) =>
     setAsked({ option, day: day ?? (selected === "all" ? trip.days[0]?.day_number : selected) });
 
@@ -456,6 +468,7 @@ export default function TripEditor({ original, onGone }: Props) {
                 items={[
                   ...(edited ? [{ label: "Làm lại từ đầu", onSelect: reset, disabled: busy }] : []),
                   { label: "Chuyến của tôi", onSelect: () => router.push("/trips") },
+                  { label: "Hướng dẫn", onSelect: showGuide },
                   me
                     ? { label: "Đăng xuất", onSelect: () => signOut() }
                     : {
@@ -657,6 +670,17 @@ export default function TripEditor({ original, onGone }: Props) {
           day={asked.day}
           onAdd={(day, automatic) => addOption(asked.option, day, automatic)}
           onClose={() => setAsked(null)}
+        />
+      )}
+      {guiding && (
+        <TripGuide
+          sample={!saved}
+          readOnly={readOnly}
+          onShow={(whole) =>
+            selectDay(whole ? "all" : ((trip.days.find((day) => day.activities.length) ?? trip.days[0])?.day_number ?? "all"))
+          }
+          onSheet={sheet.setStop}
+          onClose={() => setGuiding(false)}
         />
       )}
       {sharing && <ShareDialog id={data.id} onClose={() => setSharing(false)} />}

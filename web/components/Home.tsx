@@ -4,6 +4,7 @@ import "@/app/home.css";
 import Link from "next/link";
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { findCity } from "@/lib/cities";
+import { GUIDE_LINK } from "@/lib/guide";
 import { useMe } from "@/lib/supabase/useMe";
 import { pictureProblem, takeTour } from "@/lib/tourPicture";
 import CountryMap from "./CountryMap";
@@ -88,6 +89,9 @@ export default function Home({ today, tourExample }: Props) {
             Nhập điểm đến, hoặc gửi ảnh lịch trình bạn thấy trên TikTok. App dựng thành lịch có giờ, quãng đường và bản đồ
             để bạn sửa theo ý.
           </p>
+          <Link href={GUIDE_LINK} className="hero-guide">
+            Lần đầu ghé? Đi thử một vòng
+          </Link>
         </div>
         <div ref={gap} className="hero-gap" />
         <div ref={start} className="start">

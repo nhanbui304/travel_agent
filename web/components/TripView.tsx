@@ -80,5 +80,5 @@ export default function TripView({ id }: { id: string }) {
       </Scene>
     );
   }
-  return <TripEditor original={result.data} onGone={setResult} />;
+  return <TripEditor original={result.data} welcome onGone={setResult} />;
 }

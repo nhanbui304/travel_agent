@@ -13,7 +13,8 @@ A web app that plans trips in Vietnam and abroad. Enter a city, or send the phot
 - **Plan from a tour photo or text:** the app reads the stops, finds them on Google Maps, works out the routes, and points out places that are closed or days that end too late.
 - **Edit by hand:** drag stops between days, change or lock times, swap a place, reorder a day to cut travel, and undo.
 - **Add suggested places:** drag them from the panel on the right. The app finds a suitable time, or puts them at the end of the day.
-- **Assistant:** ask it to change the itinerary or tell you about a place. Nothing changes until you accept.
+- **Assistant:** ask it to change the itinerary, tell you about a place, or find places ("grilled chicken near the beach") that you add with one click. Nothing changes until you accept.
+- **Guide:** a short drive over the trip page shows new visitors what is where. It can be started again from the menu.
 - **Sharing:** send a view-only or editable link, or invite people by email. Changes show up right away for everyone who has the trip open.
 - **Daily weather** and **`.ics` export** for Google Calendar, Apple Calendar and Outlook.
 

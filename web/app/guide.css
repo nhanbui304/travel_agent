@@ -1,0 +1,102 @@
+/* The guide: a car drives over the page and lights up one thing after another. --time is how long a drive takes. */
+.guide { --time: 0ms; --drive: cubic-bezier(.6, 0, .2, 1); position: fixed; inset: 0; width: 100%; max-width: none; height: 100%; max-height: none; margin: 0; padding: 0; overflow: hidden; border: 0; background: none; color: #fff; }
+.guide::backdrop { background: none; }
+
+/* What is lit stays clear; its shadow darkens the rest. */
+.guide-light { position: absolute; border-radius: 14px; box-shadow: 0 0 0 200vmax rgb(10 24 40 / .68); transition: var(--time) var(--drive); transition-property: left, top, width, height; }
+/* Road paint that runs around it. */
+.guide-light::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: inherit;
+  background:
+    linear-gradient(90deg, var(--paint) 62%, transparent 0) 0 0 / 26px 4px repeat-x,
+    linear-gradient(90deg, var(--paint) 62%, transparent 0) 0 100% / 26px 4px repeat-x,
+    linear-gradient(var(--paint) 62%, transparent 0) 0 0 / 4px 26px repeat-y,
+    linear-gradient(var(--paint) 62%, transparent 0) 100% 0 / 4px 26px repeat-y;
+  opacity: 0;
+  transition: opacity .25s var(--time);
+  animation: guide-run .9s linear infinite;
+}
+.guide-light[data-on="true"]::after { opacity: 1; }
+@keyframes guide-run { to { background-position: 26px 0, -26px 100%, 0 -26px, 100% 26px; } }
+
+.guide-road { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke-linecap: round; }
+/* A round end would show at the far end before the road gets there. */
+.guide-road mask path { stroke: #fff; stroke-width: 30; stroke-dasharray: 1; stroke-linecap: butt; }
+/* Left clear, see lay() in Guide.tsx. */
+.guide-road rect { fill: #000; }
+.guide-asphalt { stroke: var(--asphalt); stroke-width: 26; }
+.guide-line { stroke: #fff; stroke-width: 2.5; stroke-dasharray: 12 12; stroke-linecap: butt; }
+/* The front of the light beam lies ahead, so the car itself is on the end of the road. */
+.guide-car { position: absolute; top: 0; left: 0; offset-anchor: 24px 15px; offset-distance: 100%; offset-rotate: auto; filter: drop-shadow(0 3px 4px rgb(0 0 0 / .45)); }
+
+.guide-hand { position: absolute; z-index: 1; margin: -6px 0 0 -14px; opacity: 0; pointer-events: none; filter: drop-shadow(0 4px 6px rgb(0 0 0 / .4)); }
+.guide-hand[data-does="tap"] { animation: guide-tap 1.8s calc(var(--time) + .2s) infinite; }
+.guide-hand[data-does="drag"] { animation: guide-drag 2.6s calc(var(--time) + .2s) var(--drive) infinite; }
+@keyframes guide-tap {
+  0% { opacity: 0; transform: translate(16px, 26px); }
+  35%, 100% { opacity: 1; transform: none; }
+  50% { opacity: 1; transform: scale(.82); }
+  65% { opacity: 1; transform: none; }
+}
+@keyframes guide-drag {
+  0% { opacity: 0; transform: translate(12px, 14px); }
+  18% { opacity: 1; transform: none; }
+  28% { opacity: 1; transform: scale(.84); }
+  72% { opacity: 1; transform: translateY(46px) scale(.84); }
+  84% { opacity: 1; transform: translateY(46px); }
+  100% { opacity: 0; transform: translateY(46px); }
+}
+
+/* A sign on two posts. It is put up when the car gets there. */
+.guide-sign { position: absolute; width: min(372px, calc(100vw - 24px)); opacity: 0; transform-origin: bottom; }
+.guide-sign.is-big { width: min(500px, calc(100vw - 24px)); }
+.guide-sign[data-ready] { opacity: 1; animation: guide-up .7s calc(var(--time) * .72) both; }
+@keyframes guide-up {
+  0% { opacity: 0; transform: perspective(900px) rotateX(-86deg); }
+  45% { opacity: 1; transform: perspective(900px) rotateX(14deg); animation-timing-function: ease-in-out; }
+  72% { transform: perspective(900px) rotateX(-6deg); animation-timing-function: ease-in-out; }
+  100% { opacity: 1; transform: none; }
+}
+.guide-sign::before, .guide-sign::after { content: ""; position: absolute; top: 100%; width: 9px; height: 30px; background: linear-gradient(90deg, #8D9BA6, #E3EAEF 45%, #7B8994); }
+.guide-sign::before { left: 18%; }
+.guide-sign::after { right: 18%; }
+.guide-board { position: relative; z-index: 1; padding: 20px 22px 18px; border-radius: 16px; background: var(--sign); box-shadow: inset 0 0 0 4px var(--sign), inset 0 0 0 7px #fff, 0 20px 44px rgb(0 0 0 / .4); }
+.guide-board h2 { font: 700 30px/1.08 var(--sign-font); text-wrap: balance; }
+.guide-board p { margin-top: 6px; line-height: 1.42; text-wrap: pretty; }
+.is-big > .guide-board { padding: 32px 34px 30px; }
+.is-big h2 { font-size: clamp(38px, 10vw, 54px); line-height: 1.02; }
+.is-big p { margin-top: 12px; font-size: 18px; }
+
+.guide-board .guide-says { width: fit-content; margin: 12px 0 2px auto; padding: 8px 13px; border-radius: 12px 12px 3px; background: #fff; color: var(--ink); font-weight: 500; }
+.guide-says [style] { white-space: pre; animation: guide-type 1ms calc(var(--time) + .7s + var(--n) * 45ms) backwards; }
+@keyframes guide-type { from { opacity: 0; } }
+
+/* The middle line of the road, painted as far as one has got. */
+.guide-board .guide-way { display: flex; gap: 7px; margin-top: 14px; }
+.guide-way [data-passed] { background: var(--paint); }
+.guide-way span:not(.sr-only) { flex: 1; max-width: 30px; height: 5px; border-radius: 1px; }
+.guide-way span:not(.sr-only, [data-passed]) { background: rgb(255 255 255 / .34); }
+
+.guide-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; }
+.is-big .guide-actions { margin-top: 24px; }
+.guide-actions > * { display: inline-flex; align-items: center; min-height: 44px; padding: 4px 16px; border: 2px solid #fff; border-radius: 9px; background: none; color: #fff; font: 600 16px/1.2 var(--font), sans-serif; text-decoration: none; transition: background-color .15s, color .15s; }
+.guide-actions > :hover { background: #fff; color: var(--sign); }
+.guide-actions .guide-go { border-color: var(--paint); background: var(--paint); color: var(--ink); }
+.guide-actions .guide-go:hover { border-color: #fff; background: #fff; }
+.guide-actions .guide-skip { margin-left: auto; padding: 4px 6px; border-color: transparent; font-weight: 500; text-decoration: underline; text-underline-offset: 4px; }
+.guide-actions .guide-skip:hover { background: none; color: #fff; text-decoration-thickness: 2px; }
+.guide :focus-visible { outline-color: #fff; }
+
+.guide-rain { position: absolute; inset: 0; pointer-events: none; }
+.guide-rain .plate { position: absolute; top: -60px; animation: guide-fall 2.4s cubic-bezier(.4, .1, .7, 1) both; }
+@keyframes guide-fall {
+  from { transform: rotate(var(--turn)); }
+  to { transform: translateY(calc(100vh + 130px)) rotate(calc(var(--turn) * -5)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .guide-rain { display: none; }
+  .guide-hand[data-does]:not([data-does=""]) { opacity: 1; }
+}
