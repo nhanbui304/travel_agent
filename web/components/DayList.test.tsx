@@ -131,3 +131,39 @@ it("moves a stop from its menu, with the keyboard too", () => {
     { type: "move", id: "1-1", day: 2, index: 1 },
   ]);
 });
+
+it("shows local prices and how to get around on a trip abroad", () => {
+  const abroad = parseTrip({
+    id: "t2",
+    request: { destination: "Singapore", transport: "transit", currency: "SGD", rate: 20000, rate_date: "2026-12-22" },
+    itinerary: {
+      days: [
+        {
+          day_number: 1,
+          activities: [
+            { title: "Merlion", lat: 1.287, lon: 103.854, price_min: 5, price_max: 8 },
+            { title: "Chinatown", lat: 1.284, lon: 103.844 },
+            { title: "Sân bay Changi", lat: 1.364, lon: 103.991 },
+          ],
+          legs: [[13, 1], [48, 18]],
+        },
+      ],
+    },
+  });
+  render(
+    <DayList trip={abroad} selected={1} activeKey={null} busy={false} readOnly onToggle={() => {}} renderPanel={() => null} renderEnd={() => null} />,
+  );
+  expect(screen.getByText("5–8 SGD")).toBeTruthy();
+  expect(screen.getByText("khoảng 100.000–160.000đ")).toBeTruthy();
+  expect(screen.getByText(/Đi bộ, khoảng 13 phút/)).toBeTruthy();
+  expect(screen.getByText(/Metro, xe buýt, khoảng 48 phút/)).toBeTruthy();
+  const link = screen.getByRole("link", { name: "Chỉ đường tới Sân bay Changi" }) as HTMLAnchorElement;
+  expect(new URL(link.href).searchParams.get("travelmode")).toBe("transit");
+  expect(screen.getByText(/tỷ giá ngày 22\/12\/2026/)).toBeTruthy();
+});
+
+it("adds none of that to a trip at home", () => {
+  show("all");
+  expect(screen.queryByText(/tỷ giá/)).toBeNull();
+  expect(screen.queryByRole("link", { name: /Chỉ đường/ })).toBeNull();
+});

@@ -10,6 +10,7 @@ import StopForm from "./StopForm";
 type Props = {
   activity: Activity;
   city: string;
+  currency: string;
   busy: boolean;
   readOnly: boolean;
   /** Show only what is already known about places. */
@@ -17,7 +18,7 @@ type Props = {
   onEdit: (op: EditOp) => Promise<boolean>;
 };
 
-export default function StopPanel({ activity, city, busy, readOnly, savedOnly, onEdit }: Props) {
+export default function StopPanel({ activity, city, currency, busy, readOnly, savedOnly, onEdit }: Props) {
   const [chosen, setMode] = useState<"view" | "edit" | "replace">("view");
   const mode = readOnly ? "view" : chosen;
   const { id } = activity;
@@ -31,6 +32,7 @@ export default function StopPanel({ activity, city, busy, readOnly, savedOnly, o
       {mode === "edit" && (
         <StopForm
           activity={activity}
+          currency={currency}
           busy={busy}
           onSave={(changes) =>
             Object.keys(changes).length ? finish({ type: "update", id, ...changes }) : setMode("view")

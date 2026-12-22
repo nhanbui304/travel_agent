@@ -86,6 +86,8 @@ describe("for the trip page", () => {
     expect(of({ start_date: "2026-12-30", transport: "motorbike" })).toBe("30/12 đến 1/1, đi xe máy");
     expect(of({ start_date: "2026-12-30" }, 1)).toBe("30/12");
     expect(of({ transport: "?" })).toBe("3 ngày");
+    expect(of({ transport: "transit" })).toBe("3 ngày, đi metro và đi bộ");
+    expect(of({ transport: "taxi" })).toBe("3 ngày, đi taxi");
   });
 
   it("divides the day", () => {

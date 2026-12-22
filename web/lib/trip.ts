@@ -1,3 +1,5 @@
+import type { Money } from "./money";
+
 // Shapes saved by src/travel_agent/services/trip_codec.py. Empty fields are left out there.
 export type Activity = {
   id: string;
@@ -47,6 +49,7 @@ export type Trip = {
   destination: string;
   startDate?: string;
   transport?: string;
+  money: Money;
   days: Day[];
   options: PlaceOption[];
 };
@@ -57,7 +60,14 @@ export type TripData = {
   /** Missing on a trip that only lives in this browser. */
   access?: { role: "owner" | "edit" | "view"; sign_in_to_edit: boolean };
   version?: number;
-  request: { destination?: string; start_date?: string; transport?: string };
+  request: {
+    destination?: string;
+    start_date?: string;
+    transport?: string;
+    currency?: string;
+    rate?: number | null;
+    rate_date?: string;
+  };
   itinerary: {
     start_date?: string;
     days?: Partial<Day>[];
@@ -80,6 +90,11 @@ export function parseTrip(json: unknown): Trip {
     destination,
     startDate: data.itinerary.start_date ?? data.request.start_date,
     transport: data.request.transport,
+    money: {
+      currency: data.request.currency || "VND",
+      rate: data.request.rate ?? undefined,
+      rateDate: data.request.rate_date || undefined,
+    },
     days: list<Partial<Day>>(data.itinerary.days).map((day, index) => ({
       day_number: day.day_number ?? index + 1,
       title: day.title ?? "",
@@ -139,7 +154,13 @@ export function daySummary(day: Day): string {
   return `${day.activities.length} điểm${known.length ? `, ${whole ? "" : "hơn "}${formatKm(km)}` : ""}`;
 }
 
-export const TRANSPORT: Record<string, string> = { motorbike: "đi xe máy", car: "đi ô tô", walk: "đi bộ" };
+export const TRANSPORT: Record<string, string> = {
+  motorbike: "đi xe máy",
+  car: "đi ô tô",
+  walk: "đi bộ",
+  transit: "đi metro và đi bộ",
+  taxi: "đi taxi",
+};
 
 /** "20/12 đến 22/12, đi xe máy" */
 export function tripSummary({ startDate, days, transport }: Trip): string {

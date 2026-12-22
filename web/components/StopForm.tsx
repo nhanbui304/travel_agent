@@ -6,12 +6,13 @@ import type { Activity } from "@/lib/trip";
 
 type Props = {
   activity: Activity;
+  currency: string;
   busy: boolean;
   onSave: (changes: Changes) => void;
   onCancel: () => void;
 };
 
-export default function StopForm({ activity, busy, onSave, onCancel }: Props) {
+export default function StopForm({ activity, currency, busy, onSave, onCancel }: Props) {
   // Compared with what the form opened with, so a change someone else saves meanwhile is kept.
   const [opened] = useState(activity);
   const [fields, setFields] = useState(() => fieldsOf(activity));
@@ -20,6 +21,7 @@ export default function StopForm({ activity, busy, onSave, onCancel }: Props) {
     onChange: (event: { target: { value: string } }) =>
       setFields((current) => ({ ...current, [name]: event.target.value })),
   });
+  const unit = currency === "VND" ? "đ" : currency;
   return (
     <form
       className="form"
@@ -41,11 +43,11 @@ export default function StopForm({ activity, busy, onSave, onCancel }: Props) {
         <input type="number" inputMode="numeric" required min={5} max={720} {...text("stay")} />
       </label>
       <label>
-        Giá từ (đ)
+        Giá từ ({unit})
         <input type="number" inputMode="numeric" min={0} max={10000000} {...text("priceMin")} />
       </label>
       <label>
-        Giá đến (đ)
+        Giá đến ({unit})
         <input type="number" inputMode="numeric" min={0} max={10000000} {...text("priceMax")} />
       </label>
       <label className="wide">

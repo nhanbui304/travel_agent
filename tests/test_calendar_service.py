@@ -270,3 +270,10 @@ def test_ics_uses_the_real_end_note_and_keeps_stops_without_a_time():
 	assert "Mang nước" in events["Hải đăng"]["description"]
 	assert events["Ngày 1: Mua quà"]["dtstart"].dt == date(2027, 1, 1)
 	assert len({str(event["uid"]) for event in events.values()}) == 3
+
+
+def test_calendar_shows_prices_in_the_money_of_the_trip():
+	day = ItineraryDay(1, activities=[ItineraryActivity(1, "Chicken rice", start_time=time(12, 0), is_meal=True, price_min=5, price_max=8)])
+	content = generate_ics_content(Itinerary(days=[day]), date(2027, 1, 1), "Singapore", "SGD")
+	event = next(part for part in Calendar.from_ical(content).walk("VEVENT"))
+	assert "~5–8 SGD/người" in str(event["description"])

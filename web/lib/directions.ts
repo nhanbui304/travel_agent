@@ -1,0 +1,19 @@
+import type { Activity } from "./trip";
+
+/** Up to here one walks to the next stop. Kept the same as WALK_KM in services/transit.py. */
+export const WALK_KM = 1.2;
+
+type Place = Pick<Activity, "lat" | "lon">;
+
+/** Google Maps with the way from one stop to the next. */
+export function legUrl(from: Place, to: Place, transport: string | undefined, km: number): string | undefined {
+  if (from.lat === undefined || from.lon === undefined || to.lat === undefined || to.lon === undefined) return undefined;
+  const walks = transport === "walk" || (transport === "transit" && km <= WALK_KM);
+  const params = new URLSearchParams({
+    api: "1",
+    origin: `${from.lat},${from.lon}`,
+    destination: `${to.lat},${to.lon}`,
+    travelmode: walks ? "walking" : transport === "transit" ? "transit" : "driving",
+  });
+  return `https://www.google.com/maps/dir/?${params}`;
+}

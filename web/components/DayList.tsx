@@ -4,6 +4,7 @@ import { useDroppable } from "@dnd-kit/core";
 import { SortableContext } from "@dnd-kit/sortable";
 import type { ReactNode } from "react";
 import { isOption } from "@/lib/dragPlaces";
+import { legUrl, WALK_KM } from "@/lib/directions";
 import type { EditOp } from "@/lib/edit";
 import {
   dayColor,
@@ -12,6 +13,7 @@ import {
   formatDayDate,
   formatKm,
   indexByTime,
+  placeName,
   type Activity,
   type Day,
   type DaySelection,
@@ -55,10 +57,29 @@ function DayEnd({ day, children }: { day: Day; children: ReactNode }) {
   );
 }
 
-function Leg({ leg, pending }: { leg: LegData | undefined; pending: boolean }) {
+type LegProps = { leg: LegData | undefined; pending: boolean; transport?: string; from: Activity; to: Activity };
+
+function Leg({ leg, pending, transport, from, to }: LegProps) {
   const ref = useFlash<HTMLElement>(leg?.[1]);
   if (pending) return <p className="leg">Đang tính đường đi…</p>;
   if (!leg) return <p className="leg">Chưa tính được đường đi</p>;
+  if (transport === "transit") {
+    const [minutes, km] = leg;
+    const url = legUrl(from, to, transport, km);
+    return (
+      <p className="leg">
+        <b ref={ref}>{formatKm(km)}</b>{" "}
+        <span>
+          {km <= WALK_KM ? "Đi bộ" : "Metro, xe buýt"}, khoảng {Math.max(1, Math.round(minutes))} phút
+        </span>{" "}
+        {url && (
+          <a href={url} target="_blank" rel="noreferrer" aria-label={`Chỉ đường tới ${placeName(to)}`}>
+            Chỉ đường
+          </a>
+        )}
+      </p>
+    );
+  }
   return (
     <p className="leg">
       <b ref={ref}>{formatKm(leg[1])}</b>, {leg[0] < 1 ? "chưa tới 1" : Math.round(leg[0])} phút
@@ -130,6 +151,7 @@ export default function DayList(props: Props) {
                         <StopRow
                           activity={activity}
                           order={index + 1}
+                          money={trip.money}
                           open={open}
                           hot={(hotKey ?? activeKey) === activity.id}
                           disabled={busy}
@@ -141,7 +163,15 @@ export default function DayList(props: Props) {
                         >
                           {open && renderPanel(activity, day)}
                         </StopRow>
-                        {index < day.activities.length - 1 && (leg || mapped) && <Leg leg={leg} pending={pending} />}
+                        {index < day.activities.length - 1 && (leg || mapped) && (
+                          <Leg
+                            leg={leg}
+                            pending={pending}
+                            transport={trip.transport}
+                            from={activity}
+                            to={day.activities[index + 1]}
+                          />
+                        )}
                       </li>
                     );
                   })}
@@ -153,6 +183,14 @@ export default function DayList(props: Props) {
         );
       })}
       {trip.days.length === 0 && <p className="day-empty">Chuyến đi này chưa có ngày nào.</p>}
+      {trip.money.currency !== "VND" && trip.money.rate !== undefined && (
+        <p className="weather-source">
+          Quy đổi theo tỷ giá{trip.money.rateDate && ` ngày ${trip.money.rateDate.split("-").reverse().join("/")}`} của{" "}
+          <a href="https://www.exchangerate-api.com" target="_blank" rel="noreferrer">
+            Exchange Rate API
+          </a>
+        </p>
+      )}
       {Object.keys(weather).length > 0 && (
         <p className="weather-source">
           Dự báo thời tiết của{" "}

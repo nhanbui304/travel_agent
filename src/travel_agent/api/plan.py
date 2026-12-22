@@ -195,7 +195,9 @@ def download_calendar(body: TripBody) -> Response:
 
 	request, itinerary = parse_trip(body.request, body.itinerary)
 	try:
-		content = generate_ics_content(ensure_ids(itinerary), itinerary.start_date or request.start_date, request.destination)
+		content = generate_ics_content(
+			ensure_ids(itinerary), itinerary.start_date or request.start_date, request.destination, request.currency
+		)
 	except (ValueError, TypeError, AttributeError, OverflowError) as error:
 		logger.warning("calendar failed on trip data: %s", type(error).__name__)
 		raise HTTPException(422, BAD_TRIP) from error

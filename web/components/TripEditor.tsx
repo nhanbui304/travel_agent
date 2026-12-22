@@ -521,6 +521,7 @@ export default function TripEditor({ original, onGone }: Props) {
                     key={activity.id}
                     activity={activity}
                     city={trip.destination}
+                    currency={trip.money.currency}
                     busy={busy}
                     readOnly={readOnly}
                     savedOnly={!saved}

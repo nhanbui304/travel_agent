@@ -8,7 +8,7 @@ const day = (day_number: number, ...points: [number, number][]) => ({
   activities: points.map(([lat, lon], i) => ({ id: `${day_number}${i}`, title: "x", lat, lon })),
 });
 const trip = (startDate: string | undefined, ...days: ReturnType<typeof day>[]): Trip => ({
-  id: "t", destination: "", startDate, days, options: [],
+  id: "t", destination: "", startDate, money: { currency: "VND" }, days, options: [],
 });
 
 afterEach(() => vi.unstubAllGlobals());

@@ -72,8 +72,9 @@ def format_price(
 	price_min: int | None,
 	price_max: int | None,
 	kind: str | None = None,
+	currency: str = "VND",
 ) -> str:
-	"""Format an estimated VND per-person price range, or '' when unknown."""
+	"""Format an estimated per-person price range, or '' when unknown."""
 	lo, hi = sanitize_price(price_min, price_max)
 	if lo is None and hi is None:
 		return ""
@@ -84,7 +85,11 @@ def format_price(
 	if lo == 0 and hi == 0:
 		return "Miễn phí"
 
-	core = _format_range_core(lo, hi)
+	if currency == "VND":
+		core = _format_range_core(lo, hi)
+	else:
+		low, high = (f"{value:,}".replace(",", ".") for value in (lo, hi))
+		core = f"~{low if lo == hi else f'{low}–{high}'} {currency}"
 
 	if kind in _FOOD_KINDS:
 		return f"{core}/người"

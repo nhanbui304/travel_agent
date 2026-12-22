@@ -2,7 +2,8 @@
 
 import { useSortable } from "@dnd-kit/sortable";
 import type { ReactNode } from "react";
-import { formatPrice, formatRating, mealName, photoUrl, placeName, planText, type Activity } from "@/lib/trip";
+import { priceLines, type Money } from "@/lib/money";
+import { formatRating, mealName, photoUrl, placeName, planText, type Activity } from "@/lib/trip";
 import { useFlash } from "@/lib/useFlash";
 import { Dots, Grip, Star } from "./icons";
 import Menu, { type MenuItem } from "./Menu";
@@ -11,6 +12,7 @@ import Photo from "./Photo";
 type Props = {
   activity: Activity;
   order: number;
+  money: Money;
   open: boolean;
   /** Pointed at here or on the map. */
   hot: boolean;
@@ -25,7 +27,7 @@ type Props = {
   children?: ReactNode;
 };
 
-export default function StopRow({ activity, order, open, hot, disabled, readOnly, offMap, moves, onToggle, onHot, children }: Props) {
+export default function StopRow({ activity, order, money, open, hot, disabled, readOnly, offMap, moves, onToggle, onHot, children }: Props) {
   const { setNodeRef, setActivatorNodeRef, listeners, attributes, isDragging, isOver, activeIndex, index } =
     useSortable({ id: activity.id, disabled: { draggable: disabled || readOnly } });
   // Coming from above in the same day it lands after this stop, otherwise before it.
@@ -36,7 +38,7 @@ export default function StopRow({ activity, order, open, hot, disabled, readOnly
   const plan = planText(activity);
   // Shown on a closed card too when it is more than a sentence around the name.
   const plainPlan = plan && !plan.toLocaleLowerCase("vi").includes(name.toLocaleLowerCase("vi")) ? plan : undefined;
-  const price = formatPrice(activity.price_min, activity.price_max);
+  const price = priceLines(activity.price_min, activity.price_max, money);
   const meal = Boolean(activity.is_meal);
   const info = (
     <>
@@ -49,7 +51,12 @@ export default function StopRow({ activity, order, open, hot, disabled, readOnly
             {formatRating(activity.rating, activity.reviews)}
           </span>
         )}
-        {price && <span>{price}</span>}
+        {price && (
+          <span className="stop-price">
+            <span>{price.main}</span>
+            {price.vnd && <small>{price.vnd}</small>}
+          </span>
+        )}
         {activity.locked && <span>Đã khóa giờ</span>}
         {offMap && <span className="stop-off">Chưa có vị trí trên bản đồ</span>}
       </p>

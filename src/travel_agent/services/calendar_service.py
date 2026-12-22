@@ -24,8 +24,8 @@ def _activity_maps_link(place_name: str, destination: str, lat: float | None, lo
 	return place_url(place_name, destination)
 
 
-def _details(activity: ItineraryActivity) -> list[str]:
-	price = format_price(activity.price_min, activity.price_max, activity_price_kind(activity))
+def _details(activity: ItineraryActivity, currency: str) -> list[str]:
+	price = format_price(activity.price_min, activity.price_max, activity_price_kind(activity), currency)
 	lines = [(activity.description or "").strip(), (activity.note or "").strip(), price and f"Giá ước tính: {price}"]
 	return [line for line in lines if line]
 
@@ -46,6 +46,7 @@ def generate_ics_content(
 	itinerary: Itinerary,
 	start_date: date | None = None,
 	destination: str = "",
+	currency: str = "VND",
 ) -> bytes:
 	"""One event per timed stop, and one for the whole day with the stops that have no time."""
 	calendar = Calendar()
@@ -59,7 +60,7 @@ def generate_ics_content(
 		untimed = [activity for activity in day.activities if not activity.start_time]
 
 		if untimed or not timed:
-			lines = [line for activity in untimed for line in (_details(activity) or [activity.title])]
+			lines = [line for activity in untimed for line in (_details(activity, currency) or [activity.title])]
 			title = day.title or f"Ngày {day.day_number}"
 			if timed:
 				title = f"Ngày {day.day_number}: {', '.join(activity.title for activity in untimed)}"
@@ -78,7 +79,7 @@ def generate_ics_content(
 			else:
 				end = start + timedelta(hours=1)
 			uid = f"{destination}/{current_date}/{activity.id or f'{index}/{activity.title}'}"
-			event = _event(uid, activity.title, [*_details(activity), maps_link], start, end)
+			event = _event(uid, activity.title, [*_details(activity, currency), maps_link], start, end)
 			location = _format_location(place_name, destination)
 			if location:
 				event.add("location", location)

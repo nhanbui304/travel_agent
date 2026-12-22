@@ -72,3 +72,11 @@ def test_format_price_collapses_equal_rounded_bounds_and_promotes_999600():
 	assert format_price(999_600, 999_600, "food") == "~1tr/người"
 	assert format_price(999_600, 1_000_000, "sight") == "Vé ~1tr"
 	assert format_price(800_000, 999_600, "food") == "~800k–1tr/người"
+
+
+def test_format_price_in_another_currency():
+	from travel_agent.models.itinerary import format_price
+
+	assert format_price(5, 8, "food", "SGD") == "~5–8 SGD/người"
+	assert format_price(1200, 1200, "sight", "JPY") == "Vé ~1.200 JPY"
+	assert format_price(0, 0, "food", "SGD") == "Miễn phí"
