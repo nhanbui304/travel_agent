@@ -12,6 +12,9 @@
 /* MapLibre's own class sets position: relative, which would leave the box 0px high. */
 .map .map-canvas { position: absolute; inset: 0; }
 .map .maplibregl-ctrl-attrib { font-size: 11px; }
+/* Under the buttons for zooming and sound. */
+.map-back { position: absolute; top: 136px; right: 10px; z-index: 3; min-height: 44px; padding: 4px 14px; border: 0; border-radius: 8px; background: #fff; box-shadow: 0 2px 8px rgb(20 32 43 / .25); color: var(--ink); font-weight: 600; animation: up .3s var(--settle); }
+.map-back:hover { background: var(--hover); }
 .map-hint { position: absolute; top: 16px; left: 50%; z-index: 3; padding: 8px 14px; border-radius: 8px; background: var(--ink); color: #fff; font-weight: 500; white-space: nowrap; transform: translateX(-50%); }
 .map-message { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; }
 
@@ -291,6 +294,9 @@
   .map .maplibregl-ctrl-bottom-left { top: 0; bottom: auto; }
   .map .maplibregl-ctrl-bottom-left .maplibregl-ctrl { margin: 10px 0 0 10px; }
   .map-hint { top: 56px; }
+  .map-back { top: 10px; right: 12px; }
+  /* The list covers the map. */
+  .trip[data-sheet="0"] .map-back { display: none; }
   /* In the part that the sheet leaves free. */
   .map-message { bottom: auto; height: calc(64px + var(--y)); }
 

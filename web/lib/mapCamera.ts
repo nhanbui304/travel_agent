@@ -20,7 +20,7 @@ export const MAP_WORDS = {
   "NavigationControl.ZoomOut": "Thu nhỏ",
 };
 
-type Bounds = [[west: number, south: number], [east: number, north: number]];
+export type Bounds = [[west: number, south: number], [east: number, north: number]];
 type Camera = { center?: unknown; zoom?: number };
 
 /** The part of a MapLibre map the camera moves need. */
@@ -40,7 +40,6 @@ const PADDING: Padding = { top: 72, bottom: 44, left: 44, right: 44 };
 export const PULL_OUT_MS = 600;
 const DIVE_AT_MS = 680;
 const DIVE_MS = 950;
-const LEVEL_MS = 450;
 export const FLIGHT_MS = DIVE_AT_MS + DIVE_MS;
 
 export type View = { center: [lon: number, lat: number]; zoom: number };
@@ -104,21 +103,93 @@ export function showPins(map: MapLike, pins: Pin[], padding = PADDING): void {
   if (pins.length) map.jumpTo({ ...cameraFor(map, pins, padding), pitch: 0 });
 }
 
+const RETURN_MS = 900;
+
+/** Back to the pins from wherever the map was dragged to. */
+export function returnTo(map: MapLike, pins: Pin[], padding: Padding, calm: boolean): void {
+  if (calm) showPins(map, pins, padding);
+  else if (pins.length) {
+    map.easeTo({ ...cameraFor(map, pins, padding), pitch: 0, duration: RETURN_MS, easing: easeInOutCubic, essential: true });
+  }
+}
+
+type Size = { width: number; height: number };
+
+const AROUND_KM = 80;
+const KM_PER_DEGREE = 111.32;
+
+const join = (a: Bounds, b: Bounds): Bounds => [
+  [Math.min(a[0][0], b[0][0]), Math.min(a[0][1], b[0][1])],
+  [Math.max(a[1][0], b[1][0]), Math.max(a[1][1], b[1][1])],
+];
+
+// The web's usual map projection: the world is a square from 0 to 1.
+const toX = (lon: number) => (lon + 180) / 360;
+const toY = (lat: number) => (1 - Math.asinh(Math.tan((lat * Math.PI) / 180)) / Math.PI) / 2;
+const toLon = (x: number) => Math.max(-180, Math.min(180, x * 360 - 180));
+const toLat = (y: number) => {
+  const inside = Math.max(0, Math.min(1, y));
+  return (Math.atan(Math.sinh(Math.PI * (1 - 2 * inside))) * 180) / Math.PI;
+};
+
+/** What a map of this size shows when the camera fits these pins. */
+function seenWith(map: MapLike, pins: Pin[], padding: Padding, { width, height }: Size): Bounds {
+  const { center, zoom } = cameraFor(map, pins, padding);
+  const [lon, lat] = Array.isArray(center) ? center : [(center as { lng: number }).lng, (center as { lat: number }).lat];
+  const world = 512 * 2 ** zoom;
+  const [x, y, dx, dy] = [toX(lon), toY(lat), width / 2 / world, height / 2 / world];
+  return [[toLon(x - dx), toLat(y + dy)], [toLon(x + dx), toLat(y - dy)]];
+}
+
+/**
+ * How far the map may be dragged: the whole trip and 80 km around it. Where the list covers half the map, showing
+ * a long trip or a day of it takes more than that, so those views always fit in too. Null without any pins.
+ */
+export function tripArea(map: MapLike, trip: Trip, padding: Padding, size: Size): Bounds | null {
+  const pins = pinsForDay(trip, "all");
+  if (!pins.length) return null;
+  const lons = pins.map((pin) => pin.lon);
+  const lats = pins.map((pin) => pin.lat);
+  const [south, north] = [Math.min(...lats), Math.max(...lats)];
+  const dLat = AROUND_KM / KM_PER_DEGREE;
+  // A degree of longitude is shortest far from the equator.
+  const dLon = dLat / Math.cos((Math.min(80, Math.max(Math.abs(south), Math.abs(north))) * Math.PI) / 180);
+  const around: Bounds = [
+    [Math.max(-180, Math.min(...lons) - dLon), Math.max(-85, south - dLat)],
+    [Math.min(180, Math.max(...lons) + dLon), Math.min(85, north + dLat)],
+  ];
+  return [pins, ...trip.days.map((day) => pinsForDay(trip, day.day_number))]
+    .filter((shown) => shown.length)
+    .reduce((area, shown) => join(area, seenWith(map, shown, padding, size)), around);
+}
+
+/** Whether a view lies in an area. A view that fits exactly may be off by a rounding error. */
+export function isWithin([[w, s], [e, n]]: Bounds, [[west, south], [east, north]]: Bounds): boolean {
+  const slack = Math.max(east - west, north - south) / 500;
+  return w >= west - slack && s >= south - slack && e <= east + slack && n <= north + slack;
+}
+
+/** Whether a pin whose tip is at this pixel can be seen on a map of this size. */
+export function isSeen({ x, y }: { x: number; y: number }, { width, height }: Size): boolean {
+  // The middle of the sign, which stands above its tip.
+  const middle = y - 20;
+  return x >= 0 && x <= width && middle >= 0 && middle <= height;
+}
+
 export const DESCENT_MS = 2800;
-const LANDING_MS = 700;
 
 /** Come down from the whole country to the pins. Returns a function that stops the move where it is. */
 export function descend(
   map: MapLike,
   pins: Pin[],
-  { onReveal, padding = PADDING }: { onReveal: () => void; padding?: Padding },
+  { onReveal, onEnd, padding = PADDING }: { onReveal: () => void; onEnd?: () => void; padding?: Padding },
 ): () => void {
   map.resize();
-  map.flyTo({ ...cameraFor(map, pins, padding), pitch: 46, duration: DESCENT_MS, curve: 1.5, essential: true });
+  map.flyTo({ ...cameraFor(map, pins, padding), duration: DESCENT_MS, curve: 1.5, essential: true });
   const timers = [
     // The pins come up while the camera slows down.
     setTimeout(onReveal, DESCENT_MS - 500),
-    setTimeout(() => map.easeTo({ pitch: 0, duration: LANDING_MS, essential: true }), DESCENT_MS),
+    setTimeout(() => onEnd?.(), DESCENT_MS),
   ];
   return () => {
     timers.forEach(clearTimeout);
@@ -128,16 +199,22 @@ export function descend(
 
 /**
  * Pull out until both days fit, swap the pins, then dive into the new day.
- * Returns a function that stops the move where it is.
+ * Returns a function that stops the move where it is; `onEnd` is then not called.
  */
 export function runDayTransition(
   map: MapLike,
   from: Pin[],
   to: Pin[],
-  { reducedMotion, onReveal, padding = PADDING }: { reducedMotion: boolean; onReveal: () => void; padding?: Padding },
+  { reducedMotion, onReveal, onEnd, padding = PADDING }: {
+    reducedMotion: boolean;
+    onReveal: () => void;
+    onEnd?: () => void;
+    padding?: Padding;
+  },
 ): () => void {
   if (!to.length) {
     onReveal();
+    onEnd?.();
     return () => {};
   }
   // A canvas that no longer fits its box shows blank tiles while moving.
@@ -145,6 +222,7 @@ export function runDayTransition(
   if (reducedMotion) {
     onReveal();
     showPins(map, to, padding);
+    onEnd?.();
     return () => {};
   }
 
@@ -159,14 +237,8 @@ export function runDayTransition(
   });
   const timers = [
     setTimeout(onReveal, PULL_OUT_MS),
-    setTimeout(
-      () => map.flyTo({ ...cameraFor(map, to, padding), pitch: 42, duration: DIVE_MS, essential: true }),
-      DIVE_AT_MS,
-    ),
-    setTimeout(
-      () => map.easeTo({ pitch: 0, duration: LEVEL_MS, essential: true }),
-      DIVE_AT_MS + DIVE_MS,
-    ),
+    setTimeout(() => map.flyTo({ ...cameraFor(map, to, padding), duration: DIVE_MS, essential: true }), DIVE_AT_MS),
+    setTimeout(() => onEnd?.(), FLIGHT_MS),
   ];
   return () => {
     timers.forEach(clearTimeout);

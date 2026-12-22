@@ -143,6 +143,7 @@ Mặt phẳng là mặc định. Bóng chỉ dành cho thứ thật sự nằm �
 - **Địa điểm khác** (`Suggestions`): khung bên phải, ẩn hiện bằng nút, lấy chỗ của bản đồ. Không mở cùng lúc với trợ lý. Kéo thẻ sang lịch thì cả ngày sáng vàng, thả ra `AddOption` hỏi có tự sắp giờ không. Điện thoại: tấm phủ lên lịch, chỉ dùng nút Thêm.
 - **Hai cách bắt đầu** (`.ways` ở trang chủ): nhập điểm đến hoặc gửi ảnh lịch trình, ngang hàng nhau. Thả hoặc dán ảnh ở đâu trên trang cũng được.
 - **Ghim** (`TripMap`): trỏ vào thì nổi lên kèm ảnh và tên, danh sách sáng theo. Trỏ không làm bản đồ di chuyển.
+- **Phạm vi bản đồ** (`tripArea`): chỉ kéo được quanh chuyến đi, thêm khoảng 80 km mỗi phía. Mất hết ghim khỏi tầm nhìn thì hiện nút "Về chuyến đi". Camera luôn nhìn thẳng, không nghiêng.
 - **Bản đồ cả nước** (`CountryMap`): luôn có nhãn Quần đảo Hoàng Sa và Quần đảo Trường Sa.
 - **Menu**, **hộp thoại** (`.share`): trên điện thoại hộp thoại trượt lên từ cạnh dưới. Đóng thì bàn phím về chỗ cũ.
 - **Focus bàn phím:** viền vàng 3px có mép tối bên trong, để thấy được cả trên nền sáng lẫn nền xanh.

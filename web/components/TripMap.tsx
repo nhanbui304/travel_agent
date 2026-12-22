@@ -7,11 +7,16 @@ import {
   DESCENT_MS,
   descend,
   FLIGHT_MS,
+  isSeen,
+  isWithin,
   MAP_WORDS,
   pinsForDay,
+  returnTo,
   runDayTransition,
   showPins,
   takeView,
+  tripArea,
+  type Bounds,
   type MapLike,
   type Padding,
   type Pin,
@@ -49,6 +54,12 @@ type Loaded = {
   /** Starts where the map of the page before was, so the camera can come down from there. */
   fromAbove: boolean;
 };
+
+/** Pixels to keep free around the pins, with room at the top for the photo above one. */
+function roomAround(covered: number): Padding {
+  if (!isPhone()) return { top: 160, bottom: 70, left: 96, right: 96 };
+  return { top: 150, left: 56, right: 56, bottom: Math.min(window.innerHeight * 0.55, covered + 60) };
+}
 
 /** A small road sign, with the photo and name that come up when it is pointed at. */
 function createPin(): HTMLButtonElement {
@@ -100,12 +111,40 @@ export default function TripMap(props: Props) {
   });
   const point = useEffectEvent((key: string | null) => onHot(key));
   const pick = useEffectEvent(onPick);
-  // Room at the top for the photo above a pin.
-  const padding = useEffectEvent((): Padding => {
-    if (!isPhone()) return { top: 160, bottom: 70, left: 96, right: 96 };
-    return { top: 150, left: 56, right: 56, bottom: Math.min(window.innerHeight * 0.55, covered() + 60) };
-  });
+  const padding = useEffectEvent(() => roomAround(covered()));
   const coveredNow = useEffectEvent(covered);
+
+  // The map moves by itself between two days or down from the country. It is not held in its area meanwhile.
+  const guided = useRef(false);
+  const returning = useRef(false);
+  const [away, setAway] = useState(false);
+  // A day without any place on the map goes back to the whole trip.
+  const homePins = () => {
+    const pins = pinsForDay(trip, selected);
+    return pins.length ? pins : allPins;
+  };
+  const back = (map: MapLibreMap) => returnTo(map as unknown as MapLike, homePins(), roomAround(covered()), reducedMotion());
+
+  /** Once the map lies still: hold it around the trip, and see whether the way back is needed. */
+  const settle = useEffectEvent((map: MapLibreMap) => {
+    if (guided.current || map.isMoving()) return;
+    const { clientWidth: width, clientHeight: height } = map.getContainer();
+    // The most the list can cover, so the area does not change with the sheet.
+    const area = tripArea(map as unknown as MapLike, trip, roomAround(Infinity), { width, height });
+    const view = map.getBounds().toArray() as Bounds;
+    // Stopped far away on its way down, or the far stop it looked at is gone: go back first, not in one jump.
+    if (area && !returning.current && !reducedMotion() && !isWithin(view, area)) {
+      returning.current = true;
+      map.setMaxBounds(null);
+      back(map);
+      return;
+    }
+    returning.current = false;
+    map.setMaxBounds(area);
+    const seen = { width, height: height - covered() };
+    const pins = homePins();
+    setAway(pins.length > 0 && !pins.some((pin) => isSeen(map.project([pin.lon, pin.lat]), seen)));
+  });
 
   useEffect(() => {
     let disposed = false;
@@ -141,6 +180,8 @@ export default function TripMap(props: Props) {
           credit?.removeAttribute("open");
         });
       }
+      const made = map;
+      made.on("moveend", () => settle(made));
       setLoaded({ map, Marker: maplibre.Marker, markers: new Map(), fromAbove: before !== null });
     })().catch(() => {
       if (!disposed) setFailed(true);
@@ -189,6 +230,11 @@ export default function TripMap(props: Props) {
     }
   }, [loaded, allPins]);
 
+  // The sheet came up or down, or a stop was added, moved or removed. Before the first look there is nothing to hold.
+  useEffect(() => {
+    if (loaded && shownDay.current !== null) settle(loaded.map);
+  }, [loaded, allPins, covered]);
+
   useEffect(() => {
     if (!loaded) return;
     const map = loaded.map as unknown as MapLike;
@@ -203,7 +249,18 @@ export default function TripMap(props: Props) {
         classList.toggle("is-rising", visible.has(key));
       }
     };
+    const free = () => {
+      guided.current = true;
+      returning.current = false;
+      loaded.map.setMaxBounds(null);
+      setAway(false);
+    };
+    const arrive = () => {
+      guided.current = false;
+      settle(loaded.map);
+    };
     if (shownDay.current === null && loaded.fromAbove && pins.length && !reducedMotion()) {
+      free();
       let halt = () => {};
       const fall = () => {
         clearTimeout(late);
@@ -215,6 +272,7 @@ export default function TripMap(props: Props) {
             reveal();
             pops(pins.length);
           },
+          onEnd: arrive,
         });
         halt = () => {
           stop();
@@ -228,6 +286,7 @@ export default function TripMap(props: Props) {
         clearTimeout(late);
         loaded.map.off("idle", fall);
         halt();
+        guided.current = false;
       };
       cancelMove.current = cancel;
       return cancel;
@@ -236,9 +295,11 @@ export default function TripMap(props: Props) {
       reveal();
       // Without a place on this day, the area of the whole trip.
       showPins(map, pins.length ? pins : pinsOf("all"), padding());
+      settle(loaded.map);
       return;
     }
     const calm = reducedMotion();
+    free();
     const quiet = calm || !pins.length ? () => {} : whoosh(FLIGHT_MS / 1000);
     const stop = runDayTransition(map, pinsOf(shownDay.current), pins, {
       reducedMotion: calm,
@@ -247,10 +308,12 @@ export default function TripMap(props: Props) {
         reveal();
         if (!calm) pops(pins.length);
       },
+      onEnd: arrive,
     });
     const cancel = () => {
       stop();
       quiet();
+      guided.current = false;
     };
     cancelMove.current = cancel;
     return cancel;
@@ -308,6 +371,19 @@ export default function TripMap(props: Props) {
   return (
     <div className={loaded?.fromAbove ? "map is-above" : "map"}>
       <div ref={boxRef} className="map-canvas" />
+      {away && loaded && (
+        <button
+          type="button"
+          className="map-back"
+          onClick={() => {
+            // The button goes away when the pins are back.
+            loaded.map.getCanvas().focus({ preventScroll: true });
+            back(loaded.map);
+          }}
+        >
+          Về chuyến đi
+        </button>
+      )}
       {picking && <p className="map-hint">Bấm lên bản đồ để đặt vị trí</p>}
       {failed && <p className="map-message">Chưa tải được bản đồ. Lịch vẫn xem và sửa được.</p>}
     </div>
