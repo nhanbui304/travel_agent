@@ -1,4 +1,7 @@
 import json
+import os
+import subprocess
+import sys
 from datetime import date
 
 from fastapi.testclient import TestClient
@@ -143,6 +146,13 @@ def test_damaged_trips_never_crash(client, change):
 def test_edit_still_works_when_the_catalog_is_down(client):
 	app.dependency_overrides[deps.get_places_store] = Broken
 	assert edit(client, {"type": "remove", "id": "s0"}).status_code == 200
+
+
+def test_starting_the_api_does_not_load_the_ai_libraries():
+	# They take seconds to load, which every cold start on Vercel would wait for.
+	code = "import sys, travel_agent.api.app; print([m for m in ('agno', 'openai', 'langgraph') if m in sys.modules])"
+	result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env={**os.environ, "PYTHONPATH": "src"})
+	assert result.stdout.strip() == "[]", result.stderr
 
 
 # --- places

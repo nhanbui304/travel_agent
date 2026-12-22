@@ -1,5 +1,7 @@
 """Lazy-fetched Google Maps place details with parsing, caching, and sight summaries."""
 
+from __future__ import annotations
+
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -7,13 +9,16 @@ import logging
 import re
 import threading
 import time as time_mod
+from typing import TYPE_CHECKING
 from urllib.parse import urlparse, urlunparse
 
 from pydantic import BaseModel, Field
 
-from travel_agent.agents.llm import StructuredLLM
 from travel_agent.services.maps_links import place_url
 from travel_agent.services.maps_search_service import MapsSearchService
+
+if TYPE_CHECKING:
+	from travel_agent.agents.llm import StructuredLLM
 
 logger = logging.getLogger(__name__)
 

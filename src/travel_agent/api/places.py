@@ -6,7 +6,6 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from travel_agent.agents.llm import StructuredLLM
 from travel_agent.api.deps import get_details_store, get_places_store, get_settings, live_details_allowed
 from travel_agent.config.settings import Settings
 from travel_agent.models.place import Place
@@ -100,6 +99,9 @@ def load_details(
 	if details is None:
 		if not live:
 			raise HTTPException(403, "Chưa bật tải ảnh và đánh giá từ Google Maps.")
+		# Loaded here because the AI libraries would slow down every cold start.
+		from travel_agent.agents.llm import StructuredLLM
+
 		llm = StructuredLLM(
 			replace(
 				cfg,
