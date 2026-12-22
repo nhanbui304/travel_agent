@@ -1,0 +1,146 @@
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { byCity, forgetFavourites, type SavedPlace } from "@/lib/favourites";
+import { kindOf, spotsOf } from "@/lib/spots";
+import { parseTrip, type TripData } from "@/lib/trip";
+import Favourites from "./Favourites";
+import TripEditor from "./TripEditor";
+
+const map = vi.hoisted(() => ({ props: {} as { sides: { key: string; icon: string }[]; filtered: Set<string>; onSide: (key: string) => void } }));
+const session = vi.hoisted(() => ({ me: { id: "u1", email: "me@x.com", name: "Minh" } as object | null, signIn: vi.fn(async () => true) }));
+vi.mock("./TripMap", () => ({
+  default: (props: typeof map.props) => {
+    map.props = props;
+    return null;
+  },
+}));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("@/lib/useTripLive", () => ({ useTripLive: () => [] }));
+vi.mock("@/lib/supabase/session", () => ({ authHeaders: async () => ({}), currentUser: async () => session.me, signIn: session.signIn }));
+
+const place = (id: string, more: Partial<SavedPlace> = {}): SavedPlace => ({ place_id: id, name: `Chỗ ${id}`, category: "sight", city: "da lat", lat: 11.9, lon: 108.4, ...more });
+const TRIP: TripData = {
+  id: "t1",
+  version: 1,
+  access: { role: "owner", sign_in_to_edit: false },
+  request: { destination: "Đà Lạt" },
+  itinerary: {
+    days: [
+      {
+        day_number: 1,
+        activities: [
+          { id: "a", title: "Hồ", category: "sight", place_id: "ho", lat: 1, lon: 1 },
+          { id: "b", title: "Phở", is_meal: true, lat: 1, lon: 1 },
+        ],
+      },
+    ],
+    options: [{ name: "Quán Cây", place_id: "cay", category: "cafe", lat: 11.94, lon: 108.45 }],
+  },
+};
+
+let answers: Record<string, { status?: number; body: object }>;
+let calls: string[];
+beforeEach(() => {
+  HTMLDialogElement.prototype.showModal = vi.fn();
+  forgetFavourites();
+  session.me = { id: "u1", email: "me@x.com", name: "Minh" };
+  session.signIn.mockClear();
+  localStorage.clear();
+  calls = [];
+  answers = {
+    "GET /extras": { body: { items: [], people: 2 } },
+    "GET /api/favourites": { body: { places: [place("da"), place("hue", { city: "hue" })] } },
+    "GET /api/loved": { body: { places: [place("ho"), place("cay", { category: "cafe" }), place("nui", { loved: 4 })] } },
+  };
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    const call = `${init?.method ?? "GET"} ${url.replace("/api/trips/t1", "").replace(/\?.*/, "")}`;
+    calls.push(call);
+    const answer = answers[call] ?? { status: 404, body: {} };
+    return new Response(JSON.stringify(answer.body), { status: answer.status ?? 200 });
+  }));
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+it("knows the kind of every stop", () => {
+  expect([{ category: "cafe", is_meal: true }, { is_meal: true }, { category: "bar" }, {}].map(kindOf)).toEqual(["cafe", "food", "sight", "sight"]);
+});
+
+it("lists each other place once, without those in the plan", () => {
+  const trip = parseTrip(TRIP);
+  const spots = spotsOf(trip, [place("cay"), place("hue", { city: "hue" })], [place("ho"), place("cay"), place("nui")]);
+  expect(spots.map(({ place_id, from }) => [place_id, from])).toEqual([["cay", "saved"], ["nui", "loved"]]);
+});
+
+it("groups saved places by city", () => {
+  expect(byCity([place("1"), place("2", { city: "hue" }), place("3")]).map(([city, places]) => [city, places.length])).toEqual([["Đà Lạt", 2], ["Huế", 1]]);
+});
+
+it("shows only one kind, on the map and on the right", async () => {
+  render(<TripEditor original={TRIP} />);
+  // Saved here, with the trip, loved by others.
+  await screen.findByText("Địa điểm khác (3)");
+  expect(map.props.sides).toEqual([]);
+  fireEvent.click(screen.getByRole("button", { name: "Cà phê" }));
+  expect([...map.props.filtered]).toEqual(["a", "b"]);
+  expect(map.props.sides.map(({ key, icon }) => [key, icon])).toEqual([["spot:cay", "cafe"]]);
+  expect(screen.getByText("Địa điểm khác (1)")).toBeTruthy();
+
+  act(() => map.props.onSide("spot:cay"));
+  const list = screen.getByRole("complementary");
+  expect(within(list).getByText("Quán Cây").closest(".option")!.className).toContain("is-hot");
+  expect(within(list).queryByText("Chỗ nui")).toBeNull();
+
+  fireEvent.click(within(list).getByRole("button", { name: "Cà phê" }));
+  expect(map.props.filtered.size).toBe(0);
+  expect(within(list).getByText("Bạn đã lưu ở Đà Lạt")).toBeTruthy();
+  expect(within(list).getByText("Được yêu thích ở đây")).toBeTruthy();
+  expect(within(list).getByText("4 người yêu thích")).toBeTruthy();
+});
+
+it("adds the place that was meant, whichever part of the list it is in", async () => {
+  render(<TripEditor original={TRIP} />);
+  fireEvent.click(await screen.findByText("Địa điểm khác (3)"));
+  fireEvent.click(screen.getByLabelText("Thêm Chỗ nui"));
+  expect(screen.getByRole("dialog", { hidden: true }).textContent).toContain("Chỗ nui");
+});
+
+it("saves with the heart, and takes it back when that fails", async () => {
+  render(<TripEditor original={TRIP} />);
+  fireEvent.click(await screen.findByText("Địa điểm khác (3)"));
+  const heart = () => screen.getByRole("button", { name: /Chỗ nui/, pressed: undefined, expanded: undefined, description: /thích|được/ });
+  answers["PUT /api/favourites/nui"] = { status: 503, body: {} };
+  fireEvent.click(heart());
+  await waitFor(() => expect(heart().getAttribute("aria-label")).toContain("Chưa lưu được"));
+  expect(heart().getAttribute("aria-pressed")).toBe("false");
+  answers["PUT /api/favourites/nui"] = { body: place("nui") };
+  fireEvent.click(heart());
+  await waitFor(() => expect(calls.filter((call) => call.startsWith("PUT"))).toHaveLength(2));
+  await waitFor(() => expect(heart().getAttribute("aria-pressed")).toBe("true"));
+});
+
+it("asks people who are signed out to sign in first", async () => {
+  session.me = null;
+  render(<TripEditor original={TRIP} />);
+  fireEvent.click(screen.getByText("Hồ", { selector: ".stop-name" }));
+  fireEvent.click(await screen.findByText("Đăng nhập để lưu chỗ này"));
+  expect(session.signIn).toHaveBeenCalled();
+  expect(calls).not.toContain("GET /api/favourites");
+});
+
+it("keeps the saved places by city on the page with the trips", async () => {
+  render(<Favourites />);
+  expect(await screen.findByRole("heading", { name: "Đà Lạt" })).toBeTruthy();
+  answers["DELETE /api/favourites/hue"] = { body: {} };
+  fireEvent.click(screen.getByLabelText("Yêu thích Chỗ hue"));
+  await waitFor(() => expect(screen.queryByRole("heading", { name: "Huế" })).toBeNull());
+});
+
+it("says so when the saved places could not be loaded", async () => {
+  answers["GET /api/favourites"] = { status: 503, body: {} };
+  render(<Favourites />);
+  fireEvent.click(await screen.findByText("Thử lại"));
+  await waitFor(() => expect(calls.filter((call) => call === "GET /api/favourites")).toHaveLength(2));
+});

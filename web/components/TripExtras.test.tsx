@@ -6,7 +6,7 @@ import type { TripData } from "@/lib/trip";
 import TripEditor from "./TripEditor";
 
 const live = vi.hoisted(() => ({ news: (() => {}) as (version: number | null) => void }));
-const map = vi.hoisted(() => ({ props: {} as { stays: { key: string; price?: string }[]; onStay: (key: string) => void; onActivate: (key: string) => void } }));
+const map = vi.hoisted(() => ({ props: {} as { sides: { key: string; price?: string }[]; onSide: (key: string) => void; onActivate: (key: string) => void } }));
 vi.mock("./TripMap", () => ({
   default: (props: typeof map.props) => {
     map.props = props;
@@ -73,7 +73,7 @@ it("shows bookings in their day and what the trip will cost", async () => {
   // 60.000 for the meal and half of 800.000 for the room.
   const total = await screen.findByRole("button", { name: /Dự kiến/ });
   expect(total.textContent).toContain("460.000đ");
-  expect(map.props.stays).toEqual([{ key: "s", name: "Nhà bà Tư", lat: 10.34, lon: 107.08 }]);
+  expect(map.props.sides).toEqual([{ key: "s", name: "Nhà bà Tư", icon: "stay", lat: 10.34, lon: 107.08 }]);
 
   fireEvent.click(screen.getByRole("button", { name: /Nhận phòng/ }));
   expect(screen.getByText("ABC123")).toBeTruthy();
@@ -165,10 +165,10 @@ it("finds a room, shows it on the map and keeps it as not booked yet", async () 
   expect(sentTo("POST /stays")[0].body).toEqual({ check_in: "2027-01-05", check_out: "2027-01-06", people: 2, area: "" });
   const names = () => [...document.querySelectorAll(".stay h3")].map((heading) => heading.textContent);
   expect(names()).toEqual(["Gần", "Xa"]);
-  expect(map.props.stays.map(({ key, price }) => [key, price])).toEqual([["Xa", "900k"], ["Gần", "1,5tr"]]);
+  expect(map.props.sides.map(({ key, price }) => [key, price])).toEqual([["Xa", "900k"], ["Gần", "1,5tr"]]);
   tab("Rẻ nhất");
   expect(names()).toEqual(["Xa", "Gần"]);
-  act(() => map.props.onStay("Gần"));
+  act(() => map.props.onSide("Gần"));
   expect(document.querySelector(".stay.is-hot h3")!.textContent).toBe("Gần");
 
   // Looking at the plan and back again does not lose what was found, or ask twice.

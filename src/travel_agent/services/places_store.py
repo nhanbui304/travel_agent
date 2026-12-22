@@ -20,6 +20,10 @@ class PlacesStore(Protocol):
 
 	def search(self, city: str, query: str, limit: int = 8) -> list[Place]: ...
 
+	def popular(self, city: str, limit: int) -> list[Place]:
+		"""The most reviewed places of a city, whatever their kind and age."""
+		...
+
 	def add_mentions(
 		self, place_ids: list[str], source: str, source_url: str | None = None
 	) -> None: ...
@@ -127,6 +131,12 @@ class InMemoryPlacesStore:
 				for entry in self._places.values()
 				if entry.city_norm == city_norm and wanted in normalize_name(entry.place.name)
 			]
+		return sorted(found, key=lambda place: place.reviews or 0, reverse=True)[:limit]
+
+	def popular(self, city: str, limit: int) -> list[Place]:
+		city_norm = normalize_name(city)
+		with self._lock:
+			found = [replace(entry.place) for entry in self._places.values() if entry.city_norm == city_norm]
 		return sorted(found, key=lambda place: place.reviews or 0, reverse=True)[:limit]
 
 
@@ -290,6 +300,13 @@ class SupabasePlacesStore:
 		return self._select({
 			"city_norm": f"eq.{normalize_name(city)}",
 			"name_norm": f"ilike.*{wanted}*",
+			"order": "reviews.desc.nullslast",
+			"limit": str(limit),
+		})
+
+	def popular(self, city: str, limit: int) -> list[Place]:
+		return self._select({
+			"city_norm": f"eq.{normalize_name(city)}",
 			"order": "reviews.desc.nullslast",
 			"limit": str(limit),
 		})

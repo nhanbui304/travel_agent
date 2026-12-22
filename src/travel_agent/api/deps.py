@@ -15,6 +15,7 @@ from travel_agent.api.auth import (
 	verify_token,
 )
 from travel_agent.config.settings import OwnKeys, Settings
+from travel_agent.services.favourites_store import FavouritesStore, SupabaseFavourites
 from travel_agent.services.place_details_store import PlaceDetailsStore, SupabasePlaceDetailsStore
 from travel_agent.services.places_store import PlacesStore, SupabasePlacesStore
 from travel_agent.services.quota_service import QuotaService, SupabaseQuotaStore
@@ -66,6 +67,11 @@ def _supabase_extras_store(url: str, key: str) -> SupabaseTripExtras:
 
 
 @lru_cache(maxsize=1)
+def _supabase_favourites_store(url: str, key: str) -> SupabaseFavourites:
+	return SupabaseFavourites(url, key)
+
+
+@lru_cache(maxsize=1)
 def _supabase_quota_store(url: str, key: str) -> SupabaseQuotaStore:
 	return SupabaseQuotaStore(url, key)
 
@@ -90,6 +96,7 @@ def clear_caches() -> None:
 	_supabase_job_store.cache_clear()
 	_supabase_quota_store.cache_clear()
 	_supabase_extras_store.cache_clear()
+	_supabase_favourites_store.cache_clear()
 
 
 def get_trip_store() -> TripStore:
@@ -126,6 +133,13 @@ def get_places_store() -> PlacesStore:
 	if not cfg.supabase_url or not cfg.supabase_key:
 		raise HTTPException(503, PLACES_UNAVAILABLE)
 	return _supabase_places_store(cfg.supabase_url, cfg.supabase_key)
+
+
+def get_favourites_store() -> FavouritesStore:
+	cfg = get_settings()
+	if not cfg.supabase_url or not cfg.supabase_key:
+		raise HTTPException(503, PLACES_UNAVAILABLE)
+	return _supabase_favourites_store(cfg.supabase_url, cfg.supabase_key)
 
 
 def get_details_store() -> PlaceDetailsStore:

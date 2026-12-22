@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { EditOp } from "@/lib/edit";
 import { extraDescription, placeName, type Activity } from "@/lib/trip";
+import Heart from "./Heart";
 import PlaceDetails from "./PlaceDetails";
 import PlacePicker from "./PlacePicker";
 import StopForm from "./StopForm";
@@ -56,6 +57,11 @@ export default function StopPanel({ activity, city, currency, busy, readOnly, sa
           </button>
         </>
       )}
+      {mode === "view" && readOnly && activity.place_id && (
+        <div className="panel-actions">
+          <Heart place={{ ...activity, name: placeName(activity) }} words />
+        </div>
+      )}
       {mode === "view" && !readOnly && (
         <div className="panel-actions">
           <button type="button" className="quiet" onClick={() => setMode("edit")}>
@@ -72,6 +78,7 @@ export default function StopPanel({ activity, city, currency, busy, readOnly, sa
           >
             {activity.locked ? "Mở khóa giờ" : "Khóa giờ"}
           </button>
+          <Heart place={{ ...activity, name: placeName(activity) }} words />
           {onBook && (
             <button type="button" className="quiet" onClick={onBook}>
               Ghi đặt chỗ

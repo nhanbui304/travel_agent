@@ -3,27 +3,39 @@
 import { useDraggable } from "@dnd-kit/core";
 import { useEffect, useRef } from "react";
 import { optionId } from "@/lib/dragPlaces";
-import { formatKm, formatRating, photoUrl, type PlaceOption } from "@/lib/trip";
+import { isKind, KINDS, kindOf, sourceTitle, spotKey, type Kind, type Spot, type SpotSource } from "@/lib/spots";
+import { formatKm, formatRating, photoUrl } from "@/lib/trip";
+import Heart from "./Heart";
 import { Close, Grip, Star } from "./icons";
+import KindFilter from "./KindFilter";
 import Photo from "./Photo";
 
-export const KINDS: Record<string, string> = { food: "Quán ăn", cafe: "Quán cà phê", sight: "Tham quan" };
-
 type CardProps = {
-  option: PlaceOption;
+  option: Spot;
   index: number;
   busy: boolean;
   readOnly: boolean;
   onAdd: () => void;
+  hot: boolean;
+  onHot: (key: string | null) => void;
 };
 
-function OptionCard({ option, index, busy, readOnly, onAdd }: CardProps) {
+function OptionCard({ option, index, busy, readOnly, onAdd, hot, onHot }: CardProps) {
+  const card = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (hot && !card.current?.matches(":hover")) card.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+  }, [hot]);
   const off = busy || readOnly;
   const { setNodeRef, listeners, isDragging } = useDraggable({ id: optionId(index), disabled: off });
   return (
     <li
-      ref={setNodeRef}
-      className={`option${isDragging ? " is-dragging" : ""}${off ? "" : " can-drag"}`}
+      ref={(element) => {
+        setNodeRef(element);
+        card.current = element;
+      }}
+      className={`option${isDragging ? " is-dragging" : ""}${off ? "" : " can-drag"}${hot ? " is-hot" : ""}`}
+      onPointerEnter={(event) => event.pointerType === "mouse" && onHot(spotKey(option))}
+      onPointerLeave={() => onHot(null)}
       // A finger scrolls the list, and drags only by the grip. The keyboard has the button.
       onPointerDown={(event) => {
         const byGrip = (event.target as Element).closest(".grip");
@@ -34,19 +46,23 @@ function OptionCard({ option, index, busy, readOnly, onAdd }: CardProps) {
       <div>
         <h3>{option.name}</h3>
         <p className="option-facts">
-          {option.category && KINDS[option.category] && <span>{KINDS[option.category]}</span>}
+          {isKind(option.category) && <span>{KINDS[option.category]}</span>}
           {option.rating !== undefined && (
             <span>
               <Star /> {formatRating(option.rating, option.reviews)}
             </span>
           )}
+          {option.loved !== undefined && <span>{option.loved} người yêu thích</span>}
           {option.distance_km !== undefined && <span>Cách trung tâm {formatKm(option.distance_km)}</span>}
         </p>
-        {!readOnly && (
-          <button type="button" className="quiet" aria-label={`Thêm ${option.name}`} disabled={busy} onClick={onAdd}>
-            Thêm
-          </button>
-        )}
+        <div className="option-actions">
+          {!readOnly && (
+            <button type="button" className="quiet" aria-label={`Thêm ${option.name}`} disabled={busy} onClick={onAdd}>
+              Thêm
+            </button>
+          )}
+          <Heart place={option} />
+        </div>
       </div>
       {!readOnly && (
         <span className="grip" aria-hidden="true">
@@ -58,16 +74,24 @@ function OptionCard({ option, index, busy, readOnly, onAdd }: CardProps) {
 }
 
 type Props = {
-  options: PlaceOption[];
+  city: string;
+  options: Spot[];
+  /** The kinds there are, and those chosen; none chosen shows all. */
+  kinds: Kind[];
+  chosen: Kind[];
+  onChoose: (chosen: Kind[]) => void;
+  hot: string | null;
+  onHot: (key: string | null) => void;
   open: boolean;
   busy: boolean;
   readOnly: boolean;
   onOpen: (open: boolean) => void;
-  onAdd: (option: PlaceOption) => void;
+  onAdd: (option: Spot) => void;
 };
 
 /** Other places worth a visit, on the right. They are dragged into the plan on the left. */
-export default function Suggestions({ options, open, busy, readOnly, onOpen, onAdd }: Props) {
+export default function Suggestions(props: Props) {
+  const { city, options, kinds, chosen, onChoose, hot, onHot, open, busy, readOnly, onOpen, onAdd } = props;
   const box = useRef<HTMLElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
   const was = useRef(open);
@@ -80,11 +104,15 @@ export default function Suggestions({ options, open, busy, readOnly, onOpen, onA
     else if (document.activeElement === document.body) toggle.current?.focus({ preventScroll: true });
   }, [open]);
 
+  const isShown = (option: Spot) => !chosen.length || chosen.includes(kindOf(option));
+  const shown = options.filter(isShown);
+  const sources = (["saved", "trip", "loved"] as SpotSource[]).filter((from) => shown.some((option) => option.from === from));
+
   if (!open) {
     if (!options.length) return null;
     return (
       <button ref={toggle} type="button" className="extras-open" aria-expanded={false} onClick={() => onOpen(true)}>
-        Địa điểm khác ({options.length})
+        Địa điểm khác ({shown.length})
       </button>
     );
   }
@@ -102,23 +130,38 @@ export default function Suggestions({ options, open, busy, readOnly, onOpen, onA
           <Close />
         </button>
       </header>
+      <KindFilter className="is-list" kinds={kinds} chosen={chosen} onChange={onChoose} />
       {options.length === 0 ? (
         <p className="extras-hint">Bạn đã thêm hết các địa điểm ở đây vào lịch.</p>
+      ) : shown.length === 0 ? (
+        <p className="extras-hint">Ngoài lịch không còn chỗ nào thuộc loại này. Bấm lại nút lọc để xem các loại khác.</p>
       ) : (
         !readOnly && <p className="extras-hint by-drag">Kéo một chỗ sang lịch bên trái, hoặc bấm Thêm.</p>
       )}
-      <ul>
-        {options.map((option, index) => (
-          <OptionCard
-            key={option.place_id ?? option.name}
-            option={option}
-            index={index}
-            busy={busy}
-            readOnly={readOnly}
-            onAdd={() => onAdd(option)}
-          />
-        ))}
-      </ul>
+      {sources.map((from) => (
+        <section key={from}>
+          {(sources.length > 1 || from !== "trip") && <h3>{sourceTitle(from, shown, city)}</h3>}
+          <ul>
+            {options.map(
+              // The number is its place among all of them, which is how a dragged one is found again.
+              (option, index) =>
+                option.from === from &&
+                isShown(option) && (
+                  <OptionCard
+                    key={spotKey(option)}
+                    option={option}
+                    index={index}
+                    busy={busy}
+                    readOnly={readOnly}
+                    onAdd={() => onAdd(option)}
+                    hot={hot === spotKey(option)}
+                    onHot={onHot}
+                  />
+                ),
+            )}
+          </ul>
+        </section>
+      ))}
     </aside>
   );
 }

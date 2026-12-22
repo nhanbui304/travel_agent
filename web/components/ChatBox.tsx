@@ -3,11 +3,11 @@
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import type { Answer } from "@/lib/api";
 import { dismissChange, type Change, type ChatMessage } from "@/lib/chat";
+import { isKind, KINDS } from "@/lib/spots";
 import { formatKm, formatRating, inPlan, nearestStop, photoUrl, type PlaceOption, type Trip } from "@/lib/trip";
 import type { Chat } from "@/lib/useChat";
 import { Close, Star } from "./icons";
 import Photo from "./Photo";
-import { KINDS } from "./Suggestions";
 
 const EXAMPLES = ["Tìm quán gà nướng", "Ngày 2 nhẹ nhàng hơn", "Thay bữa tối ngày 1 bằng quán hải sản", "Thêm một quán cà phê vào chiều ngày 1"];
 const STATUS = { applied: "Đã áp dụng", dismissed: "Đã bỏ qua" };
@@ -81,7 +81,7 @@ function Found({ places, trip, busy, onAdd }: {
             <div>
               <h3>{place.name}</h3>
               <p className="option-facts">
-                {place.category && KINDS[place.category] && <span>{KINDS[place.category]}</span>}
+                {isKind(place.category) && <span>{KINDS[place.category]}</span>}
                 {place.rating !== undefined && (
                   <span>
                     <Star /> {formatRating(place.rating, place.reviews)}

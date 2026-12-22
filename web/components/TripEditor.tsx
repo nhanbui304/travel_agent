@@ -32,11 +32,12 @@ import {
   parseTrip,
   placeName,
   tripSummary,
-  unusedOptions,
   type DaySelection,
   type PlaceOption,
   type TripData,
 } from "@/lib/trip";
+import { readLoved, useFavourites, type SavedPlace } from "@/lib/favourites";
+import { KINDS, kindOf, spotKey, spotsOf, type Kind } from "@/lib/spots";
 import type { StayFound } from "@/lib/travelSearch";
 import { useChat } from "@/lib/useChat";
 import { useExtras } from "@/lib/useExtras";
@@ -56,6 +57,7 @@ import DayList from "./DayList";
 import DayTabs from "./DayTabs";
 import { Dots, Mark } from "./icons";
 import KeepTrip from "./KeepTrip";
+import KindFilter from "./KindFilter";
 import Menu from "./Menu";
 import PartTabs, { type Part } from "./PartTabs";
 import ShareDialog from "./ShareDialog";
@@ -64,7 +66,7 @@ import StopPanel from "./StopPanel";
 import { StopGhost } from "./StopRow";
 import Suggestions from "./Suggestions";
 import TripGuide from "./TripGuide";
-import TripMap, { type Point, type StayPin } from "./TripMap";
+import TripMap, { type Point, type SidePin } from "./TripMap";
 import ViewOnlyBar from "./ViewOnlyBar";
 
 /** `op` is missing for a change the assistant proposed. */
@@ -112,7 +114,14 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
   const [part, setPart] = useState<Part>("plan");
   const [desk, setDesk] = useState<Desk>({ at: "list" });
   const [found, setFound] = useState<StayFound[]>([]);
-  const [hotStay, setHotStay] = useState<string | null>(null);
+  const [hotSide, setHotSide] = useState<string | null>(null);
+  const favourites = useFavourites();
+  const [loved, setLoved] = useState<SavedPlace[]>([]);
+  /** As it was at first, so a card does not jump to another part of the list when its heart is pressed. */
+  const [savedBefore, setSavedBefore] = useState<SavedPlace[] | null>(null);
+  if (!savedBefore && favourites.places) setSavedBefore(favourites.places);
+  /** The kinds of places to show on the map and on the right. None means all. */
+  const [chosen, setChosen] = useState<Kind[]>([]);
   const keepsExtras = saved && !readOnly;
   const extras = useExtras(original.id, keepsExtras);
   // For work that finishes later than the screen it started on.
@@ -121,21 +130,43 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
   const missed = useRef(0);
 
   const trip = useMemo(() => parseTrip(preview ?? data), [preview, data]);
-  const options = useMemo(() => unusedOptions(trip), [trip]);
+  const options = useMemo(() => spotsOf(trip, savedBefore ?? [], loved), [trip, savedBefore, loved]);
+  const stops = useMemo(() => trip.days.flatMap((day) => day.activities), [trip]);
+  const kinds = useMemo(() => {
+    const here = new Set([...stops, ...options].map(kindOf));
+    return (Object.keys(KINDS) as Kind[]).filter((kind) => here.has(kind));
+  }, [stops, options]);
+  const filtered = useMemo(
+    () => new Set(chosen.length ? stops.filter((stop) => !chosen.includes(kindOf(stop))).map((stop) => stop.id) : []),
+    [stops, chosen],
+  );
+  useEffect(() => {
+    let stale = false;
+    readLoved(trip.destination).then((places) => !stale && setLoved(places));
+    return () => {
+      stale = true;
+    };
+  }, [trip.destination]);
   const weather = useWeather(trip);
   const ready = keepsExtras && extras.status === "ready";
   const bookings = useMemo(() => (ready ? placeBookings(trip, extras.items) : undefined), [ready, trip, extras.items]);
   const cost = useMemo(() => (ready ? tripCost(trip, extras.items, extras.people) : undefined), [ready, trip, extras.items, extras.people]);
   const finding = part === "bookings" && desk.at === "stays";
-  const stays = useMemo<StayPin[]>(() => {
-    const at = <T extends { lat?: number; lon?: number }>(place: T, pin: (place: T) => Omit<StayPin, "lat" | "lon">) =>
+  const sides = useMemo<SidePin[]>(() => {
+    const at = <T extends { lat?: number; lon?: number }>(place: T, pin: (place: T) => Omit<SidePin, "lat" | "lon">) =>
       place.lat !== undefined && place.lon !== undefined ? [{ ...pin(place), lat: place.lat, lon: place.lon }] : [];
     if (finding) {
       const price = (stay: StayFound) => (stay.total === undefined ? "?" : compactDong(stay.total));
-      return found.flatMap((stay) => at(stay, () => ({ key: stay.name, name: stay.name, price: price(stay) })));
+      return found.flatMap((stay) => at(stay, () => ({ key: stay.name, name: stay.name, icon: "stay" as const, price: price(stay) })));
     }
-    return ready ? extras.items.flatMap((item) => (item.kind === "stay" ? at(item, () => ({ key: item.id, name: item.title })) : [])) : [];
-  }, [finding, found, ready, extras.items]);
+    const rooms = ready ? extras.items.filter((item) => item.kind === "stay") : [];
+    // The other places only when somebody looks for them, or the map would be full of signs.
+    const spots = options.filter((spot) => (chosen.length ? chosen.includes(kindOf(spot)) : extrasOpen));
+    return [
+      ...rooms.flatMap((item) => at(item, () => ({ key: item.id, name: item.title, icon: "stay" as const }))),
+      ...spots.flatMap((spot) => at(spot, () => ({ key: spotKey(spot), name: spot.name, icon: kindOf(spot) }))),
+    ];
+  }, [finding, found, ready, extras.items, options, chosen, extrasOpen]);
   const [selected, setSelected] = useState<DaySelection>(trip.days[0]?.day_number ?? "all");
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const [dragged, setDragged] = useState<string | null>(null);
@@ -630,8 +661,8 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
                   desk={desk}
                   onDesk={showDesk}
                   onStays={setFound}
-                  hotStay={hotStay}
-                  onHotStay={setHotStay}
+                  hotStay={hotSide}
+                  onHotStay={setHotSide}
                   onGoToStop={goToStop}
                 />
               </div>
@@ -748,7 +779,13 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
           {draggedOption && <div className={`ghost${overTab ? " is-low" : ""}`}>{draggedOption.name}</div>}
         </DragOverlay>
         <Suggestions
+          city={trip.destination}
           options={options}
+          kinds={kinds}
+          chosen={chosen}
+          onChoose={setChosen}
+          hot={hotSide}
+          onHot={setHotSide}
           open={extrasOpen}
           busy={busy}
           readOnly={readOnly}
@@ -772,15 +809,21 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
           setPicking(false);
           sheet.setStop(1);
         }}
-        stays={stays}
-        hotStay={hotStay}
-        onHotStay={setHotStay}
-        onStay={(key) => {
-          if (!finding) return openBooking(key);
-          setHotStay(key);
-          if (sheet.stop === 2) sheet.setStop(1);
+        filtered={filtered}
+        sides={sides}
+        hotSide={hotSide}
+        onHotSide={setHotSide}
+        onSide={(key) => {
+          if (options.some((spot) => spotKey(spot) === key)) {
+            openExtras(true);
+            setHotSide(key);
+          } else if (finding) {
+            setHotSide(key);
+            if (sheet.stop === 2) sheet.setStop(1);
+          } else openBooking(key);
         }}
       />
+      <KindFilter className="is-map" kinds={kinds} chosen={chosen} onChange={setChosen} />
       {(busy || problem || last) && (
         <div className="feedback">
           {busy ? (
