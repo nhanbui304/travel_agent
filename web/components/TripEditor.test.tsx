@@ -19,6 +19,14 @@ const sent: { url: string; body: { op: object; itinerary: object } }[] = [];
 
 beforeEach(() => {
   localStorage.clear();
+  Element.prototype.scrollTo = () => {}; // jsdom has none
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function () {
+    this.open = false;
+    this.dispatchEvent(new Event("close"));
+  };
   answers.length = sent.length = 0;
   vi.stubGlobal(
     "fetch",
@@ -124,4 +132,58 @@ it("opens one stop at a time", () => {
   expect(screen.getAllByText("Bỏ khỏi lịch")).toHaveLength(1);
   fireEvent.click(screen.getByText("Điểm b"));
   expect(screen.queryByText("Bỏ khỏi lịch")).toBeNull();
+});
+
+const places = [
+  { name: "Tháp Tam Thắng", place_id: "p1", lat: 1, lon: 2, rating: 4.7, category: "sight" },
+  { name: "Điểm a", place_id: "p2" },
+  { name: "Quán Cũ", lat: 3, lon: 4 },
+];
+const withPlaces: TripData = { ...original, itinerary: { ...original.itinerary, options: places } };
+
+it("offers the places that are not in the plan yet, in a list that can be hidden", () => {
+  render(<TripEditor original={withPlaces} />);
+  expect(screen.queryByText("Tháp Tam Thắng")).toBeNull();
+  fireEvent.click(screen.getByText("Địa điểm khác (2)"));
+  expect(screen.getByRole("complementary", { name: "Địa điểm khác có thể ghé" })).toBeTruthy();
+  expect(screen.getByLabelText("Thêm Tháp Tam Thắng")).toBeTruthy();
+  expect(screen.queryByLabelText("Thêm Điểm a")).toBeNull();
+  // The assistant takes the same side.
+  fireEvent.click(screen.getByText("Hỏi trợ lý"));
+  expect(screen.queryByText("Tháp Tam Thắng")).toBeNull();
+  fireEvent.click(screen.getByText("Địa điểm khác (2)"));
+  fireEvent.click(screen.getByLabelText("Ẩn địa điểm khác"));
+  expect(screen.queryByText("Tháp Tam Thắng")).toBeNull();
+});
+
+it("asks how a place goes in: arranged by the app, or last in the day", async () => {
+  render(<TripEditor original={withPlaces} />);
+  fireEvent.click(screen.getByText("Địa điểm khác (2)"));
+  const added = (extra: object) => ({ ...trip([stop("a"), stop("b")], [stop("c"), stop("n", extra)]), itinerary: { ...trip([stop("a"), stop("b")], [stop("c"), stop("n", extra)]).itinerary, options: places } });
+
+  reply(added({ title: "Tháp Tam Thắng", place_id: "p1" }));
+  fireEvent.click(screen.getByLabelText("Thêm Tháp Tam Thắng"));
+  expect(screen.getByLabelText<HTMLSelectElement>("Vào ngày").value).toBe("1");
+  fireEvent.change(screen.getByLabelText("Vào ngày"), { target: { value: "2" } });
+  fireEvent.click(screen.getByText("Tự sắp cho hợp"));
+  await screen.findByText("Đã thêm Tháp Tam Thắng vào ngày 2");
+  expect(sent[0].body.op).toEqual({ type: "add", day: 2, place_id: "p1" });
+  // It shows that day, and the place is no longer offered.
+  expect(screen.getByText("Điểm c")).toBeTruthy();
+  expect(screen.queryByLabelText("Thêm Tháp Tam Thắng")).toBeNull();
+
+  reply(added({}));
+  fireEvent.click(screen.getByLabelText("Thêm Quán Cũ"));
+  fireEvent.click(screen.getByText("Để cuối ngày, tôi tự kéo"));
+  await waitFor(() => expect(sent).toHaveLength(2));
+  expect(sent[1].body.op).toEqual({ type: "add", day: 2, index: 2, title: "Quán Cũ", lat: 3, lon: 4 });
+});
+
+it("adds nothing when the question is closed", () => {
+  render(<TripEditor original={withPlaces} />);
+  fireEvent.click(screen.getByText("Địa điểm khác (2)"));
+  fireEvent.click(screen.getByLabelText("Thêm Quán Cũ"));
+  fireEvent.click(screen.getByText("Hủy"));
+  expect(screen.queryByText("Tự sắp cho hợp")).toBeNull();
+  expect(sent).toHaveLength(0);
 });

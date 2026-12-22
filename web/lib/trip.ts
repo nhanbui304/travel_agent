@@ -32,6 +32,11 @@ export type Day = {
 
 export type PlaceOption = {
   name: string;
+  place_id?: string;
+  lat?: number;
+  lon?: number;
+  thumbnail?: string;
+  category?: string;
   rating?: number;
   reviews?: number;
   distance_km?: number;
@@ -89,6 +94,15 @@ export function parseTrip(json: unknown): Trip {
     })),
     options: list<PlaceOption>(data.itinerary.options),
   };
+}
+
+/** The other places that are not in the plan yet. */
+export function unusedOptions(trip: Trip): PlaceOption[] {
+  const stops = trip.days.flatMap((day) => day.activities);
+  return trip.options.filter(
+    (option) =>
+      !stops.some((stop) => (option.place_id && stop.place_id === option.place_id) || same(placeName(stop), option.name)),
+  );
 }
 
 /** What a stop is called: the place itself where it is known, otherwise what the plan calls it. */

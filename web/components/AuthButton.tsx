@@ -1,6 +1,6 @@
 "use client";
 
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { browserSupabase } from "@/lib/supabase/client";
 import { signIn, signOut } from "@/lib/supabase/session";
@@ -10,6 +10,7 @@ import Menu from "./Menu";
 const ERROR = "Đăng nhập chưa thành công, thử lại.";
 
 export default function AuthButton() {
+  const router = useRouter();
   const [supabase] = useState(browserSupabase);
   // undefined: not known yet; null: signed out.
   const [email, setEmail] = useState<string | null | undefined>(undefined);
@@ -34,7 +35,7 @@ export default function AuthButton() {
           Đăng xuất
         </button>
         {/* Instead of the two above on a phone. */}
-        <Menu label={`Tài khoản ${email}`} className="auth-menu" items={[{ label: "Đăng xuất", onSelect: signOut }]}>
+        <Menu label={`Tài khoản ${email}`} className="auth-menu" items={[{ label: "Chuyến mẫu", onSelect: () => router.push("/demo") }, { label: "Đăng xuất", onSelect: signOut }]}>
           <Dots />
         </Menu>
       </div>

@@ -1,8 +1,6 @@
 import { redirect } from "next/navigation";
 import Home from "@/components/Home";
-import SampleTrip from "@/components/SampleTrip";
 import TourExample from "@/components/TourExample";
-import { findCity } from "@/lib/cities";
 import { demoTrip } from "@/lib/demo";
 import { parseTrip } from "@/lib/trip";
 
@@ -16,14 +14,5 @@ export default async function HomePage({ searchParams }: Props) {
   if (typeof trip === "string" && TRIP_ID.test(trip)) redirect(`/trip/${trip.toLowerCase()}`);
   // Vietnam's date, whatever the time zone of the server.
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date());
-  const demo = parseTrip(demoTrip);
-  const city = findCity(demo.destination);
-  return (
-    <Home
-      today={today}
-      sample={city && { city, days: demo.days.length }}
-      sampleTrip={<SampleTrip trip={demo} />}
-      tourExample={<TourExample day={demo.days[1]} />}
-    />
-  );
+  return <Home today={today} tourExample={<TourExample day={parseTrip(demoTrip).days[1]} />} />;
 }

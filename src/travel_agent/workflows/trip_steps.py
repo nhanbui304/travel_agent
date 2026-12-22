@@ -18,7 +18,8 @@ from travel_agent.models.trip_request import TripRequest
 from travel_agent.services.itinerary_service import match_place
 from travel_agent.services.maps_search_service import MapsSearchService
 from travel_agent.services.places_store import PlacesStore
-from travel_agent.services.plan_builder import Candidate
+from travel_agent.services.plan_builder import Candidate, build_options
+from travel_agent.services.plan_edit import check_days
 from travel_agent.services.routing_service import RoutingService
 from travel_agent.services.tour_import import TourSchedule, read_tour, resolve_stops, route_days
 from travel_agent.services.trip_codec import (
@@ -92,8 +93,17 @@ class TripSteps:
 		except Exception as error:
 			logger.warning("tour places were not saved: %s", type(error).__name__)
 		itinerary = build_itinerary_from_stops(stops, resolved, request.start_date)
+		found = {place.place_id: place for place in resolved.values()}
+		for activity in (a for day in itinerary.days for a in day.activities):
+			if activity.place_id in found:
+				# The web shows this as the stop's name; the tour's own words stay in the title.
+				activity.location = found[activity.place_id].name
 		if self.config.ors_api_key:
 			route_days(itinerary, city, request.transport, RoutingService(self.config.ors_api_key))
+		check_days(itinerary, {place.place_id: place.hours for place in found.values() if place.hours})
+		itinerary.options = build_options(
+			itinerary, [Candidate(place.place_id, place.name, place.category, place=place) for place in catalog]
+		)
 		return {**state, "itinerary": itinerary_to_dict(itinerary)}
 
 	def _catalog(self, city: str) -> list[Place]:

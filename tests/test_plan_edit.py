@@ -5,7 +5,7 @@ import pytest
 from travel_agent.models.itinerary import Itinerary, ItineraryActivity, ItineraryDay
 from travel_agent.models.place import Place
 from travel_agent.services.opening_hours import open_ranges
-from travel_agent.services.plan_edit import EditContext, EditError, apply_edit, arrange_day
+from travel_agent.services.plan_edit import EditContext, EditError, apply_edit, arrange_day, check_days
 from travel_agent.services.travel_times import TravelTimes
 from travel_agent.services.trip_codec import itinerary_from_dict, itinerary_to_dict
 
@@ -209,6 +209,47 @@ def test_add_from_catalog_and_custom():
 	assert added.id and added.id != "a"
 	result = apply_edit(it, {"type": "add", "day": 1, "index": 1, "title": "Nhà bạn", "start_time": "15:00"}, context())
 	assert times(result)[1][1] == "15:00"
+
+
+def add_anywhere(it, x, category="sight", **changes):
+	place = Place(place_id="p1", name="N", category=category, city="Vũng Tàu", lat=10.0, lon=100 + x / 1000, **changes)
+	result = apply_edit(it, {"type": "add", "day": 1, "place": place}, context())
+	return [a.title for a in result.itinerary.days[0].activities], result
+
+
+def test_add_without_an_index_goes_where_it_fits():
+	day = [stop("sáng", "07:30", 0, is_meal=True), stop("a", "09:00", 10), stop("b", "14:00", 40), stop("tối", "18:30", 0, is_meal=True)]
+	order, result = add_anywhere(trip(day), 41)
+	# On the way, and not after dinner in the dark. No hint to put it elsewhere.
+	assert order in (["sáng", "a", "N", "b", "tối"], ["sáng", "a", "b", "N", "tối"])
+	assert dict(times(result))["tối"] == "18:30"
+	assert result.advice.suggestion is None
+
+
+def test_add_without_an_index_does_not_push_meals_or_visit_closed_places():
+	# Shortest would be next to lunch, but then lunch would be late.
+	day = [stop("a", "11:00", 0), stop("trưa", "12:00", 5, is_meal=True), stop("b", "15:00", 6)]
+	order, result = add_anywhere(trip(day), 4)
+	assert dict(times(result))["trưa"] == "12:00"
+	closed_early = {name: "15:00–17:00" for name in WEEK}
+	order, _ = add_anywhere(trip([stop("a", "08:00", 0), stop("b", "14:30", 1)]), 0, hours=closed_early)
+	assert order == ["a", "b", "N"]
+
+
+def test_add_without_an_index_to_an_empty_day_or_unknown_locations():
+	assert add_anywhere(trip([]), 3)[0] == ["N"]
+	far = [ItineraryActivity(1, "a", id="a", start_time=time(9)), ItineraryActivity(1, "b", id="b", start_time=time(10))]
+	assert add_anywhere(trip(far), 3)[0] == ["a", "b", "N"]
+
+
+def test_check_days_reports_closed_places_and_keeps_the_times():
+	it = trip([stop("Dinh", "19:00", 0, place_id="p"), stop("Quán", "23:00", 1, is_meal=True)], [])
+	it.days[0].warnings = ["Đã lùi giờ"]
+	check_days(it, {"p": {name: "08:00–17:00" for name in WEEK}})
+	first, *more = it.days[0].warnings
+	assert first == "Đã lùi giờ" and len(more) == 2
+	assert "Dinh đóng cửa lúc 19:00" in more[0] and "khá muộn" in more[1]
+	assert [a.start_time for a in it.days[0].activities] == [time(19), time(23)] and it.days[1].warnings == []
 
 
 def test_replace_keeps_slot_and_note():

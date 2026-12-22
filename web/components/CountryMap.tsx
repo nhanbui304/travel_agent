@@ -2,23 +2,18 @@
 
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { Map as MapLibreMap, Marker, StyleSpecification } from "maplibre-gl";
-import Link from "next/link";
 import { useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
-import { createPortal } from "react-dom";
 import { CITIES, type City } from "@/lib/cities";
 import { keepView, MAP_WORDS, takeView } from "@/lib/mapCamera";
 import { pops, whoosh } from "@/lib/sound";
 import { reducedMotion } from "@/lib/useFlash";
 import { isNarrow } from "@/lib/useSheet";
 
-export type Sample = { city: City; days: number };
-
 type Props = {
   /** The destination, when its place is known. */
   to: City | null;
   /** The part of the page that is left free for the map. */
   gap: RefObject<HTMLElement | null>;
-  sample?: Sample | null;
   /** Signs for the places of one's own trips. */
   own?: City[];
   /** The one of them being pointed at in the list. */
@@ -28,7 +23,6 @@ type Props = {
 type Loaded = {
   map: MapLibreMap;
   Marker: typeof Marker;
-  sampleSpot: HTMLElement;
   /** Carries on from the map of the page before. */
   carriesOn: boolean;
 };
@@ -52,7 +46,7 @@ function createSign(city: City, className: string, waitMs: number): HTMLElement 
 }
 
 /** The map behind the home page and the waiting page. It only shows things, so it never catches a scroll or a drag. */
-export default function CountryMap({ to, gap, sample, own, hot }: Props) {
+export default function CountryMap({ to, gap, own, hot }: Props) {
   const boxRef = useRef<HTMLDivElement>(null);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const opened = useRef(false);
@@ -113,7 +107,7 @@ export default function CountryMap({ to, gap, sample, own, hot }: Props) {
           .addTo(shown),
       );
       map.on("resize", () => shown.easeTo({ ...camera(shown), duration: 0 }));
-      setLoaded({ map, Marker: maplibre.Marker, sampleSpot: document.createElement("div"), carriesOn: before !== null });
+      setLoaded({ map, Marker: maplibre.Marker, carriesOn: before !== null });
     })().catch(() => {
       // The page works without the map, over the same blue.
     });
@@ -145,15 +139,6 @@ export default function CountryMap({ to, gap, sample, own, hot }: Props) {
   }, [hot]);
 
   useEffect(() => {
-    if (!loaded || !sample) return;
-    const { map, Marker, sampleSpot } = loaded;
-    const marker = new Marker({ element: sampleSpot, anchor: "bottom" })
-      .setLngLat([sample.city.lon, sample.city.lat])
-      .addTo(map);
-    return () => void marker.remove();
-  }, [loaded, sample]);
-
-  useEffect(() => {
     if (!loaded) return;
     const { map, Marker } = loaded;
     const calm = reducedMotion();
@@ -180,19 +165,6 @@ export default function CountryMap({ to, gap, sample, own, hot }: Props) {
   return (
     <div className="hero-map" data-to={to ? "" : undefined}>
       <div ref={boxRef} />
-      {loaded &&
-        sample &&
-        createPortal(
-          <Link href="/demo" className="sample-pin">
-            <span className="plate" aria-hidden="true">
-              {sample.days}
-            </span>
-            <span className="sample-text">
-              {sample.city.name}, {sample.days} ngày <u>Xem chuyến mẫu</u>
-            </span>
-          </Link>,
-          loaded.sampleSpot,
-        )}
     </div>
   );
 }

@@ -145,6 +145,7 @@ def start_tour(
 	start_date: Annotated[date, Form()],
 	text: Annotated[str, Form(max_length=MAX_TEXT)] = "",
 	image: Annotated[UploadFile | None, File()] = None,
+	transport: Annotated[Literal["motorbike", "car", "walk"], Form()] = "car",
 ) -> dict:
 	"""Reads the schedule right away, so the picture never has to be stored."""
 	picture = None
@@ -171,7 +172,7 @@ def start_tour(
 		per_day[stop.day] = per_day.get(stop.day, 0) + 1
 	if max(per_day) > MAX_DAYS or max(per_day.values()) > MAX_STOPS_PER_DAY:
 		raise HTTPException(422, TOO_LONG)
-	request = TripRequest(schedule.city[:100], max(per_day), start_date, transport="car")
+	request = TripRequest(schedule.city[:100], max(per_day), start_date, transport=transport)
 	state = {
 		"kind": "tour",
 		"request": request_to_dict(request),

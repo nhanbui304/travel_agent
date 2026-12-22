@@ -3,6 +3,7 @@
 import { useDroppable } from "@dnd-kit/core";
 import { SortableContext } from "@dnd-kit/sortable";
 import type { ReactNode } from "react";
+import { isOption } from "@/lib/dragPlaces";
 import type { EditOp } from "@/lib/edit";
 import {
   dayColor,
@@ -10,7 +11,6 @@ import {
   daySummary,
   formatDayDate,
   formatKm,
-  formatRating,
   indexByTime,
   type Activity,
   type Day,
@@ -20,7 +20,6 @@ import {
 } from "@/lib/trip";
 import { useFlash } from "@/lib/useFlash";
 import { formatWeather, type DayWeather } from "@/lib/weather";
-import { Star } from "./icons";
 import type { MenuItem } from "./Menu";
 import StopRow from "./StopRow";
 
@@ -46,9 +45,11 @@ type Props = {
 };
 
 function DayEnd({ day, children }: { day: Day; children: ReactNode }) {
-  const { setNodeRef, isOver } = useDroppable({ id: `end-${day.day_number}` });
+  const { setNodeRef, isOver, active } = useDroppable({ id: `end-${day.day_number}` });
+  // A place from the right lands somewhere in the day, so the whole day is marked.
+  const mark = active && isOption(active.id) ? " is-target" : " drop-before";
   return (
-    <div ref={setNodeRef} className={isOver ? "day-end drop-before" : "day-end"}>
+    <div ref={setNodeRef} className={`day-end${isOver ? mark : ""}`}>
       {children}
     </div>
   );
@@ -152,23 +153,6 @@ export default function DayList(props: Props) {
         );
       })}
       {trip.days.length === 0 && <p className="day-empty">Chuyến đi này chưa có ngày nào.</p>}
-      {trip.options.length > 0 && (
-        <details className="options">
-          <summary>Địa điểm khác có thể ghé ({trip.options.length})</summary>
-          <ul>
-            {trip.options.map((option, index) => (
-              <li key={`${option.name}-${index}`}>
-                {option.name}
-                {option.rating !== undefined && (
-                  <span>
-                    <Star /> {formatRating(option.rating, option.reviews)}
-                  </span>
-                )}
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
       {Object.keys(weather).length > 0 && (
         <p className="weather-source">
           Dự báo thời tiết của{" "}

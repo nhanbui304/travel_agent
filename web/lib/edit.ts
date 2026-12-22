@@ -9,7 +9,8 @@ export type EditOp =
   | {
       type: "add";
       day: number;
-      index: number;
+      /** Without one, the server puts it where it fits best. */
+      index?: number;
       place_id?: string;
       title?: string;
       start_time?: string;

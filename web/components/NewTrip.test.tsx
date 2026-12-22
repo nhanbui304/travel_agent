@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { demoTrip } from "@/lib/demo";
 import { parseTrip } from "@/lib/trip";
@@ -9,7 +9,6 @@ import ErrorPage from "@/app/error";
 import NotFound from "@/app/not-found";
 import MyTrips from "./MyTrips";
 import PlaceDetails from "./PlaceDetails";
-import SampleTrip from "./SampleTrip";
 import TourExample from "./TourExample";
 
 const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
@@ -34,6 +33,9 @@ beforeEach(() => {
   router.replace.mockClear();
   me.signIn.mockClear();
   sessionStorage.clear();
+  // The preview; jsdom cannot make one.
+  URL.createObjectURL = () => "blob:picture";
+  URL.revokeObjectURL = () => {};
   HTMLDialogElement.prototype.showModal = function () {
     this.open = true;
   };
@@ -61,7 +63,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const home = (today = "2027-01-05") => render(<Home today={today} sample={null} />);
+const home = (today = "2027-01-05") => render(<Home today={today} />);
 const fill = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 const planForm = () => screen.getByLabelText("Điểm đến").closest("form")!;
 
@@ -115,16 +117,16 @@ it("keeps what was typed while signing in, except a day that has passed", async 
 it("sends a tour picture with its text", async () => {
   answers["POST /api/jobs/tour"] = [{ status: 201, body: { id: "j2" } }];
   home();
-  const picker = await screen.findByLabelText("Ảnh lịch tour");
+  const picker = await screen.findByLabelText("Ảnh lịch trình");
   const choose = (file: File) => fireEvent.change(picker, { target: { files: [file] } });
   choose(new File(["x"], "a.pdf", { type: "application/pdf" }));
   expect(screen.getByText("Chỉ nhận ảnh png, jpg hoặc webp.")).toBeTruthy();
   choose(new File([new Uint8Array(4 * 1024 * 1024 + 1)], "to.png", { type: "image/png" }));
   expect(screen.getByText(/lớn hơn 4 MB/)).toBeTruthy();
   fireEvent.click(screen.getByText("Dựng lịch"));
-  expect(screen.getByText("Hãy chọn ảnh hoặc dán chữ của lịch tour.")).toBeTruthy();
+  expect(screen.getByText("Hãy chọn ảnh hoặc dán chữ của lịch trình.")).toBeTruthy();
   choose(new File(["x"], "tour.png", { type: "image/png" }));
-  fill("Hoặc dán chữ của lịch tour", "Đà Nẵng");
+  fill("Chữ của lịch trình", "Đà Nẵng");
   fireEvent.click(screen.getByText("Dựng lịch"));
   await waitFor(() => expect(router.push).toHaveBeenCalledWith("/new/j2"));
   const { body, type } = sentTo("POST /api/jobs/tour")[0];
@@ -134,27 +136,47 @@ it("sends a tour picture with its text", async () => {
   expect([(form.get("image") as File).name, form.get("text")]).toEqual(["tour.png", "Đà Nẵng"]);
 });
 
-it("shows the sample trip with its real times and distances", () => {
-  const trip = parseTrip(demoTrip);
-  render(<SampleTrip trip={trip} />);
-  expect(screen.getByText("Vũng Tàu, 3 ngày đi xe máy")).toBeTruthy();
-  expect(screen.getByText(/^21 điểm dừng/)).toBeTruthy();
-  const first = within(screen.getByLabelText("Các điểm của ngày 1")).getAllByRole("listitem");
-  expect(first).toHaveLength(7);
-  expect(first[0].textContent).toBe("3,9 km07:30Quán Hủ tiếu mực Vũng Tàu");
-  expect((screen.getByText("Mở chuyến mẫu") as HTMLAnchorElement).getAttribute("href")).toBe("/demo");
+it("takes a pasted picture and keeps it while signing in", async () => {
+  me.user = null;
+  home();
+  const image = new File(["abc"], "tiktok.png", { type: "image/png" });
+  fireEvent.paste(document.body, { clipboardData: { files: [image] } });
+  expect(screen.getByRole("button", { name: "Gửi ảnh lịch trình" }).getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByText("tiktok.png")).toBeTruthy();
+  fireEvent.change(document.querySelector(".tour-form [name=transport]")!, { target: { value: "car" } });
+  fireEvent.click(await screen.findByText("Đăng nhập để dựng lịch"));
+  await waitFor(() => expect(me.signIn).toHaveBeenCalled());
+  expect(sent).toEqual([]);
+
+  cleanup();
+  me.user = { id: "u", email: "me@x.com", name: "Minh" };
+  answers["POST /api/jobs/tour"] = [{ status: 201, body: { id: "j3" } }];
+  home();
+  expect(await screen.findByText("tiktok.png")).toBeTruthy();
+  fireEvent.click(await screen.findByText("Dựng lịch"));
+  await waitFor(() => expect(router.push).toHaveBeenCalledWith("/new/j3"));
+  const form = sentTo("POST /api/jobs/tour")[0].body as FormData;
+  expect(await (form.get("image") as File).text()).toBe("abc");
+  expect(form.get("transport")).toBe("car");
 });
 
-it("labels the tour schedule as an example", () => {
-  render(<TourExample day={parseTrip(demoTrip).days[1]} />);
-  expect(screen.getByText("Ví dụ tờ lịch bạn gửi vào")).toBeTruthy();
+it("leaves pasted words to the field they are for", () => {
+  home();
+  fireEvent.paste(screen.getByLabelText("Điểm đến"), { clipboardData: { files: [] } });
+  expect(screen.getByRole("button", { name: "Nhập điểm đến" }).getAttribute("aria-pressed")).toBe("true");
+});
+
+it("shows what the check changes in the example", () => {
+  const { container } = render(<TourExample day={parseTrip(demoTrip).days[1]} />);
+  expect(screen.getByText("Ví dụ ảnh bạn chụp lại")).toBeTruthy();
   expect(screen.getByText(/^Ví dụ lịch bạn nhận lại/)).toBeTruthy();
-  expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
-    "107:30Bánh khọt Dì Hương",
-    "209:00Hải đăng Vũng Tàu",
-    "310:30Tượng Chúa Kitô Vua",
-    "414:00Mũi Nghinh Phong",
-  ]);
+  const [before, after] = [".shot li", ".tour-result li"].map((query) =>
+    [...container.querySelectorAll(query)].map((item) => item.textContent),
+  );
+  expect(before[2]).toBe("09:00 Tượng Chúa Kitô Vua");
+  expect(after[2]).toBe("309:35Tượng Chúa Kitô Vua2,7 km, 8 phút tới điểm sau");
+  expect(before).toHaveLength(5);
+  expect(screen.getByText("Đã lùi Tượng Chúa Kitô Vua từ 09:00 sang 09:35 để kịp đường đi")).toBeTruthy();
 });
 
 const job = (step: string, more = {}) => ({

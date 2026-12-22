@@ -29,6 +29,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <Link href="/trips" className="top-link">
               Chuyến của tôi
             </Link>
+            <Link href="/demo" className="top-link is-demo">
+              Chuyến mẫu
+            </Link>
           </nav>
           <SoundToggle words />
           <Suspense>

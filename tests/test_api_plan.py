@@ -96,6 +96,7 @@ def test_add_uses_the_saved_place_not_what_the_browser_says(client):
 	added = data["itinerary"]["days"][0]["activities"][2]
 	assert (added["title"], added["lat"]) == ("Hải đăng Vũng Tàu", 10.33)
 	assert edit(client, {"type": "add", "day": 1, "index": 0, "place_id": "nope"}).status_code == 404
+	assert edit(client, {"type": "add", "day": 1, "place_id": "p1"}).status_code == 200
 
 
 def test_price_can_be_cleared_or_left_alone(client):

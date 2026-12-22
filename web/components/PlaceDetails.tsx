@@ -133,7 +133,7 @@ export default function PlaceDetails({ activity, savedOnly }: { activity: Activi
         </ul>
       )}
       {info && !details && !canLoad && (
-        <p className="place-muted">Chưa có ảnh và đánh giá đã lưu cho địa điểm này.</p>
+        <p className="place-muted">App chưa lưu ảnh và đánh giá của chỗ này, bạn xem trên Google Maps nhé.</p>
       )}
       {canLoad && (
         <button type="button" className="quiet" disabled={fetching === "busy"} onClick={fetchMore}>

@@ -12,24 +12,35 @@ import {
 } from "@dnd-kit/core";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "@/app/trip.css";
 import { loadTrip, type TripResult } from "@/lib/api";
 import { applyChange, type ChatMessage } from "@/lib/chat";
 import { clearDraft, readDraft, saveDraft } from "@/lib/draft";
-import { findPlace, isTab, nextPlace } from "@/lib/dragPlaces";
+import { findPlace, isOption, isTab, nextPlace } from "@/lib/dragPlaces";
 import { describeEdit, dropTarget, moveLocally, sendEdit, type Advice, type EditOp } from "@/lib/edit";
 import { downloadCalendar } from "@/lib/plan";
 import { saveEdit, saveUndo } from "@/lib/sharing";
 import { dropSound, liftSound } from "@/lib/sound";
 import { signIn, signOut } from "@/lib/supabase/session";
 import { useMe } from "@/lib/supabase/useMe";
-import { ALL_DAYS_COLOR, dayColor, parseTrip, placeName, tripSummary, type DaySelection, type TripData } from "@/lib/trip";
+import {
+  ALL_DAYS_COLOR,
+  dayColor,
+  parseTrip,
+  placeName,
+  tripSummary,
+  unusedOptions,
+  type DaySelection,
+  type PlaceOption,
+  type TripData,
+} from "@/lib/trip";
 import { useChat } from "@/lib/useChat";
 import { reducedMotion } from "@/lib/useFlash";
-import { useSheet } from "@/lib/useSheet";
+import { isPhone, useSheet } from "@/lib/useSheet";
 import { useTripLive } from "@/lib/useTripLive";
 import { useWeather } from "@/lib/weather";
+import AddOption from "./AddOption";
 import AddStop from "./AddStop";
 import AdviceCard from "./AdviceCard";
 import ArrangeDay from "./ArrangeDay";
@@ -43,6 +54,7 @@ import ShareDialog from "./ShareDialog";
 import SoundToggle from "./SoundToggle";
 import StopPanel from "./StopPanel";
 import { StopGhost } from "./StopRow";
+import Suggestions from "./Suggestions";
 import TripMap, { type Point } from "./TripMap";
 import ViewOnlyBar from "./ViewOnlyBar";
 
@@ -72,6 +84,9 @@ export default function TripEditor({ original, onGone }: Props) {
   const [updated, setUpdated] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
+  // The list of other places. It and the assistant share the right side, one at a time.
+  const [extrasOpen, setExtrasOpen] = useState(false);
+  const [asked, setAsked] = useState<{ option: PlaceOption; day: number } | null>(null);
   const chat = useChat(original.id);
   // For work that finishes later than the screen it started on.
   const latest = useRef(data);
@@ -79,6 +94,7 @@ export default function TripEditor({ original, onGone }: Props) {
   const missed = useRef(0);
 
   const trip = useMemo(() => parseTrip(preview ?? data), [preview, data]);
+  const options = useMemo(() => unusedOptions(trip), [trip]);
   const weather = useWeather(trip);
   const [selected, setSelected] = useState<DaySelection>(trip.days[0]?.day_number ?? "all");
   const [activeKey, setActiveKey] = useState<string | null>(null);
@@ -91,6 +107,8 @@ export default function TripEditor({ original, onGone }: Props) {
   const [from, setFrom] = useState<"left" | "right" | null>(null);
   const [overTab, setOverTab] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
+  // A stop just added, to scroll to once it is in the list.
+  const goTo = useRef<string | null>(null);
   const sheet = useSheet();
   const me = useMe();
   const router = useRouter();
@@ -193,6 +211,7 @@ export default function TripEditor({ original, onGone }: Props) {
         .days.flatMap((day) => day.activities)
         .find((stop) => !had.has(stop.id));
       setActiveKey(added?.id ?? null);
+      goTo.current = added?.id ?? null;
     }
     return true;
   };
@@ -218,7 +237,7 @@ export default function TripEditor({ original, onGone }: Props) {
   const askAboutLast = () => {
     if (!last) return;
     const reasons = last.advice?.reasons.join("; ");
-    setChatOpen(true);
+    openChat(true);
     chat.ask(`${last.label}.${reasons ? ` ${reasons}.` : ""} Vậy có hợp lý không?`);
   };
 
@@ -267,17 +286,53 @@ export default function TripEditor({ original, onGone }: Props) {
     listRef.current?.scrollTo({ top: 0 });
   };
 
+  const openChat = (open: boolean) => {
+    setChatOpen(open);
+    if (open) setExtrasOpen(false);
+  };
+  const openExtras = (open: boolean) => {
+    setExtrasOpen(open);
+    if (open) setChatOpen(false);
+  };
+
+  const askToAdd = (option: PlaceOption, day?: number) =>
+    setAsked({ option, day: day ?? (selected === "all" ? trip.days[0]?.day_number : selected) });
+
+  const addOption = (option: PlaceOption, day: number, automatic: boolean) => {
+    if (selected !== "all") selectDay(day);
+    // On a phone the list of places covers the plan.
+    if (isPhone()) setExtrasOpen(false);
+    const { name, place_id, lat, lon } = option;
+    const end = trip.days.find((candidate) => candidate.day_number === day)?.activities.length ?? 0;
+    edit({
+      type: "add",
+      day,
+      ...(automatic ? {} : { index: end }),
+      ...(place_id ? { place_id } : { title: name, ...(lat !== undefined && lon !== undefined && { lat, lon }) }),
+    });
+  };
+
   const activateFromMap = (key: string) => {
     setActiveKey(key);
     // Low on a phone, the sheet shows no stops at all.
     if (sheet.stop === 2) sheet.setStop(1);
+    scrollToStop(key);
+  };
+
+  const scrollToStop = useCallback((key: string) => {
     // Only the list scrolls. scrollIntoView would also push the sheet up.
     const list = listRef.current;
     const stop = list?.querySelector(`[data-stop="${key}"]`);
     if (!list || !stop) return;
     const top = list.scrollTop + stop.getBoundingClientRect().top - list.getBoundingClientRect().top - 40;
     list.scrollTo?.({ top, behavior: reducedMotion() ? "auto" : "smooth" });
-  };
+  }, []);
+
+  useEffect(() => {
+    if (!goTo.current) return;
+    scrollToStop(goTo.current);
+    goTo.current = null;
+  }, [trip, activeKey, scrollToStop]);
 
   const move = async (op: Extract<EditOp, { type: "move" }>) => {
     // On another day it leaves this list, and the focus with it.
@@ -291,9 +346,18 @@ export default function TripEditor({ original, onGone }: Props) {
     });
   };
 
+  const optionOf = (id: string | number) => options[Number(String(id).replace("option-", ""))];
+
   const endDrag = ({ active, over }: DragEndEvent) => {
     setDragged(null);
     setOverTab(false);
+    if (isOption(active.id)) {
+      const option = optionOf(active.id);
+      const day = over && /^(?:end|tab)-(\d+)$/.exec(String(over.id));
+      if (!option || !day) return;
+      dropSound();
+      return askToAdd(option, Number(day[1]));
+    }
     const target = dropTarget(trip.days, String(active.id), over && String(over.id));
     if (!target) return;
     dropSound();
@@ -301,23 +365,25 @@ export default function TripEditor({ original, onGone }: Props) {
   };
 
   const titleOf = (id: string | number) => {
+    if (isOption(id)) return optionOf(id)?.name ?? "địa điểm này";
     const stop = trip.days.flatMap((day) => day.activities).find((candidate) => candidate.id === id);
     return stop ? placeName(stop) : "điểm này";
   };
-  const placeOf = (id: string | number) => {
+  const placeOf = (id: string | number, moving: string | number) => {
     const zone = /^(end|tab)-(\d+)$/.exec(String(id));
-    return zone ? (zone[1] === "tab" ? `ngày ${zone[2]}` : `cuối ngày ${zone[2]}`) : `chỗ của ${titleOf(id)}`;
+    return zone ? (zone[1] === "tab" || isOption(moving) ? `ngày ${zone[2]}` : `cuối ngày ${zone[2]}`) : `chỗ của ${titleOf(id)}`;
   };
   const announcements: Announcements = {
     onDragStart: ({ active }) => `Đang dời ${titleOf(active.id)}.`,
-    onDragOver: ({ over }) => (over ? `Sẽ đặt vào ${placeOf(over.id)}.` : "Chưa ở chỗ đặt được."),
+    onDragOver: ({ active, over }) => (over ? `Sẽ đặt vào ${placeOf(over.id, active.id)}.` : "Chưa ở chỗ đặt được."),
     onDragEnd: ({ active, over }) =>
-      over ? `Đã thả ${titleOf(active.id)} vào ${placeOf(over.id)}.` : `Đã bỏ dời ${titleOf(active.id)}.`,
+      over ? `Đã thả ${titleOf(active.id)} vào ${placeOf(over.id, active.id)}.` : `Đã bỏ dời ${titleOf(active.id)}.`,
     onDragCancel: ({ active }) => `Đã bỏ dời ${titleOf(active.id)}.`,
   };
 
   const draggedDay = trip.days.find((day) => day.activities.some((stop) => stop.id === dragged));
   const draggedIndex = draggedDay?.activities.findIndex((stop) => stop.id === dragged) ?? -1;
+  const draggedOption = dragged && isOption(dragged) ? optionOf(dragged) : undefined;
   const edited = !saved && data !== original;
 
   const accent =
@@ -505,7 +571,16 @@ export default function TripEditor({ original, onGone }: Props) {
               <StopGhost activity={draggedDay.activities[draggedIndex]} order={draggedIndex + 1} low={overTab} />
             </div>
           )}
+          {draggedOption && <div className={`ghost${overTab ? " is-low" : ""}`}>{draggedOption.name}</div>}
         </DragOverlay>
+        <Suggestions
+          options={options}
+          open={extrasOpen}
+          busy={busy}
+          readOnly={readOnly}
+          onOpen={openExtras}
+          onAdd={askToAdd}
+        />
       </DndContext>
       {/* After the list, so that the keyboard reaches the plan before all the pins. */}
       <TripMap
@@ -554,7 +629,7 @@ export default function TripEditor({ original, onGone }: Props) {
       <ChatBox
         tripId={data.id}
         open={chatOpen}
-        onOpen={setChatOpen}
+        onOpen={openChat}
         chat={chat}
         busy={busy}
         onApply={applyProposal}
@@ -569,6 +644,15 @@ export default function TripEditor({ original, onGone }: Props) {
           ) : undefined
         }
       />
+      {asked && (
+        <AddOption
+          option={asked.option}
+          trip={trip}
+          day={asked.day}
+          onAdd={(day, automatic) => addOption(asked.option, day, automatic)}
+          onClose={() => setAsked(null)}
+        />
+      )}
       {sharing && <ShareDialog id={data.id} onClose={() => setSharing(false)} />}
     </main>
   );

@@ -140,6 +140,8 @@ Mặt phẳng là mặc định. Bóng chỉ dành cho thứ thật sự nằm �
 - **Đăng nhập** (`SignInButton`): dùng cho trang cần tài khoản, có sẵn câu báo khi không mở được trang của Google.
 - **Trang chỉ nói một việc** (`Scene`): lỗi, bị chặn, chưa đăng nhập, màn chờ. Luôn có ít nhất một lối đi tiếp.
 - **Điểm trong lịch** (`StopRow`): tên, giờ, ảnh, rồi đánh giá và giá. Cả thẻ bấm được. Kéo bằng tay nắm hoặc dời bằng menu.
+- **Địa điểm khác** (`Suggestions`): khung bên phải, ẩn hiện bằng nút, lấy chỗ của bản đồ. Không mở cùng lúc với trợ lý. Kéo thẻ sang lịch thì cả ngày sáng vàng, thả ra `AddOption` hỏi có tự sắp giờ không. Điện thoại: tấm phủ lên lịch, chỉ dùng nút Thêm.
+- **Hai cách bắt đầu** (`.ways` ở trang chủ): nhập điểm đến hoặc gửi ảnh lịch trình, ngang hàng nhau. Thả hoặc dán ảnh ở đâu trên trang cũng được.
 - **Ghim** (`TripMap`): trỏ vào thì nổi lên kèm ảnh và tên, danh sách sáng theo. Trỏ không làm bản đồ di chuyển.
 - **Bản đồ cả nước** (`CountryMap`): luôn có nhãn Quần đảo Hoàng Sa và Quần đảo Trường Sa.
 - **Menu**, **hộp thoại** (`.share`): trên điện thoại hộp thoại trượt lên từ cạnh dưới. Đóng thì bàn phím về chỗ cũ.

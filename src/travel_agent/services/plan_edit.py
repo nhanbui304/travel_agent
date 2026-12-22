@@ -21,6 +21,9 @@ DEFAULT_STAY_MINUTES = 45
 DAY_START_MINUTES = 9 * 60
 LAST_MINUTE = 23 * 60 + 55
 LATE_END_MINUTES = 23 * 60
+# Most sights are for daylight, so one after this hour counts like this much extra travel.
+DARK_MINUTES = 18 * 60
+DARK_COST = 45
 MEAL_TOLERANCE_MINUTES = 90
 GOOD_SAVING_MINUTES = 5
 BAD_EXTRA_MINUTES = 15
@@ -208,7 +211,9 @@ def _hours_problem(activity: ItineraryActivity, hours: dict | None, weekday: int
 	return None
 
 
-def _problems(itinerary: Itinerary, days: list[int], context: EditContext) -> dict[tuple, str]:
+def _problems(
+	itinerary: Itinerary, days: list[int], context: EditContext, *, meals: bool = True
+) -> dict[tuple, str]:
 	found: dict[tuple, str] = {}
 	for number in days:
 		day = _get_day(itinerary, number)
@@ -225,7 +230,7 @@ def _problems(itinerary: Itinerary, days: list[int], context: EditContext) -> di
 				found[("late", activity.id)] = (
 					f"Không kịp tới {activity.title} lúc {_text(start)}, thiếu {_length(earliest - start)}"
 				)
-			meal = _meal_problem(activity, context.meal_times)
+			meal = _meal_problem(activity, context.meal_times) if meals else None
 			if meal:
 				found[("meal", activity.id)] = meal
 			if weekday is not None:
@@ -415,6 +420,17 @@ def set_day(
 	return changed
 
 
+def check_days(itinerary: Itinerary, hours: dict[str, dict]) -> None:
+	"""Warn about closed places and late ends in a trip that came from elsewhere. Its times stay as they are."""
+	ensure_ids(itinerary)
+	for day in itinerary.days:
+		day.legs = day.legs or [None] * max(0, len(day.activities) - 1)
+	context = EditContext(travel=None, transport="", meal_times=(), hours=hours)
+	for day in itinerary.days:
+		found = _problems(itinerary, [day.day_number], context, meals=False)
+		day.warnings += [text for (kind, _), text in found.items() if kind != "late"]
+
+
 @dataclass(frozen=True)
 class Arrangement:
 	order: list[str]
@@ -498,8 +514,25 @@ def _moved_times(before: Itinerary, after: _Outcome) -> str | None:
 	return f"Đã lùi {', '.join(moved[:2])}{more}"
 
 
+def _cost(before: Itinerary, after: _Outcome) -> int:
+	"""Travel, plus how far meals are pushed, plus a sight that would be seen in the dark."""
+	old = {a.id: a.start_time for day in before.days for a in day.activities if a.is_meal and a.start_time}
+	pushed = sum(
+		abs(_minutes(a.start_time) - _minutes(old[a.id]))
+		for number in after.days
+		for a in _get_day(after.itinerary, number).activities
+		if a.id in old
+	)
+	new = after.subject
+	dark = new.category == "sight" and new.start_time and _minutes(new.start_time) >= DARK_MINUTES
+	return after.minutes + pushed + (DARK_COST if dark else 0)
+
+
 def apply_edit(itinerary: Itinerary, op: dict, context: EditContext) -> EditResult:
-	"""Return a changed copy. Raises EditError when the edit does not fit the trip."""
+	"""Return a changed copy. Raises EditError when the edit does not fit the trip.
+
+	An "add" without an index goes where it fits best in its day.
+	"""
 	before = ensure_ids(copy.deepcopy(itinerary))
 	place = op.get("place")
 	if place is not None and place.hours:
@@ -540,6 +573,15 @@ def apply_edit(itinerary: Itinerary, op: dict, context: EditContext) -> EditResu
 			return "bad"
 		return "good" if old_minutes - minutes >= GOOD_SAVING_MINUTES else "ok"
 
+	chosen = op["type"] == "add" and op.get("index") is None
+	if chosen:
+		def fit(index: int) -> tuple[int, int, int]:
+			outcome = _run(before, {**op, "index": index}, context)
+			# When it makes no difference, the later place pushes fewer stops.
+			return score(outcome)[0], _cost(before, outcome), -index
+
+		op = {**op, "index": min(range(len(_get_day(before, op["day"]).activities) + 1), key=fit)}
+
 	result = _run(before, op, context)
 	change = result.minutes - old_minutes
 	if change:
@@ -561,7 +603,7 @@ def apply_edit(itinerary: Itinerary, op: dict, context: EditContext) -> EditResu
 
 	suggestion = None
 	outcome_verdict = verdict(result)
-	if outcome_verdict == "bad" and op["type"] in ("move", "add"):
+	if outcome_verdict == "bad" and op["type"] in ("move", "add") and not chosen:
 		target = _get_day(result.itinerary, op["day"])
 		tried = [(score(_run(before, {**op, "index": i}, context)), i) for i in range(len(target.activities))]
 		old_place = None

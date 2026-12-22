@@ -73,7 +73,8 @@ class UpdateOp(_Op):
 class AddOp(_Op):
 	type: Literal["add"]
 	day: int
-	index: Index
+	# Without one, it goes where it fits best.
+	index: Index | None = None
 	place_id: Name | None = None
 	title: Name | None = None
 	start_time: Clock | None = None

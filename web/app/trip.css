@@ -1,10 +1,12 @@
 /* The trip page: the map fills the screen, the day's road lies over its left side.
    On a phone held upright (the same sizes as isPhone in lib/useSheet.ts) the road is a sheet with three stops. */
-.trip { --side: clamp(380px, 40vw, 488px); position: fixed; inset: 0; overflow: clip; }
+.trip { --side: clamp(380px, 40vw, 488px); --extras: clamp(284px, 24vw, 320px); --right: 0px; position: fixed; inset: 0; overflow: clip; }
+
+.trip:has(.extras) { --right: var(--extras); }
 
 /* Map */
 /* z-index keeps a raised pin below the list. */
-.map { position: absolute; inset: 0 0 0 var(--side); z-index: 0; background: #EDF1F0; }
+.map { position: absolute; inset: 0 var(--right) 0 var(--side); z-index: 0; background: #EDF1F0; }
 /* Coming from the blue country map: no light flash before the first picture. */
 .map.is-above { background: var(--land); }
 /* MapLibre's own class sets position: relative, which would leave the box 0px high. */
@@ -65,7 +67,7 @@
 @keyframes rise { from { opacity: 0; transform: translateY(-18px) scale(.5); } }
 .pin-new { width: 24px; height: 24px; border: 4px solid var(--ink); border-radius: 50%; background: var(--paint); box-shadow: 0 0 0 3px #fff; }
 
-.trip .sound { position: absolute; z-index: 2; top: 84px; right: 10px; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 8px; background: #fff; box-shadow: 0 2px 8px rgb(20 32 43 / .25); }
+.trip .sound { position: absolute; z-index: 2; top: 84px; right: calc(var(--right) + 10px); display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 8px; background: #fff; box-shadow: 0 2px 8px rgb(20 32 43 / .25); }
 .trip .sound:hover { background: var(--hover); }
 
 /* Side */
@@ -189,14 +191,38 @@
 .arrange ol { display: grid; gap: 4px; margin: 8px 0; }
 .arrange li span { display: inline-block; min-width: 48px; font: 600 18px/1.2 var(--sign-font); }
 .add { padding: 14px; border-radius: 12px; background: #fff; }
-.options { margin-top: 32px; padding-top: 14px; border-top: 1.5px solid var(--line); }
-.options summary { min-height: 32px; font-weight: 600; cursor: pointer; }
-.options li { padding: 6px 0; }
-.options li > span { color: var(--soft); font-size: 15px; white-space: nowrap; }
 .weather-source { margin-top: 24px; color: var(--soft); font-size: 14px; }
 
+/* Other places, on the right. Shown, it takes its width from the map. */
+.extras-open { position: absolute; z-index: 2; top: 10px; right: 50px; min-height: 44px; padding: 4px 14px; border: 0; border-radius: 8px; background: #fff; box-shadow: 0 2px 8px rgb(20 32 43 / .25); font-weight: 600; }
+.extras-open:hover { background: var(--hover); }
+.extras { position: absolute; inset: 0 0 0 auto; z-index: 3; width: var(--extras); padding-bottom: 96px; overflow-y: auto; overscroll-behavior: contain; background: var(--ground); box-shadow: -6px 0 26px rgb(20 32 43 / .16); scrollbar-color: var(--field) transparent; scrollbar-width: thin; animation: extras-in .4s var(--settle); }
+.extras:focus { outline: 0; }
+@keyframes extras-in { from { opacity: 0; transform: translateX(40px); } }
+.extras header { position: sticky; top: 0; z-index: 1; display: flex; align-items: start; justify-content: space-between; gap: 8px; padding: 12px 8px 8px 16px; background: var(--ground); }
+.extras h2 { padding-top: 8px; font: 700 25px/1.1 var(--sign-font); text-wrap: balance; }
+.extras header button { display: grid; flex: none; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 8px; background: none; }
+.extras header button:hover { background: var(--hover); }
+.extras-hint { padding: 0 16px 8px; color: var(--soft); font-size: 15px; }
+.extras ul { display: grid; gap: 8px; padding: 4px 12px; }
+.option { position: relative; display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 12px; padding: 10px; border-radius: 12px; background: #fff; }
+.option > div:only-of-type { grid-column: 2; }
+.option.can-drag { cursor: grab; user-select: none; }
+.option.can-drag:hover { box-shadow: 0 6px 20px rgb(20 32 43 / .16); }
+.option.is-dragging { opacity: .4; }
+.option h3 { padding-right: 26px; font: 700 20px/1.15 var(--sign-font); overflow-wrap: anywhere; }
+.option .grip { position: absolute; top: 4px; right: 4px; display: grid; place-items: center; width: 32px; height: 36px; color: #5C6B77; touch-action: none; }
+.option .quiet { margin-top: 8px; }
+.photo-option { width: 64px; height: 64px; }
+.option-facts { display: flex; flex-wrap: wrap; gap: 0 12px; margin-top: 3px; color: var(--soft); font-size: 15px; }
+.option-facts > span { display: inline-flex; align-items: center; gap: 4px; }
+/* The day that a place from the right is held over. */
+.day:has(> .is-target) { border-radius: 8px; background: #FDF0C4; box-shadow: 0 0 0 8px #FDF0C4, 0 0 0 11px var(--paint); }
+.add-option label { margin-top: 18px; }
+.add-option .link { min-height: 46px; }
+
 /* What the last change did, over the map. */
-.feedback { position: absolute; z-index: 9; bottom: 40px; left: calc(var(--side) + 20px); width: min(430px, calc(100vw - var(--side) - 40px)); max-height: 60dvh; padding: 14px 16px; overflow-y: auto; border-radius: 12px; background: #fff; box-shadow: 0 14px 40px rgb(20 32 43 / .32); font-size: 15px; animation: up .4s var(--settle); }
+.feedback { position: absolute; z-index: 9; bottom: 40px; left: calc(var(--side) + 20px); width: min(430px, calc(100vw - var(--side) - var(--right) - 40px)); max-height: 60dvh; padding: 14px 16px; overflow-y: auto; border-radius: 12px; background: #fff; box-shadow: 0 14px 40px rgb(20 32 43 / .32); font-size: 15px; animation: up .4s var(--settle); }
 @keyframes up { from { opacity: 0; transform: translateY(16px); } }
 .feedback ul { margin-top: 6px; padding-left: 18px; list-style: disc; }
 .advice-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-weight: 600; }
@@ -207,7 +233,7 @@
 .is-problem { display: flex; align-items: center; justify-content: space-between; gap: 14px; color: var(--wrong); font-weight: 500; }
 
 /* The assistant lies over the page, so opening it moves nothing. */
-.chat-open { position: absolute; z-index: 8; right: 20px; bottom: 36px; min-height: 44px; padding: 8px 18px; border: 0; border-radius: 8px; background: var(--sign); box-shadow: 0 0 0 1.5px #fff, 0 8px 22px rgb(20 32 43 / .32); color: #fff; font-weight: 600; }
+.chat-open { position: absolute; z-index: 8; right: calc(var(--right) + 20px); bottom: 36px; min-height: 44px; padding: 8px 18px; border: 0; border-radius: 8px; background: var(--sign); box-shadow: 0 0 0 1.5px #fff, 0 8px 22px rgb(20 32 43 / .32); color: #fff; font-weight: 600; }
 /* The ring above would hide the one for the keyboard. */
 .chat-open:focus-visible { box-shadow: 0 0 0 2px var(--ink); }
 .chat:focus { outline: 0; box-shadow: 0 18px 48px rgb(20 32 43 / .36); }
@@ -237,6 +263,10 @@
 /* The side is too narrow here for the name next to three buttons. */
 @media (max-width: 1120px) {
   .trip .brand span { display: none; }
+}
+
+@media (max-width: 359px) {
+  .extras-open { padding: 4px 8px; font-size: 14px; }
 }
 
 /* No room between the list and the assistant for a card of its own. */
@@ -284,13 +314,20 @@
   /* Ends at the bottom of the screen, not of the sheet, so dragging can scroll it. */
   .trip-list { margin-bottom: var(--y); padding: 14px 12px 88px; }
   .stop-tools button { width: 44px; height: 44px; }
+
+  /* It covers the plan here, so places are added with the button. */
+  .trip:has(.extras) { --right: 0px; }
+  .extras { inset: 64px 0 0; z-index: 10; width: auto; padding-bottom: calc(24px + env(safe-area-inset-bottom)); border-radius: 18px 18px 0 0; box-shadow: 0 -8px 28px rgb(20 32 43 / .24); animation-name: up; }
+  .extras .grip, .extras .by-drag { display: none; }
+  .option h3 { padding-right: 0; }
   .photo-large { height: 158px; }
 
   /* These two ride on the edge of the sheet, where a thumb reaches them. */
-  .chat-open, .trip .sound { top: 8px; right: 12px; bottom: auto; transform: translateY(var(--y)); transition: transform .45s var(--settle); }
+  .chat-open, .extras-open, .trip .sound { top: 8px; right: 12px; bottom: auto; transform: translateY(var(--y)); transition: transform .45s var(--settle); }
   .trip .sound { right: auto; left: 12px; }
+  .extras-open { right: auto; left: 64px; }
   .trip[data-sheet="0"] .sound { opacity: 0; visibility: hidden; }
-  .trip[data-moving] :is(.trip-side, .chat-open, .sound) { transition: none; }
+  .trip[data-moving] :is(.trip-side, .chat-open, .extras-open, .sound) { transition: none; }
 
   .chat { right: 8px; bottom: 8px; left: 8px; width: auto; }
   .feedback { right: 8px; bottom: 8px; left: 8px; width: auto; max-height: 45dvh; }

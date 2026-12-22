@@ -3,9 +3,15 @@ import { gapAt } from "./edit";
 import type { Day } from "./trip";
 
 export const isTab = (id: string | number) => String(id).startsWith("tab-");
+/** A place from the list on the right, by its position there. */
+export const optionId = (index: number) => `option-${index}`;
+export const isOption = (id: string | number) => String(id).startsWith("option-");
 const endOf = (id: string | number) => /^end-(\d+)$/.exec(String(id))?.[1];
 
-/** Where the stop would land: a day tab under the pointer, otherwise the nearest gap between stops. */
+/**
+ * Where the stop would land: a day tab under the pointer, otherwise the nearest gap between stops.
+ * A place from the right only gets a day, "tab-<day>" or "end-<day>", as its hour is asked afterwards.
+ */
 export function findPlace(args: Parameters<CollisionDetection>[0], days: Day[]): ReturnType<CollisionDetection> {
   const { active, pointerCoordinates: pointer, droppableRects, collisionRect } = args;
   if (!pointer) {
@@ -18,6 +24,12 @@ export function findPlace(args: Parameters<CollisionDetection>[0], days: Day[]):
   }
   const tab = pointerWithin(args).find(({ id }) => isTab(id));
   if (tab) return [tab];
+  if (isOption(active.id)) {
+    const near = gapAt(days, String(active.id), pointer.y, (stop) => droppableRects.get(stop));
+    const day = days.find(({ day_number, activities }) => near === `end-${day_number}` || activities.some(({ id }) => id === near));
+    const rect = day && droppableRects.get(`end-${day.day_number}`);
+    return rect && pointer.x >= rect.left - 20 && pointer.x <= rect.right + 20 ? [{ id: `end-${day.day_number}` }] : [];
+  }
   const own = droppableRects.get(active.id);
   // Let go over the map, nothing moves.
   if (own && (pointer.x < own.left - 40 || pointer.x > own.right + 40)) return [];

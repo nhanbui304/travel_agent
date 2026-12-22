@@ -215,6 +215,16 @@ def test_a_tour_picture_becomes_a_trip(api):
 	request = api.trips.load(done["trip_id"]).request
 	assert (request.destination, request.num_days, request.start_date.isoformat()) == ("Đà Nẵng", 2, "2027-02-01")
 	assert api.left() == 2
+	assert request.transport == "car"
+
+
+def test_a_tour_can_be_checked_for_another_way_of_travelling(api):
+	api.steps.schedule = TourSchedule(city="Đà Lạt", stops=[TourStop(name="Hồ Xuân Hương")])
+	app.dependency_overrides[deps.optional_user] = lambda: User("id", ME)
+	send = lambda way: api.http.post("/api/jobs/tour", data={"text": "x", "start_date": "2027-02-01", "transport": way})
+	assert send("rocket").status_code == 422
+	done = api.run(send("motorbike").json()["id"])
+	assert api.trips.load(done["trip_id"]).request.transport == "motorbike"
 
 
 @pytest.mark.parametrize(
@@ -346,6 +356,24 @@ def test_tour_stops_use_saved_places_before_google(monkeypatch):
 	assert [a.get("place_id") for a in days[0]["activities"]] == ["p1", "p2"]
 	assert "place_id" not in days[1]["activities"][0]
 	assert "p2" in places.get_many(["p2"])
+
+
+def test_tour_stops_are_called_by_their_place_and_checked():
+	places = InMemoryPlacesStore()
+	hours = {day: "08:00–17:00" for day in ("thứ hai", "thứ ba", "thứ tư", "thứ năm", "thứ sáu", "thứ bảy", "chủ nhật")}
+	places.upsert([Place("p1", "Chùa Thiên Mụ", "sight", "Huế", 16.4, 107.5, address="12 Kim Long", hours=hours)])
+	state = {**make_state(), "kind": "tour", "stops": [{"name": "Chùa Thiên Mụ", "day": 1, "time": "20:00", "note": ""}]}
+	[day, *_] = TripSteps(Settings(), places).run("stops", state)["itinerary"]["days"]
+	assert day["activities"][0]["location"] == "Chùa Thiên Mụ" and day["activities"][0]["start_time"] == "20:00"
+	assert any("đóng cửa lúc 20:00" in warning for warning in day["warnings"])
+
+
+def test_a_tour_offers_other_known_places_of_the_city():
+	places = InMemoryPlacesStore()
+	places.upsert([Place(f"p{i}", name, "sight", "Huế", 16.4, 107.5, rating=4.5) for i, name in enumerate(["Đại Nội", "Lăng Tự Đức"])])
+	state = {**make_state(), "kind": "tour", "stops": [{"name": "Đại Nội", "day": 1, "time": "", "note": ""}]}
+	itinerary = TripSteps(Settings(), places).run("stops", state)["itinerary"]
+	assert [option["name"] for option in itinerary["options"]] == ["Lăng Tự Đức"]
 
 
 # ---------- time limit of the AI calls ----------
