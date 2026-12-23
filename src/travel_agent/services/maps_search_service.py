@@ -10,7 +10,12 @@ from travel_agent.services.usage_service import may_search
 
 logger = logging.getLogger(__name__)
 
-USED_UP = "The SerpAPI searches of this month are used up"
+
+class SearchesUsedUp(RuntimeError):
+	"""No SerpAPI searches are left this month."""
+
+	def __init__(self) -> None:
+		super().__init__("The SerpAPI searches of this month are used up")
 
 
 class MapsSearchService:
@@ -30,7 +35,7 @@ class MapsSearchService:
 			return []
 		if not may_search(self.api_key):
 			if raise_on_error:
-				raise RuntimeError(USED_UP)
+				raise SearchesUsedUp
 			return []
 		params = {
 			"engine": "google_maps",
@@ -48,9 +53,12 @@ class MapsSearchService:
 				raise
 			return []
 		if isinstance(results, dict) and results.get("error"):
-			logger.warning("MapsSearchService.search_places returned error response")
+			reason = str(results["error"])
+			if "hasn't returned any results" in reason:
+				return []
+			logger.warning("MapsSearchService.search_places was refused: %s", reason.replace(self.api_key, "***")[:200])
 			if raise_on_error:
-				raise RuntimeError("Google Maps search error")
+				raise SearchesUsedUp if "run out of searches" in reason else RuntimeError("Google Maps search error")
 			return []
 		items = results.get("local_results") or []
 		# A query naming one specific place returns a single "place_results" object instead.
@@ -79,7 +87,7 @@ class MapsSearchService:
 			return {}
 		if not may_search(self.api_key):
 			if raise_on_error:
-				raise RuntimeError(USED_UP)
+				raise SearchesUsedUp
 			return {}
 		full_params = {**params, "api_key": self.api_key}
 		try:

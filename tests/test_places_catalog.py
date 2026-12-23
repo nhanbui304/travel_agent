@@ -160,6 +160,31 @@ def test_maps_search_returns_empty_on_error(monkeypatch):
 	assert MapsSearchService("fake-key").search_places("q", "Hà Nội", "sight") == []
 
 
+@pytest.mark.parametrize("error, raised", [
+	("Google hasn't returned any results for this query.", None),
+	("Your account has run out of searches.", maps_search_service.SearchesUsedUp),
+	("Invalid API key fake-key", RuntimeError),
+])
+def test_maps_search_tells_the_answers_of_serpapi_apart(monkeypatch, caplog, error, raised):
+	class Answer:
+		def __init__(self, params):
+			pass
+
+		def get_dict(self):
+			return {"error": error}
+
+	monkeypatch.setattr(maps_search_service, "GoogleSearch", Answer)
+	service = MapsSearchService("fake-key")
+	if raised is None:
+		assert service.search_places("q", "Hà Nội", "sight", raise_on_error=True) == []
+		assert not caplog.records
+	else:
+		with pytest.raises(raised):
+			service.search_places("q", "Hà Nội", "sight", raise_on_error=True)
+		# The log says why, without the key.
+		assert error.split()[0] in caplog.text and "fake-key" not in caplog.text
+
+
 # ---------- AC5: collect_places node ----------
 
 def test_collect_places_uses_store_when_enough_fresh_and_calls_serpapi_only_when_short(monkeypatch):

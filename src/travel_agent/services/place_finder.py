@@ -1,5 +1,7 @@
 """Places to choose from when somebody asks the assistant for some, such as "tìm quán gà nướng"."""
 
+import re
+
 from travel_agent.models.itinerary import Itinerary
 from travel_agent.models.place import Place, normalize_name
 from travel_agent.services.maps_search_service import MapsSearchService
@@ -9,6 +11,18 @@ from travel_agent.services.trip_edits import core_tokens, scheduled_exclusions
 
 MAX_FOUND = 5
 _SHOWN = ("place_id", "name", "category", "lat", "lon", "address", "rating", "reviews", "thumbnail")
+# Words that only say "somewhere nice", so every place of the kind will do.
+_ANYWHERE = (
+	"dia diem|diem den|diem|danh lam thang canh|tham quan|du lich|vui choi|choi|check in|song ao|chup hinh|chup anh"
+	"|canh dep|noi tieng|nhat|hap dan|thu vi|nen|dau|nao|gi|co|noi|cho|khu"
+)
+_ANY_OF_KIND = {"sight": _ANYWHERE, "food": f"{_ANYWHERE}|an uong|an|mon|dac san", "cafe": f"{_ANYWHERE}|ca phe|cafe|coffee|uong"}
+
+
+def _wanted(query: str, category: str, destination: str) -> set[str]:
+	"""The words a place has to have in its name. None when any place of this kind will do."""
+	plain = re.sub(rf"\b{re.escape(normalize_name(destination))}\b", " ", normalize_name(query))
+	return set(core_tokens(re.sub(rf"\b(?:{_ANY_OF_KIND.get(category, _ANYWHERE)})\b", " ", plain)))
 
 
 def _liked(place: Place) -> float:
@@ -36,11 +50,11 @@ def find_places(
 		return place.place_id not in ids and normalize_name(place.name) not in names
 
 	catalog = load_catalog_places(store, destination)
-	words = core_tokens(query)
+	words = _wanted(query, category, destination)
 	known = [
 		place
 		for place in catalog
-		if place.category == category and new(place) and set(words) <= set(normalize_name(place.name).split())
+		if place.category == category and new(place) and words <= set(normalize_name(place.name).split())
 	]
 	known.sort(key=_liked, reverse=True)
 	if area:

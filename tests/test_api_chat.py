@@ -14,6 +14,7 @@ from travel_agent.models.itinerary import Itinerary, ItineraryActivity, Itinerar
 from travel_agent.models.llm_schemas import PlanDraft, PlannedActivity, PlannedDay
 from travel_agent.models.place import Place
 from travel_agent.models.trip_request import TripRequest
+from travel_agent.services.maps_search_service import SearchesUsedUp
 from travel_agent.services.places_store import InMemoryPlacesStore
 from travel_agent.services.plan_edit import ensure_ids
 from travel_agent.services.travel_times import TravelTimes
@@ -355,6 +356,34 @@ def test_known_places_help_when_google_maps_does_not_answer(api):
 	api.places.upsert([_grill(1)])
 	message = _find(api, FakeMaps(fails=True))
 	assert [place["place_id"] for place in message["places"]] == ["g1"] and "secret" not in message["content"]
+
+
+@pytest.mark.parametrize("query, category", [
+	("địa điểm vui chơi", "sight"),
+	("điểm tham quan nổi tiếng Vũng Tàu", "sight"),
+	("đi đâu chơi", "sight"),
+	("quán ăn ngon", "food"),
+	("quán cà phê đẹp", "cafe"),
+])
+def test_a_wish_without_anything_special_is_met_from_known_places(api, query, category):
+	api.places.upsert([_grill(n, f"Hòn {n}", category=category, rating=4.0 + n / 10) for n in range(1, 7)])
+	maps = FakeMaps(fails=True)
+	message = _find(api, maps, query=query, category=category)
+	assert maps.asked == [] and [place["place_id"] for place in message["places"]] == ["g6", "g5", "g4", "g3", "g2"]
+
+
+def test_a_dish_is_no_plain_wish(api):
+	api.places.upsert([_grill(n, f"Hòn {n}") for n in range(6)])
+	assert _find(api, FakeMaps(fails=True), query="quán cá")["places"] == []
+
+
+def test_says_so_when_the_searches_of_the_month_are_used_up(api):
+	class Empty(FakeMaps):
+		def search_places(self, *_, **__):
+			raise SearchesUsedUp
+
+	content = _find(api, Empty())["content"]
+	assert "Tháng này" in content and "gà nướng" in content
 
 
 def test_places_in_another_city_are_not_offered_for_this_trip(api):

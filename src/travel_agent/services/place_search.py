@@ -7,7 +7,7 @@ from statistics import median
 
 from travel_agent.models.itinerary import Itinerary
 from travel_agent.models.place import Place, normalize_name
-from travel_agent.services.maps_search_service import MapsSearchService, haversine_km
+from travel_agent.services.maps_search_service import MapsSearchService, SearchesUsedUp, haversine_km
 from travel_agent.services.plan_builder import MAX_OPTION_KM
 from travel_agent.services.places_store import PlacesStore
 
@@ -221,6 +221,8 @@ def search_destination_places(
 				raw_places = maps.search_places(scoped_query, dest, category, raise_on_error=True)
 			else:
 				raw_places = maps.search_places(scoped_query, dest, category)
+		except SearchesUsedUp:
+			problem = f"Tháng này đã hết lượt tìm trên Google Maps, còn trong các chỗ lưu sẵn thì chưa có “{q}”."
 		except Exception as exc:
 			logger.warning("search_destination_places failed: %s", type(exc).__name__)
 			problem = "Không tìm được trên Google Maps lúc này, thử lại sau nhé."
