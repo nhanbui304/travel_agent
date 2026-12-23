@@ -17,6 +17,8 @@ PLANNER_DESCRIPTION = (
 
 NIGHT_RULE = "Chợ đêm, phố đêm chỉ xếp từ 18:00 trở đi, tốt nhất là sau bữa tối; không bao giờ xếp vào buổi sáng hay buổi chiều."
 
+FOOD_RULE = "Không dùng quán ăn làm điểm tham quan (visit); nếu ghé ăn vặt thì phải cách các bữa ăn và chỗ ăn khác ít nhất 2 tiếng."
+
 PLANNER_INSTRUCTIONS = [
 	"Viết tiêu đề hoạt động tự nhiên bằng tiếng Việt, không dùng tiếng Anh, không dùng AM/PM/SA/CH (chỉ giờ 24h HH:MM).",
 	"Tạo đúng số ngày yêu cầu, đánh số từ 1 đến hết.",
@@ -111,6 +113,7 @@ def build_plan_prompt(
 		"Tiêu đề ngày (title) ghi tên khu vực tự nhiên của ngày đó (ví dụ: \"Núi Lớn + Bãi Dứa\"), KHÔNG ghi nhãn nội bộ như \"Khu A\", \"Khu B\".",
 		"Không tự ý đưa điểm xa trung tâm (> 15 km) vào lịch trừ khi yêu cầu người dùng nêu rõ tên điểm đó; nếu có đi điểm xa, bữa ăn cùng buổi phải chọn ở cùng khu hoặc khu gần nhất với điểm xa đó.",
 		NIGHT_RULE,
+		FOOD_RULE,
 		price_rule(country),
 	]
 	rules_block = "\n".join(f"{idx}. {rule}" for idx, rule in enumerate(rules, start=1))

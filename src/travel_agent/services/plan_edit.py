@@ -27,6 +27,7 @@ DARK_COST = 45
 MEAL_TOLERANCE_MINUTES = 90
 GOOD_SAVING_MINUTES = 5
 BAD_EXTRA_MINUTES = 15
+FOOD_GAP_MINUTES = 120
 # 7 stops can be put in 5040 orders.
 MAX_ARRANGED = 7
 ARRANGE_TRIES = 30
@@ -581,6 +582,19 @@ def _cost(before: Itinerary, after: _Outcome) -> int:
 	return after.minutes + pushed + (DARK_COST if dark else 0)
 
 
+def _just_ate(outcome: _Outcome) -> bool:
+	"""Whether the new restaurant is right before or after another meal."""
+	new = outcome.subject
+	if new.category != "food" or new.start_time is None or _night_start(new) is not None:
+		return False
+	return any(
+		abs(_minutes(stop.start_time) - _minutes(new.start_time)) < FOOD_GAP_MINUTES
+		for number in outcome.days
+		for stop in _get_day(outcome.itinerary, number).activities
+		if stop is not new and stop.start_time and (stop.category == "food" or stop.is_meal)
+	)
+
+
 def apply_edit(itinerary: Itinerary, op: dict, context: EditContext) -> EditResult:
 	"""Return a changed copy. Raises EditError when the edit does not fit the trip.
 
@@ -628,10 +642,10 @@ def apply_edit(itinerary: Itinerary, op: dict, context: EditContext) -> EditResu
 
 	chosen = op["type"] == "add" and op.get("index") is None
 	if chosen:
-		def fit(index: int) -> tuple[int, int, int]:
+		def fit(index: int) -> tuple[int, bool, int, int]:
 			outcome = _run(before, {**op, "index": index}, context)
 			# When it makes no difference, the later place pushes fewer stops.
-			return score(outcome)[0], _cost(before, outcome), -index
+			return score(outcome)[0], _just_ate(outcome), _cost(before, outcome), -index
 
 		op = {**op, "index": min(range(len(_get_day(before, op["day"]).activities) + 1), key=fit)}
 

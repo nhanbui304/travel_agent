@@ -1,5 +1,6 @@
 from dataclasses import dataclass, field, replace
 from datetime import time
+import math
 import re
 
 from travel_agent.models.itinerary import (
@@ -30,6 +31,10 @@ MAX_OPTIONS = 8
 # From one stop of the evening to the next, and the latest start of one.
 EVENING_STEP_MINUTES = 90
 LAST_EVENING_START = 22 * 60
+# Nobody eats again this soon.
+FOOD_GAP_MINUTES = 120
+# As far as a sight may be from the stops around it, to take the place of another stop.
+NEARBY_KM = 5
 _ZONE_TITLE_PREFIX_RE = re.compile(r"^\s*khu\s+[a-zA-Z]\s*[-–—:]\s*", re.IGNORECASE)
 
 
@@ -527,6 +532,52 @@ def _meal_title(meal: str, cand: Candidate) -> str:
 	return f"{prefix} tại {cand.name}"
 
 
+def _nearby_sight(candidates: list[Candidate], used_refs: set[str], around: list[Place]) -> Candidate | None:
+	"""The nearest sight that is still free. None when all are too far from these places."""
+	def far(cand: Candidate) -> float:
+		return min(
+			(haversine_km((cand.place.lat, cand.place.lon), (place.lat, place.lon)) for place in around), default=math.inf
+		)
+
+	free = [
+		cand
+		for cand in candidates
+		if cand.kind == "sight" and cand.place and cand.ref not in used_refs and night_start(cand.name) is None
+	]
+	best = min(free, key=far, default=None)
+	return best if best is not None and far(best) <= NEARBY_KM else None
+
+
+def _space_out_food(day: PlannedDay, candidates: list[Candidate], by_ref: dict[str, Candidate], used_refs: set[str]) -> None:
+	"""A restaurant right before or after a meal gives way to a sight nearby, or is left out."""
+	def minute(act: PlannedActivity) -> int | None:
+		parsed = _parse_draft_time(act.time)
+		return parsed.hour * 60 + parsed.minute if parsed else None
+
+	eaten = [minute(act) for act in day.activities if act.kind in _MEAL_KINDS and minute(act) is not None]
+	kept: list[PlannedActivity] = []
+	for index, act in enumerate(day.activities):
+		cand = by_ref.get(act.place_ref) if act.place_ref else None
+		at = minute(act)
+		if act.kind != "visit" or cand is None or cand.kind != "food" or at is None or night_start(cand.name) is not None:
+			kept.append(act)
+			continue
+		if all(abs(at - other) >= FOOD_GAP_MINUTES for other in eaten):
+			eaten.append(at)
+			kept.append(act)
+			continue
+		beside = [*kept[-1:], *day.activities[index + 1 : index + 2]]
+		around = [by_ref[other.place_ref].place for other in beside if other.place_ref]
+		sight = _nearby_sight(candidates, used_refs, [place for place in around if place])
+		if sight is None:
+			continue
+		used_refs.add(sight.ref)
+		act.place_ref, act.place_name, act.title = sight.ref, None, f"Tham quan {sight.name}"
+		act.dish = act.price_min = act.price_max = None
+		kept.append(act)
+	day.activities = kept
+
+
 def _wait_for_evening(day: PlannedDay, by_ref: dict[str, Candidate], day_end: int) -> None:
 	def start(act: PlannedActivity) -> int:
 		parsed = _parse_draft_time(act.time)
@@ -714,6 +765,11 @@ def fix_draft(
 			keyed.append((last_minutes, idx, act))
 		keyed.sort(key=lambda item: (item[0], item[1]))
 		day.activities = [item[2] for item in keyed]
+
+	# 8. Not two restaurants in a row.
+	used_refs = _collect_used_refs(days)
+	for day in days:
+		_space_out_food(day, candidates, by_ref, used_refs)
 
 	return PlanDraft(days=days)
 
