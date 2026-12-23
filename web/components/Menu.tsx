@@ -5,6 +5,15 @@ import { createPortal } from "react-dom";
 
 export type MenuItem = { label: string; onSelect: () => void; disabled?: boolean };
 
+/** Below the button, or above it when there is no room, and never off the screen. */
+export function placeBy({ offsetWidth, offsetHeight, style }: HTMLElement, button: HTMLElement): void {
+  const from = button.getBoundingClientRect();
+  style.left = `${Math.max(8, Math.min(window.innerWidth - offsetWidth - 8, from.right - offsetWidth))}px`;
+  const below = from.bottom + 4;
+  const fits = below + offsetHeight <= window.innerHeight - 8;
+  style.top = `${fits ? below : Math.max(8, from.top - offsetHeight - 4)}px`;
+}
+
 type Props = { label: string; items: MenuItem[]; disabled?: boolean; className?: string; children: ReactNode };
 
 /** A button that opens a short list of actions over the page. */
@@ -16,12 +25,7 @@ export default function Menu({ label, items, disabled, className, children }: Pr
   useLayoutEffect(() => {
     if (!open || !button.current || !menu.current) return;
     // Outside the list, which would otherwise cut it off.
-    const from = button.current.getBoundingClientRect();
-    const { offsetWidth, offsetHeight, style } = menu.current;
-    style.left = `${Math.max(8, Math.min(window.innerWidth - offsetWidth - 8, from.right - offsetWidth))}px`;
-    const below = from.bottom + 4;
-    const fits = below + offsetHeight <= window.innerHeight - 8;
-    style.top = `${fits ? below : Math.max(8, from.top - offsetHeight - 4)}px`;
+    placeBy(menu.current, button.current);
     menu.current.querySelector<HTMLButtonElement>("button:enabled")?.focus({ preventScroll: true });
   }, [open]);
 

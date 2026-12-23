@@ -16,7 +16,7 @@ body:has(.home) > .top { position: absolute; z-index: 3; inset: 0 0 auto; backgr
 }
 .hero-text { z-index: 1; grid-area: 2 / 1; color: #fff; pointer-events: none; }
 .hero h1 { max-width: 11ch; font: 700 clamp(56px, 8.4vw, 124px)/1.02 var(--sign-font); letter-spacing: -.015em; text-wrap: balance; }
-.hero-text p { max-width: 32em; margin-top: 16px; color: #E3EEF9; font-size: 19px; text-wrap: pretty; }
+.hero-text p { max-width: 32em; margin-top: 16px; color: #E3EEF9; font-size: 1.1875rem; text-wrap: pretty; }
 .hero-guide { display: inline-flex; align-items: center; min-height: 44px; margin-top: 8px; padding-left: 58px; background: repeating-linear-gradient(90deg, #fff 0 9px, transparent 9px 16px) 5px center / 38px 2px no-repeat, linear-gradient(var(--asphalt), var(--asphalt)) 0 center / 46px 14px no-repeat; color: #fff; font-weight: 600; pointer-events: auto; }
 .hero-guide:hover { text-decoration-thickness: 2px; }
 /* Left free for the map, which measures it. */
@@ -26,33 +26,33 @@ body:has(.home) > .top { position: absolute; z-index: 3; inset: 0 0 auto; backgr
 .hero :is(.start, .hero-card) { z-index: 1; grid-area: 3 / 1; margin-top: 32px; padding: 18px; border-radius: 14px; background: #fff; box-shadow: 0 18px 44px rgb(4 26 56 / .38); }
 /* The two ways to begin, as two signs side by side. */
 .ways { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 14px; }
-.ways button { min-height: 50px; padding: 4px 8px; border: 0; border-radius: 9px; background: #fff; box-shadow: inset 0 0 0 2px var(--sign); color: var(--sign); font: 600 21px/1.1 var(--sign-font); }
+.ways button { min-height: 50px; padding: 4px 8px; border: 0; border-radius: 9px; background: #fff; box-shadow: inset 0 0 0 2px var(--sign); color: var(--sign); font: 600 1.3125rem/1.1 var(--sign-font); }
 .ways button:hover { background: #E3ECF3; }
 .ways [aria-pressed="true"], .ways [aria-pressed="true"]:hover { background: var(--sign); box-shadow: inset 0 0 0 3px var(--sign), inset 0 0 0 5px #fff; color: #fff; font-weight: 700; }
 .ways button:focus-visible { outline-offset: 2px; }
 .plan-form label { gap: 2px; }
 .plan-form input:not([type="checkbox"]), .plan-form select { height: 46px; padding: 0 10px; border-width: 1.5px; border-radius: 8px; font-weight: 500; }
-.plan-form .plan-to input:not([type="checkbox"]) { height: 62px; padding: 0 14px; font: 600 32px/1.3 var(--sign-font); }
+.plan-form .plan-to input:not([type="checkbox"]) { height: 62px; padding: 0 14px; font: 600 2rem/1.3 var(--sign-font); }
 .plan-to input::placeholder { color: #63727E; font-weight: 500; }
 .city-choice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .city-choice p { flex-basis: 100%; }
 .flights > div { display: grid; grid-template-columns: repeat(2, minmax(0, 170px)); gap: 10px; padding-top: 4px; }
 .plan-form .form-actions { align-items: center; gap: 8px 16px; margin-top: 6px; }
-.plan-form .solid { min-height: 52px; padding: 0 28px; font-size: 18px; }
-.plan-form .form-actions .quiet { min-height: 52px; padding: 0 20px; font-size: 18px; }
+.plan-form .solid { min-height: 52px; padding: 0 28px; font-size: 1.125rem; }
+.plan-form .form-actions .quiet { min-height: 52px; padding: 0 20px; font-size: 1.125rem; }
 .plan-form .form-actions .wide { flex-basis: 100%; }
 
 .hero-map, .hero-map > div { position: absolute; inset: 0; }
 /* Close up, the white country can lie under the words, so they get the blue back. */
 .hero-map::after { content: ""; position: absolute; inset: 0; background: linear-gradient(var(--land) 48px, transparent 116px), linear-gradient(90deg, var(--land) calc(var(--edge) + var(--column) - 20px), rgb(22 92 174 / .7) calc(var(--edge) + var(--column) + 50px), rgb(22 92 174 / .2) calc(var(--edge) + var(--column) + 140px), transparent calc(var(--edge) + var(--column) + 220px)); opacity: 0; transition: opacity .6s; pointer-events: none; }
 .hero-map[data-to]::after { opacity: 1; }
-.hero-map .maplibregl-ctrl-attrib { font-size: 11px; }
-.city b { position: relative; display: block; margin-bottom: 6px; padding: 4px 8px 5px; border-radius: 5px; background: var(--sign); box-shadow: inset 0 0 0 1.5px var(--sign), inset 0 0 0 2.5px #fff, 0 3px 8px rgb(4 26 56 / .35); color: #fff; font: 600 15px/1.1 var(--sign-font); white-space: nowrap; }
+.hero-map .maplibregl-ctrl-attrib { font-size: .6875rem; }
+.city b { position: relative; display: block; margin-bottom: 6px; padding: 4px 8px 5px; border-radius: 5px; background: var(--sign); box-shadow: inset 0 0 0 1.5px var(--sign), inset 0 0 0 2.5px #fff, 0 3px 8px rgb(4 26 56 / .35); color: #fff; font: 600 .9375rem/1.1 var(--sign-font); white-space: nowrap; }
 .city b { animation: sign-rise .55s var(--settle) var(--wait, 0s) both; transform-origin: bottom; }
 .city b::after, .tour-pin .plate::after { content: ""; position: absolute; top: calc(100% - 1px); left: 50%; width: 12px; height: 7px; background: inherit; clip-path: polygon(0 0, 100% 0, 50% 100%); transform: translateX(-50%); }
-.city.is-small b { padding: 3px 6px 4px; font-size: 13px; }
+.city.is-small b { padding: 3px 6px 4px; font-size: .8125rem; }
 .city.is-to { z-index: 3; }
-.city.is-to b { padding: 8px 14px 9px; background: #C8202B; box-shadow: inset 0 0 0 2px #C8202B, inset 0 0 0 3.5px #fff, 0 6px 16px rgb(4 26 56 / .45); font-size: 24px; }
+.city.is-to b { padding: 8px 14px 9px; background: #C8202B; box-shadow: inset 0 0 0 2px #C8202B, inset 0 0 0 3.5px #fff, 0 6px 16px rgb(4 26 56 / .45); font-size: 1.5rem; }
 /* A person's own trips push the other places off the map. */
 .city.is-own b { transition: background-color .15s, color .15s, scale .25s var(--settle); }
 .city.is-own.is-hot { z-index: 4; }
@@ -66,12 +66,12 @@ body:has(.home) > .top { position: absolute; z-index: 3; inset: 0 0 auto; backgr
 .scene .hero h1.is-long { font-size: clamp(36px, 3.9vw, 56px); line-height: 1.1; }
 .scene .hero-card { padding: 24px; }
 .hero-card > p { color: var(--soft); }
-.hero-card > .problem { margin-bottom: 4px; color: var(--wrong); font-size: 18px; font-weight: 500; overflow-wrap: anywhere; }
+.hero-card > .problem { margin-bottom: 4px; color: var(--wrong); font-size: 1.125rem; font-weight: 500; overflow-wrap: anywhere; }
 .hero-card .form-actions { margin-top: 18px; }
-.hero-card button.solid { min-height: 48px; padding: 0 22px; font-size: 17px; }
-.home .hero-card .form-actions a { min-height: 48px; padding: 0 18px; font-size: 16px; }
+.hero-card button.solid { min-height: 48px; padding: 0 22px; font-size: 1.0625rem; }
+.home .hero-card .form-actions a { min-height: 48px; padding: 0 18px; font-size: 1rem; }
 .steps { margin-bottom: 14px; }
-.steps li { --day: #6B7985; position: relative; display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; gap: 14px; align-items: start; min-height: 62px; padding-bottom: 14px; color: var(--soft); font-size: 18px; }
+.steps li { --day: #6B7985; position: relative; display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; gap: 14px; align-items: start; min-height: 62px; padding-bottom: 14px; color: var(--soft); font-size: 1.125rem; }
 .steps li::before { content: ""; position: absolute; top: 0; bottom: 0; left: 12px; width: 14px; background: linear-gradient(#fff 50%, transparent 0) center 0 / 2px 24px repeat-y, #B3C0C9; }
 .steps li:first-child::before { top: 4px; border-radius: 7px 7px 0 0; }
 .steps li:last-child { min-height: 58px; }
@@ -86,49 +86,49 @@ body:has(.home) > .top { position: absolute; z-index: 3; inset: 0 0 auto; backgr
 .steps .is-now .plate { background: var(--paint); box-shadow: inset 0 0 0 2.5px var(--paint), inset 0 0 0 4.7px var(--ink); color: var(--ink); }
 .steps .is-now::before { background-image: linear-gradient(var(--paint) 50%, transparent 0); animation: road-run 1.2s linear infinite; }
 @keyframes road-run { to { background-position: center 24px; } }
-.step-state { padding-top: 7px; line-height: 24px; color: var(--soft); font-weight: 500; font-size: 15px; }
+.step-state { padding-top: 7px; line-height: 24px; color: var(--soft); font-weight: 500; font-size: .9375rem; }
 
 .band { width: min(1240px, 100%); margin: 0 auto; padding: 88px clamp(16px, 4vw, 40px); }
 .band h2 { font: 700 clamp(38px, 4.6vw, 60px)/1.08 var(--sign-font); letter-spacing: -.01em; text-wrap: balance; }
-.band h2 + p { max-width: 40em; margin-top: 12px; color: var(--soft); font-size: 18px; text-wrap: pretty; }
+.band h2 + p { max-width: 40em; margin-top: 12px; color: var(--soft); font-size: 1.125rem; text-wrap: pretty; }
 
 .home > .band, .home > .tour { position: relative; }
 .home { background: var(--ground); }
-.home a.solid { display: inline-flex; align-items: center; min-height: 48px; padding: 0 22px; font-size: 17px; text-decoration: none; }
+.home a.solid { display: inline-flex; align-items: center; min-height: 48px; padding: 0 22px; font-size: 1.0625rem; text-decoration: none; }
 .home a.solid:hover { border-color: var(--sign-deep); background: var(--sign-deep); }
 .tour { background: #E3ECF3; }
 .tour-example { display: grid; grid-template-columns: minmax(0, .8fr) auto minmax(0, 1.2fr); gap: 32px; align-items: center; margin: 44px 0 40px; }
 .tour-example figure { margin: 0; }
-.tour figcaption { margin-top: 18px; color: var(--soft); font-size: 15px; }
+.tour figcaption { margin-top: 18px; color: var(--soft); font-size: .9375rem; }
 /* A screenshot of a schedule, as people pass them around. */
 .shot { width: min(300px, 100%); margin: 0 auto; padding: 26px 22px 30px; border: 9px solid var(--ink); border-radius: 30px; background: #fff; box-shadow: 0 16px 32px rgb(20 32 43 / .24); transform: rotate(-2deg); }
-.shot h3 { font-size: 22px; font-weight: 600; line-height: 1.2; text-align: center; text-wrap: balance; }
-.shot ul { display: grid; gap: 12px; margin-top: 18px; font-size: 16px; line-height: 1.3; }
+.shot h3 { font-size: 1.375rem; font-weight: 600; line-height: 1.2; text-align: center; text-wrap: balance; }
+.shot ul { display: grid; gap: 12px; margin-top: 18px; font-size: 1rem; line-height: 1.3; }
 .shot b { margin-right: 6px; font-weight: 600; }
 .tour-arrow { width: 64px; color: var(--sign); }
 .tour-result { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 280px); overflow: hidden; border-radius: 12px; background: #fff; }
 .tour-result ol { align-self: center; padding: 12px 20px; }
-.tour-result li { display: grid; grid-template-columns: 32px 48px 1fr; gap: 12px; align-items: center; padding: 8px 0; font: 600 20px/1.2 var(--sign-font); }
+.tour-result li { display: grid; grid-template-columns: 32px 48px 1fr; gap: 12px; align-items: center; padding: 8px 0; font: 600 1.25rem/1.2 var(--sign-font); }
 .tour-result li { align-items: start; line-height: 32px; }
 .tour-result li > span:last-child { padding-top: 4px; line-height: 1.2; }
-.tour-result small { display: block; margin-top: 3px; color: var(--soft); font: 400 14px/1.35 var(--font), sans-serif; }
-.tour-result time { color: var(--soft); font-weight: 500; font-size: 18px; }
+.tour-result small { display: block; margin-top: 3px; color: var(--soft); font: 400 .875rem/1.35 var(--font), sans-serif; }
+.tour-result time { color: var(--soft); font-weight: 500; font-size: 1.125rem; }
 .tour-result .is-moved { color: var(--warn); font-weight: 700; }
-.tour-result .day-warning { grid-column: 1 / -1; padding: 10px 20px; background: #FDF0C4; font-size: 15px; }
+.tour-result .day-warning { grid-column: 1 / -1; padding: 10px 20px; background: #FDF0C4; font-size: .9375rem; }
 .tour-map { position: relative; align-self: center; background: #EDF1F0; }
 .tour-map img { display: block; width: 100%; height: auto; }
 .tour-pin { position: absolute; transform: translate(-50%, calc(-100% - 6px)); }
 .tour-pin .plate { position: relative; filter: drop-shadow(0 2px 4px rgb(20 32 43 / .35)); }
 .tour-pin.is-meal .plate::after { background: var(--day); }
 
-.tour .solid { min-height: 48px; padding: 0 22px; font-size: 17px; }
+.tour .solid { min-height: 48px; padding: 0 22px; font-size: 1.0625rem; }
 .hero .tour-form { grid-template-columns: 1fr 1fr; }
 .plan-form summary { min-height: 32px; color: var(--sign); font-weight: 500; cursor: pointer; }
 .drop { display: flex; align-items: center; gap: 16px; min-height: 112px; padding: 14px 16px; border: 2px dashed var(--field); border-radius: 8px; }
 .drop.is-over { border-color: var(--ink); background: var(--paint); }
 .drop img { flex: none; width: 84px; height: 112px; border-radius: 6px; object-fit: cover; object-position: top; background: var(--blank); }
 .drop-side { display: flex; flex: 1; flex-wrap: wrap; gap: 10px 8px; min-width: 0; }
-.drop p { flex: 1 1 100%; min-width: 0; font-size: 16px; overflow-wrap: anywhere; }
+.drop p { flex: 1 1 100%; min-width: 0; font-size: 1rem; overflow-wrap: anywhere; }
 .drop-name { font-weight: 600; }
 @media (hover: none) { .by-mouse { display: none; } }
 
@@ -148,19 +148,19 @@ body:has(.home) > .top { position: absolute; z-index: 3; inset: 0 0 auto; backgr
   .hero { grid-template-rows: auto minmax(230px, 1fr) auto; grid-template-columns: minmax(0, 1fr); padding: 66px 16px 44px; }
   .hero-text { grid-area: 1 / 1; }
   .hero h1 { max-width: none; font-size: clamp(44px, 13.4vw, 72px); }
-  .hero-text p { margin-top: 6px; font-size: 16px; }
+  .hero-text p { margin-top: 6px; font-size: 1rem; }
   .hero-gap { grid-area: 2 / 1; margin: 34px 0 10px; }
   .hero .plan-form { grid-template-columns: 1fr 1fr; gap: 8px 10px; }
   .hero :is(.start, .hero-card) { margin-top: 0; padding: 14px; }
   .scene .hero-map::after { background: linear-gradient(var(--land) 116px, transparent 166px); }
-  .scene .hero h1 { font-size: 44px; }
-  .steps li { font-size: 16px; }
-  .scene .hero h1.is-long { font-size: 32px; }
-  .plan-form .plan-to input:not([type="checkbox"]) { height: 54px; font-size: 28px; }
+  .scene .hero h1 { font-size: 2.75rem; }
+  .steps li { font-size: 1rem; }
+  .scene .hero h1.is-long { font-size: 2rem; }
+  .plan-form .plan-to input:not([type="checkbox"]) { height: 54px; font-size: 1.75rem; }
   /* A line of its own, so the words below stay in place when the label changes after signing in is known. */
   .plan-form .form-actions :is(.solid, .quiet) { flex: 1 1 100%; }
   .hero-map::after { background: linear-gradient(var(--land) 196px, transparent 256px); }
-  .city b { font-size: 14px; }
+  .city b { font-size: .875rem; }
   .band { padding-top: 56px; padding-bottom: 56px; }
   .plan-form .place-muted a { display: inline-block; margin: -11px 0; padding: 11px 0; }
 }

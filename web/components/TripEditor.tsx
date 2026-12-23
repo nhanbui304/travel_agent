@@ -67,6 +67,7 @@ import PanelEdge, { WIDTH_NAME } from "./PanelEdge";
 import PartTabs, { type Part } from "./PartTabs";
 import ShareDialog from "./ShareDialog";
 import SoundToggle from "./SoundToggle";
+import TextLook from "./TextLook";
 import StopPanel from "./StopPanel";
 import { StopGhost } from "./StopRow";
 import Suggestions from "./Suggestions";
@@ -604,9 +605,6 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
               >
                 Tải lịch
               </button>
-              <button type="button" className="quiet ask" aria-label="Hướng dẫn" title="Hướng dẫn" onClick={showGuide}>
-                ?
-              </button>
               {data.access?.role === "owner" && (
                 <button type="button" className="quiet" onClick={() => setSharing(true)}>
                   Chia sẻ
@@ -908,7 +906,13 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
           )}
         </div>
       )}
-      <SoundToggle />
+      <div className="map-tools">
+        <SoundToggle />
+        <TextLook />
+        <button type="button" className="ask" aria-label="Hướng dẫn" title="Hướng dẫn" onClick={showGuide}>
+          ?
+        </button>
+      </div>
       <ChatBox
         tripId={data.id}
         trip={trip}

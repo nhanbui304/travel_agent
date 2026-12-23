@@ -1,6 +1,6 @@
 /* The forecast, at the bottom left of the map. */
 .weather { position: absolute; bottom: 34px; left: 12px; width: max-content; max-width: calc(100% - 200px); overflow: hidden; border-radius: 14px; background: #fff; box-shadow: var(--lift); pointer-events: auto; animation: up .4s var(--settle); }
-.weather-head { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 36px; padding: 0 12px; border: 0; background: none; font-size: 14px; white-space: nowrap; }
+.weather-head { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 36px; padding: 0 12px; border: 0; background: none; font-size: .875rem; white-space: nowrap; }
 .weather-head b { font-weight: 600; }
 .weather-head span { color: var(--soft); }
 .weather-head svg:last-child { margin-left: auto; color: var(--soft); }
@@ -8,12 +8,12 @@
 .weather :focus-visible { outline-offset: -3px; box-shadow: none; }
 .weather ol { display: flex; gap: 2px; padding: 0 6px 6px; overflow-x: auto; scrollbar-width: thin; }
 .weather li { flex: none; }
-.weather li button { display: grid; justify-items: center; gap: 2px; width: 66px; padding: 5px 0 6px; border: 0; border-radius: 10px; background: none; font-size: 14px; line-height: 1.25; }
+.weather li button { display: grid; justify-items: center; gap: 2px; width: 66px; padding: 5px 0 6px; border: 0; border-radius: 10px; background: none; font-size: .875rem; line-height: 1.25; }
 .weather li button:hover { background: var(--hover); }
 .weather [aria-pressed="true"], .weather li [aria-pressed="true"]:hover { background: #E6EEF7; }
 .weather-day { font-weight: 600; white-space: nowrap; }
 .weather [aria-pressed="true"] .weather-day { color: var(--day); }
-.weather small { color: var(--soft); font-size: 12px; font-weight: 400; }
+.weather small { color: var(--soft); font-size: .75rem; font-weight: 400; }
 .sky { width: 26px; height: 26px; color: #52616D; }
 .sky.is-sun, .sky.is-fair { color: #B87503; }
 .sky.is-rain, .sky.is-storm { color: var(--sign); }

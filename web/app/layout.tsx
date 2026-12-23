@@ -1,15 +1,21 @@
 import type { Metadata } from "next";
-import { Barlow, Barlow_Condensed } from "next/font/google";
+import { Barlow, Barlow_Condensed, Be_Vietnam_Pro, Lora, Nunito } from "next/font/google";
 import Link from "next/link";
 import { Suspense } from "react";
 import AuthButton from "@/components/AuthButton";
 import SoundToggle from "@/components/SoundToggle";
+import TextLook from "@/components/TextLook";
 import { Mark } from "@/components/icons";
+import { LOOK_SCRIPT } from "@/lib/lookScript";
 import "./globals.css";
 
 // Close to the lettering on road signs, and complete for Vietnamese.
-const body = Barlow({ subsets: ["vietnamese", "latin"], weight: ["400", "500", "600"], variable: "--font" });
-const signs = Barlow_Condensed({ subsets: ["vietnamese", "latin"], weight: ["500", "600", "700"], variable: "--font-sign" });
+const body = Barlow({ subsets: ["vietnamese", "latin"], weight: ["400", "500", "600"], variable: "--font-text" });
+const signs = Barlow_Condensed({ subsets: ["vietnamese", "latin"], weight: ["500", "600", "700"], variable: "--font-plate" });
+// Other lettering to choose from. A browser loads one only when something is written in it.
+const modern = Be_Vietnam_Pro({ subsets: ["vietnamese", "latin"], weight: ["400", "500", "600", "700"], variable: "--font-modern", preload: false });
+const round = Nunito({ subsets: ["vietnamese", "latin"], variable: "--font-round", preload: false });
+const serif = Lora({ subsets: ["vietnamese", "latin"], variable: "--font-serif", preload: false });
 
 export const metadata: Metadata = {
   title: { default: "Đi đây đi đó", template: "%s | Đi đây đi đó" },
@@ -18,7 +24,11 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="vi" className={`${body.variable} ${signs.variable}`}>
+    // The script puts the chosen size and lettering on <html> before React sees it.
+    <html lang="vi" className={[body, signs, modern, round, serif].map((font) => font.variable).join(" ")} suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: LOOK_SCRIPT }} />
+      </head>
       <body>
         <header className="top">
           <nav aria-label="Trang chính">
@@ -33,6 +43,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               Chuyến mẫu
             </Link>
           </nav>
+          <TextLook />
           <SoundToggle words />
           <Suspense>
             <AuthButton />

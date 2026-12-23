@@ -99,7 +99,7 @@ export default function TripGuide({ sample, readOnly, onShow, onSheet, onClose }
       stops={stops}
       goodbye={{
         title: "Tới nơi rồi",
-        text: "Muốn đi lại vòng này, bấm dấu hỏi ở đầu trang.",
+        text: "Muốn đi lại vòng này, bấm dấu hỏi trên bản đồ.",
         ...(sample
           ? { go: { label: "Lập chuyến của tôi", href: "/" }, stay: "Xem tiếp chuyến mẫu" }
           : { stay: "Vào lịch" }),
