@@ -555,7 +555,7 @@ def test_supabase_jobs_claim_and_finish_only_their_own_turn():
 
 
 def test_supabase_lists_trips_by_owner_and_member():
-	row = {"id": "t", "updated_at": "2027", "destination": "Huế", "num_days": 2, "start_date": "2027-01-01"}
+	row = {"id": "t", "created_at": "2026", "updated_at": "2027", "destination": "Huế", "num_days": 2, "start_date": "2027-01-01"}
 
 	def rows(request):
 		if request.url.params.get("owner_email") == f"eq.{ME}":
@@ -564,7 +564,8 @@ def test_supabase_lists_trips_by_owner_and_member():
 
 	sent, transport = recorder(rows)
 	store = SupabaseTripStore("https://x.supabase.co", "k", transport=transport)
-	assert [trip.id for trip in store.list_for(ME)] == ["s", "t"]
+	assert [(trip.id, trip.created_at) for trip in store.list_for(ME)] == [("s", "2026"), ("t", "2026")]
+	assert "created_at" in sent[0].url.params["select"]
 	assert sent[1].url.params["members"] == 'cs.[{"email": "me@x.com"}]'
 	store.delete("t")
 	assert (sent[-1].method, sent[-1].url.params["id"]) == ("DELETE", "eq.t")
@@ -609,6 +610,12 @@ def test_an_empty_trip_opens_at_once_and_costs_nothing(api):
 	assert (trip.owner_email, trip.request.destination, trip.request.arrive_time) == (ME, "Huế", time(10, 30))
 	assert [(day.day_number, day.activities) for day in trip.itinerary.days] == [(1, []), (2, [])]
 	assert api.left() == 2 and api.steps.ran == [] and api.call("GET", "/jobs").json()["jobs"] == []
+
+
+def test_the_list_says_when_a_trip_was_made(api):
+	empty(api)
+	[trip] = api.call("GET", "/trips").json()["trips"]
+	assert datetime.fromisoformat(trip["created_at"]) <= datetime.now(timezone.utc)
 
 
 def test_an_empty_trip_abroad_knows_its_country_and_money(api):

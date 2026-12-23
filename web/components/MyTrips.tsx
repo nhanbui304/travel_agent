@@ -4,7 +4,7 @@ import "@/app/home.css";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { findCity, type City } from "@/lib/cities";
-import { deleteTrip, listJobs, listTrips, type Job, type TripSummary } from "@/lib/jobs";
+import { deleteTrip, listJobs, listTrips, tripNames, type Job, type TripSummary } from "@/lib/jobs";
 import { useMe } from "@/lib/supabase/useMe";
 import { isNarrow } from "@/lib/useSheet";
 import CountryMap from "./CountryMap";
@@ -18,10 +18,18 @@ const dateOf = (iso: string) => {
   return day ? `${day}/${month}/${year}` : null;
 };
 
-type RowProps = { trip: TripSummary; onHot: (city: City | null) => void; onDelete?: () => void };
+const two = (n: number) => String(n).padStart(2, "0");
+const madeAt = (iso: string) => {
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return null;
+  return `${two(at.getHours())}:${two(at.getMinutes())} ngày ${at.getDate()}/${at.getMonth() + 1}/${at.getFullYear()}`;
+};
 
-function TripRow({ trip, onHot, onDelete }: RowProps) {
+type RowProps = { trip: TripSummary; name: string; onHot: (city: City | null) => void; onDelete?: () => void };
+
+function TripRow({ trip, name, onHot, onDelete }: RowProps) {
   const start = dateOf(trip.start_date);
+  const made = madeAt(trip.created_at);
   const point = () => onHot(findCity(trip.destination));
   return (
     <li onMouseEnter={point} onMouseLeave={() => onHot(null)} onFocus={point} onBlur={() => onHot(null)}>
@@ -29,8 +37,9 @@ function TripRow({ trip, onHot, onDelete }: RowProps) {
         <span className="plate" aria-hidden="true">
           {trip.num_days}
         </span>
-        <strong>{trip.destination || "Chuyến đi"}</strong>
+        <strong>{name}</strong>
         <span className="row-more">{[`${trip.num_days} ngày`, start && `đi ${start}`].filter(Boolean).join(", ")}</span>
+        {made && <span className="row-more">Tạo lúc {made}</span>}
         {trip.owner && (
           <span className="row-more">
             {trip.owner} mời bạn {trip.role === "edit" ? "cùng sửa" : "xem"}
@@ -41,7 +50,7 @@ function TripRow({ trip, onHot, onDelete }: RowProps) {
         <button
           type="button"
           className="row-delete"
-          aria-label={`Xóa chuyến ${trip.destination}${start ? ` đi ${start}` : ""}`}
+          aria-label={`Xóa chuyến ${name}${start ? ` đi ${start}` : ""}`}
           onClick={onDelete}
         >
           Xóa
@@ -51,7 +60,9 @@ function TripRow({ trip, onHot, onDelete }: RowProps) {
   );
 }
 
-function DeleteDialog({ trip, onClose, onDeleted }: { trip: TripSummary; onClose: () => void; onDeleted: () => void }) {
+type DeleteProps = { trip: TripSummary; name: string; onClose: () => void; onDeleted: () => void };
+
+function DeleteDialog({ trip, name, onClose, onDeleted }: DeleteProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -71,7 +82,7 @@ function DeleteDialog({ trip, onClose, onDeleted }: { trip: TripSummary; onClose
   };
   return (
     <dialog ref={dialog} className="share" aria-labelledby="delete-title" onClose={onClose}>
-      <h2 id="delete-title">Xóa chuyến {trip.destination}?</h2>
+      <h2 id="delete-title">Xóa chuyến {name}?</h2>
       <p>Người được chia sẻ cũng không mở được nữa. Xóa rồi thì không lấy lại được.</p>
       {problem && (
         <p className="share-problem" role="alert">
@@ -104,6 +115,9 @@ export default function MyTrips() {
     () => [...new Set(trips?.map((trip) => findCity(trip.destination)))].filter((city) => city !== null),
     [trips],
   );
+
+  const names = useMemo(() => tripNames(trips ?? []), [trips]);
+  const nameOf = (trip: TripSummary) => names.get(trip.id) ?? trip.destination;
 
   useEffect(() => {
     if (!me) return;
@@ -205,7 +219,7 @@ export default function MyTrips() {
             {(jobs.length > 0 || shared.length > 0) && <h2>Bạn tạo</h2>}
             <ul>
               {mine.map((trip) => (
-                <TripRow key={trip.id} trip={trip} onHot={setHot} onDelete={() => setRemoving(trip)} />
+                <TripRow key={trip.id} trip={trip} name={nameOf(trip)} onHot={setHot} onDelete={() => setRemoving(trip)} />
               ))}
             </ul>
           </section>
@@ -215,7 +229,7 @@ export default function MyTrips() {
             <h2>Được mời</h2>
             <ul>
               {shared.map((trip) => (
-                <TripRow key={trip.id} trip={trip} onHot={setHot} />
+                <TripRow key={trip.id} trip={trip} name={nameOf(trip)} onHot={setHot} />
               ))}
             </ul>
           </section>
@@ -231,6 +245,7 @@ export default function MyTrips() {
       {removing && (
         <DeleteDialog
           trip={removing}
+          name={nameOf(removing)}
           onClose={() => setRemoving(null)}
           onDeleted={() => {
             setTrips((all) => all?.filter((trip) => trip.id !== removing.id) ?? null);

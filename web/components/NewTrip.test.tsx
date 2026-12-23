@@ -326,6 +326,7 @@ const summary = (id: string, more = {}) => ({
   destination: `Nơi ${id}`,
   num_days: 3,
   start_date: "2027-01-05",
+  created_at: "2026-12-23T00:54:32+00:00",
   updated_at: "",
   role: "owner",
   ...more,
@@ -447,4 +448,24 @@ it("still plans by hand after choosing a city of a big country", async () => {
   fireEvent.click(await screen.findByText("Tokyo"));
   await waitFor(() => expect(router.push).toHaveBeenCalledWith("/trip/t9"));
   expect(sentTo("POST /api/jobs")).toEqual([]);
+});
+
+it("numbers trips to the same place in the order they were made, and says when", async () => {
+  const made = (id: string, destination: string, created_at: string) => summary(id, { destination, created_at });
+  const trips = [
+    made("new", "phú yên ", "2026-12-23T09:05:00+07:00"),
+    made("hue", "Huế", "2026-12-22T10:00:00+07:00"),
+    made("old", "Phú Yên", "2026-12-21T08:00:00+07:00"),
+    made("mid", "Phú Yên", "2026-12-22T08:00:00+07:00"),
+  ];
+  answers["GET /api/trips"] = [{ body: { trips } }];
+  answers["GET /api/jobs"] = [{ body: { jobs: [] } }];
+  render(<MyTrips />);
+  await screen.findByText("Huế");
+  const names = [...document.querySelectorAll(".trips-list strong")].map((name) => name.textContent);
+  expect(names).toEqual(["phú yên (2)", "Huế", "Phú Yên", "Phú Yên (1)"]);
+  const time = new Date("2026-12-23T09:05:00+07:00");
+  expect(screen.getByText(`Tạo lúc ${String(time.getHours()).padStart(2, "0")}:05 ngày ${time.getDate()}/12/2026`)).toBeTruthy();
+  fireEvent.click(screen.getByLabelText(/^Xóa chuyến phú yên \(2\)/));
+  expect(screen.getByText("Xóa chuyến phú yên (2)?")).toBeTruthy();
 });

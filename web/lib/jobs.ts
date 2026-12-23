@@ -60,10 +60,26 @@ export type TripSummary = {
   destination: string;
   num_days: number;
   start_date: string;
+  created_at: string;
   updated_at: string;
   role: "owner" | "edit" | "view";
   owner?: string;
 };
+
+/** What to call each trip, by id. Of the trips to one place the oldest keeps the bare name, the next is "(1)". */
+export function tripNames(trips: TripSummary[]): Map<string, string> {
+  const seen = new Map<string, number>();
+  const oldestFirst = [...trips].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
+  return new Map(
+    oldestFirst.map(({ id, destination }) => {
+      const name = destination.trim() || "Chuyến đi";
+      const key = name.normalize("NFC").toLowerCase();
+      const before = seen.get(key) ?? 0;
+      seen.set(key, before + 1);
+      return [id, before ? `${name} (${before})` : name];
+    }),
+  );
+}
 
 export const listTrips = (): Promise<Answer<{ trips: TripSummary[] }>> => call("GET", "/api/trips");
 export const deleteTrip = (id: string): Promise<Answer<object>> =>

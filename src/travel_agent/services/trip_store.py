@@ -51,6 +51,7 @@ class TripSummary:
 	destination: str
 	num_days: int
 	start_date: str
+	created_at: str
 	updated_at: str
 	owner_email: str
 	members: dict[str, str]
@@ -277,6 +278,7 @@ class InMemoryTripStore:
 				destination=entry.request["destination"],
 				num_days=entry.request["num_days"],
 				start_date=entry.request["start_date"],
+				created_at=entry.created_at.isoformat(),
 				updated_at=entry.updated_at.isoformat(),
 				owner_email=entry.owner_email,
 				members=dict(entry.members),
@@ -537,7 +539,7 @@ class SupabaseTripStore:
 				"/trips",
 				params={
 					**who,
-					"select": "id,updated_at,owner_email,members,destination:request->>destination,"
+					"select": "id,created_at,updated_at,owner_email,members,destination:request->>destination,"
 					"num_days:request->num_days,start_date:request->>start_date",
 					"order": "updated_at.desc",
 					"limit": "200",
@@ -550,6 +552,7 @@ class SupabaseTripStore:
 					destination=row["destination"] or "",
 					num_days=row["num_days"] or 0,
 					start_date=row["start_date"] or "",
+					created_at=row["created_at"],
 					updated_at=row["updated_at"],
 					owner_email=row["owner_email"],
 					members={m["email"]: m["role"] for m in row["members"]},

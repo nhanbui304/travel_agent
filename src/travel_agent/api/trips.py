@@ -121,6 +121,7 @@ def list_trips(store: Store, user: SignedIn) -> dict:
 				"destination": trip.destination,
 				"num_days": trip.num_days,
 				"start_date": trip.start_date,
+				"created_at": trip.created_at,
 				"updated_at": trip.updated_at,
 				**(
 					{"role": "owner"}
