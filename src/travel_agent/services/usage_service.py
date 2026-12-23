@@ -127,3 +127,16 @@ def may_search(api_key: str) -> bool:
 	if not allowed:
 		logger.warning("the SerpAPI searches of this month are used up")
 	return allowed
+
+
+def may_ask_google() -> bool:
+	"""Counts one question to Google Places. Unlike SerpAPI it costs money past the free share, so no count means no."""
+	cfg = Settings.load()
+	if not cfg.supabase_url or not cfg.supabase_key:
+		return False
+	try:
+		month = day_key(datetime.now(VN_TZ))[:7]
+		return shared_usage(cfg.supabase_url, cfg.supabase_key).consume(f"google_places:{month}", cfg.monthly_google)
+	except Exception as error:
+		logger.warning("Google count failed: %s", type(error).__name__)
+		return False

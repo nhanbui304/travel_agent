@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { knownPlace, loadPlace, loadPlaceDetails, type PlaceInfo } from "@/lib/api";
 import { httpsUrl, placeName, type Activity } from "@/lib/trip";
 import { Star } from "./icons";
+import Parking from "./Parking";
 
 export function mapsLink(activity: Pick<Activity, "title" | "location" | "place_id" | "lat" | "lon">): string | null {
   const point = activity.lat !== undefined && activity.lon !== undefined && `${activity.lat},${activity.lon}`;
@@ -113,6 +114,7 @@ export default function PlaceDetails({ activity, savedOnly }: { activity: Activi
           )}
         </dl>
       )}
+      {info && placeId && <Parking key={placeId} placeId={placeId} savedOnly={savedOnly} />}
       {details && details.menu_highlights.length > 0 && (
         <p>
           Món nổi bật:{" "}

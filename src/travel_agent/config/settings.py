@@ -70,6 +70,9 @@ class Settings:
 	daily_searches: int = 6
 	# SerpAPI searches of the whole app in a month; the free account has 250.
 	monthly_searches: int = 240
+	# Asks Google itself about parking. Google starts to charge after 1,000 questions in a month.
+	google_places_api_key: str = field(default="", repr=False)
+	monthly_google: int = 900
 	daily_global_cap: int = 100
 	trip_retention_days: int = 90
 	supabase_url: str = ""
@@ -137,6 +140,8 @@ class Settings:
 			daily_questions=int(_get_setting("TRIAL_DAILY_QUESTIONS", "10")),
 			daily_searches=int(_get_setting("TRIAL_DAILY_SEARCHES", "6")),
 			monthly_searches=int(_get_setting("SERPAPI_MONTHLY_CAP", "240")),
+			google_places_api_key=_get_setting("GOOGLE_PLACES_API_KEY", ""),
+			monthly_google=int(_get_setting("GOOGLE_PLACES_MONTHLY_CAP", "900")),
 			daily_global_cap=int(_get_setting("TRIAL_DAILY_GLOBAL_CAP", "100")),
 			trip_retention_days=int(_get_setting("TRIP_RETENTION_DAYS", "90")),
 			supabase_url=_get_setting("SUPABASE_URL", ""),

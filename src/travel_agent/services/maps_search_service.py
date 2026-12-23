@@ -132,8 +132,8 @@ class MapsSearchService:
 			raise ValueError("place_id or data_id is required")
 		return self._run_serpapi(params, op_name="get_place_details", raise_on_error=True)
 
-	def get_place_reviews(self, place_id: str = "", *, data_id: str = "") -> dict:
-		"""Fetch Google Maps reviews JSON via SerpAPI; raises on failure."""
+	def get_place_reviews(self, place_id: str = "", *, data_id: str = "", query: str = "") -> dict:
+		"""Fetch Google Maps reviews JSON via SerpAPI, only those with the words of query; raises on failure."""
 		params: dict[str, str] = {
 			"engine": "google_maps_reviews",
 			"hl": "vi",
@@ -144,6 +144,8 @@ class MapsSearchService:
 			params["place_id"] = place_id
 		else:
 			raise ValueError("place_id or data_id is required")
+		if query:
+			params["query"] = query
 		return self._run_serpapi(params, op_name="get_place_reviews", raise_on_error=True)
 
 	def get_place_photos(self, data_id: str) -> dict:
