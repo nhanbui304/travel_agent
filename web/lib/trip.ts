@@ -78,7 +78,7 @@ export type TripData = {
 
 export type DaySelection = number | "all";
 
-const same = (a: string, b: string) => a.trim().localeCompare(b.trim(), "vi", { sensitivity: "accent" }) === 0;
+export const sameName = (a: string, b: string) => a.trim().localeCompare(b.trim(), "vi", { sensitivity: "accent" }) === 0;
 const list = <T>(value: unknown): T[] => (Array.isArray(value) ? (value as T[]) : []);
 
 export function parseTrip(json: unknown): Trip {
@@ -101,7 +101,7 @@ export function parseTrip(json: unknown): Trip {
       activities: list<Activity>(day.activities).map((activity, position) => ({
         ...activity,
         // The city itself says nothing about which place is meant.
-        location: activity.location && !same(activity.location, destination) ? activity.location.trim() : undefined,
+        location: activity.location && !sameName(activity.location, destination) ? activity.location.trim() : undefined,
         id: activity.id ?? `${day.day_number ?? index + 1}-${position}`,
       })),
       legs: list<Leg>(day.legs),
@@ -113,22 +113,28 @@ export function parseTrip(json: unknown): Trip {
 
 export const inPlan = (trip: Trip, place: PlaceOption): boolean =>
   trip.days.some((day) =>
-    day.activities.some((stop) => (place.place_id && stop.place_id === place.place_id) || same(placeName(stop), place.name)),
+    day.activities.some((stop) => (place.place_id && stop.place_id === place.place_id) || sameName(placeName(stop), place.name)),
   );
 
 /** The other places that are not in the plan yet. */
 export const unusedOptions = (trip: Trip): PlaceOption[] => trip.options.filter((option) => !inPlan(trip, option));
 
+type Somewhere = { lat?: number; lon?: number };
+/** In a straight line. Undefined when one of the two is not on the map. */
+export function kmBetween(a: Somewhere, b: Somewhere): number | undefined {
+  if (a.lat === undefined || a.lon === undefined || b.lat === undefined || b.lon === undefined) return undefined;
+  const rad = Math.PI / 180;
+  return 6371 * rad * Math.hypot((a.lon - b.lon) * Math.cos(((a.lat + b.lat) / 2) * rad), a.lat - b.lat);
+}
+
 /** The stop closest to a place in a straight line. */
 export function nearestStop(trip: Trip, { lat, lon }: PlaceOption): { name: string; day: number; km: number } | undefined {
   if (lat === undefined || lon === undefined) return undefined;
-  const rad = Math.PI / 180;
   return trip.days
     .flatMap((day) =>
       day.activities.flatMap((stop) => {
-        if (stop.lat === undefined || stop.lon === undefined) return [];
-        const x = (stop.lon - lon) * Math.cos(((stop.lat + lat) / 2) * rad);
-        return [{ name: placeName(stop), day: day.day_number, km: 6371 * rad * Math.hypot(x, stop.lat - lat) }];
+        const km = kmBetween(stop, { lat, lon });
+        return km === undefined ? [] : [{ name: placeName(stop), day: day.day_number, km }];
       }),
     )
     .sort((a, b) => a.km - b.km)[0];
@@ -139,7 +145,7 @@ export const placeName = (activity: Pick<Activity, "title" | "location">) => act
 
 /** What the plan says to do there, when it says more than the place's name. */
 export const planText = (activity: Pick<Activity, "title" | "location">): string | undefined =>
-  same(activity.title, placeName(activity)) ? undefined : activity.title;
+  sameName(activity.title, placeName(activity)) ? undefined : activity.title;
 
 export type DayPart = "Sáng" | "Trưa" | "Chiều" | "Tối";
 
@@ -242,7 +248,7 @@ export function extraDescription(
     .map((part) => {
       let text = part.trim();
       for (const name of names) {
-        if (same(text.slice(0, name.length), name)) {
+        if (sameName(text.slice(0, name.length), name)) {
           text = text.slice(name.length).replace(/^[\s\-–—:,.·]+/, "");
         }
       }

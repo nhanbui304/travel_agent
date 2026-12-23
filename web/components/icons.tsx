@@ -1,3 +1,5 @@
+import type { Sky } from "@/lib/weather";
+
 // Drawn here so that every icon has the same weight. All of them are decoration next to a label.
 const base = { "aria-hidden": true, focusable: false } as const;
 
@@ -50,9 +52,13 @@ const SHAPES = {
   meal: "M7 3v18M4 3v5a3 3 0 0 0 6 0V3M17 21v-7h-2.500V7.500C14.500 5 15.500 3 17 3z",
   ticket: "M3 7h18v3.500a1.500 1.500 0 0 0 0 3V17H3v-3.500a1.500 1.500 0 0 0 0-3zM14 7v2M14 11v2M14 15v2",
   other: "M6 3h12v18l-6-4-6 4z",
-  food: "M3 11h18a9 9 0 0 1-5 8v2H8v-2a9 9 0 0 1-5-8zM9 3v4M13 3v4",
+  food: "M7 3v18M4 3v5a3 3 0 0 0 6 0V3M17 21v-7h-2.5V7.500C14.500 5 15.500 3 17 3z",
   cafe: "M4 9h13v5a6 6 0 0 1-6 6h-1a6 6 0 0 1-6-6zM17 10h1.500a2.500 2.500 0 0 1 0 5H17M8 3v3M12.500 3v3",
-  sight: "M3 21h18M5 21V10M19 21V10M9.500 21V10M14.500 21V10M3 10h18L12 3z",
+  sight: "M2.500 20 9.500 8l4 6.800 2.300-3.300L21.500 20zM17.500 3.500a2 2 0 1 0 0 4 2 2 0 0 0 0-4z",
+  photo: "M3 8.500A1.500 1.500 0 0 1 4.500 7H8l1.500-3h5L16 7h3.500A1.500 1.500 0 0 1 21 8.500V19H3zM12 9.500a3.500 3.500 0 1 0 0 7 3.500 3.500 0 0 0 0-7z",
+  museum: "M3 21h18M5 21V10M19 21V10M9.500 21V10M14.500 21V10M3 10h18L12 3z",
+  market: "M3 10h18l-2 10H5zM7.500 10l3-6.500M16.500 10l-3-6.500M9 13.500v3M12 13.500v3M15 13.500v3",
+  shop: "M4.500 4h15L21 9H3zM5 9v11h14V9M9.500 20v-6h5v6",
 } as const;
 export type Shape = keyof typeof SHAPES;
 export const Icon = ({ of }: { of: Shape }) => (
@@ -63,6 +69,20 @@ export const Icon = ({ of }: { of: Shape }) => (
 /** The same for the signs on the map, which React does not draw. */
 export const iconMarkup = (of: Shape) =>
   `<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="${SHAPES[of]}"/></svg>`;
+const SKIES: Record<Sky, string> = {
+  sun: "M12 7.500a4.500 4.500 0 1 0 0 9 4.500 4.500 0 0 0 0-9zM12 2v2.500M12 19.500V22M2 12h2.500M19.500 12H22M4.900 4.900l1.800 1.800M17.300 17.300l1.800 1.800M4.900 19.100l1.800-1.800M17.300 6.700l1.800-1.800",
+  fair: "M8 3v1.500M2.500 9H4M4.200 5.200l1 1M11.800 5.200l-1 1M5.500 12.500A3.500 3.500 0 1 1 11 8.300M9 20h8.500a3.500 3.500 0 0 0 .4-7A5 5 0 0 0 8.500 13 3.500 3.500 0 0 0 9 20z",
+  cloud: "M7 19h10.500a4 4 0 0 0 .6-8A6 6 0 0 0 6.600 10.500 4.300 4.300 0 0 0 7 19z",
+  fog: "M7 14h10.500a3.600 3.600 0 0 0 .5-7A5.500 5.500 0 0 0 7.300 6.500 3.800 3.800 0 0 0 7 14zM5 18h14M8 21.500h8",
+  rain: "M7 14.500h10.500a3.600 3.600 0 0 0 .5-7A5.500 5.500 0 0 0 7.300 7 3.800 3.800 0 0 0 7 14.500zM8.500 18l-1 3M12.500 18l-1 3M16.500 18l-1 3",
+  storm: "M7 14.500h10.500a3.600 3.600 0 0 0 .5-7A5.500 5.500 0 0 0 7.300 7 3.800 3.800 0 0 0 7 14.500zM12.500 12l-2.500 4.500h4L11.500 21.500",
+  snow: "M7 14.500h10.500a3.600 3.600 0 0 0 .5-7A5.500 5.500 0 0 0 7.300 7 3.800 3.800 0 0 0 7 14.500zM8 18.500h.01M12 18.500h.01M16 18.500h.01M10 21.500h.01M14 21.500h.01",
+};
+export const SkyIcon = ({ sky }: { sky: Sky }) => (
+  <svg {...line} className={`sky is-${sky}`}>
+    <path d={SKIES[sky]} />
+  </svg>
+);
 export const HeartShape = () => (
   <svg {...line} width={20} height={20}>
     <path d="M12 20.5C5 15.500 3 12 3 8.700A4.700 4.700 0 0 1 12 6.500a4.700 4.700 0 0 1 9 2.200c0 3.300-2 6.800-9 11.800z" />

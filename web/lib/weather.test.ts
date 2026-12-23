@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { fileName } from "./plan";
 import type { Trip } from "./trip";
-import { forecastSpots, formatWeather, loadForecast } from "./weather";
+import { forecastSpots, formatWeather, loadForecast, skyOf } from "./weather";
 
 const day = (day_number: number, ...points: [number, number][]) => ({
   day_number, title: "", legs: [], warnings: [],
@@ -44,4 +44,8 @@ it("formats the forecast and the file name", () => {
   expect(formatWeather({ min: 24, max: 32, rain: 40 })).toBe("24–32°C, khả năng mưa 40%");
   expect(formatWeather({ min: 24, max: 32, rain: null })).toBe("24–32°C");
   expect([fileName("Vũng Tàu"), fileName("Đà Lạt"), fileName("  ")]).toEqual(["vung-tau", "da-lat", "chuyen-di"]);
+});
+
+it("turns the weather codes into a sky", () => {
+  expect([0, 2, 3, 45, 61, 73, 81, 86, 95, null].map(skyOf)).toEqual(["sun", "fair", "cloud", "fog", "rain", "snow", "rain", "snow", "storm", undefined]);
 });

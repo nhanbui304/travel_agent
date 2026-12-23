@@ -85,7 +85,8 @@ export function pinsForDay(trip: Trip, selected: DaySelection): Pin[] {
 }
 
 function cameraFor(map: MapLike, pins: Pin[], padding: Padding, maxZoom = 15) {
-  if (pins.length === 1) return { center: [pins[0].lon, pins[0].lat], zoom: maxZoom };
+  // Between panels of different widths the middle of the map is not the middle of what is seen.
+  if (pins.length === 1 && padding.left === padding.right) return { center: [pins[0].lon, pins[0].lat], zoom: maxZoom };
   const lons = pins.map((pin) => pin.lon);
   const lats = pins.map((pin) => pin.lat);
   const camera = map.cameraForBounds(

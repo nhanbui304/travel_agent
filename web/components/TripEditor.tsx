@@ -37,7 +37,8 @@ import {
   type TripData,
 } from "@/lib/trip";
 import { readLoved, useFavourites, type SavedPlace } from "@/lib/favourites";
-import { KINDS, kindOf, spotKey, spotsOf, type Kind } from "@/lib/spots";
+import { besideTrip, type Nearby } from "@/lib/nearby";
+import { isNear, isOf, kindOf, KINDS, spotKey, spotsOf, type Kind, type Spot } from "@/lib/spots";
 import type { StayFound } from "@/lib/travelSearch";
 import { useChat } from "@/lib/useChat";
 import { useExtras } from "@/lib/useExtras";
@@ -45,6 +46,8 @@ import { reducedMotion } from "@/lib/useFlash";
 import { isPhone, useSheet } from "@/lib/useSheet";
 import { guideWanted } from "@/lib/guide";
 import { useTripLive } from "@/lib/useTripLive";
+import { useRoomy } from "@/lib/useRoomy";
+import { useWidths } from "@/lib/useWidths";
 import { useWeather } from "@/lib/weather";
 import AddOption from "./AddOption";
 import AddStop from "./AddStop";
@@ -60,6 +63,7 @@ import KeepTrip from "./KeepTrip";
 import KindFilter from "./KindFilter";
 import Menu from "./Menu";
 import Packing from "./Packing";
+import PanelEdge, { WIDTH_NAME } from "./PanelEdge";
 import PartTabs, { type Part } from "./PartTabs";
 import ShareDialog from "./ShareDialog";
 import SoundToggle from "./SoundToggle";
@@ -69,6 +73,7 @@ import Suggestions from "./Suggestions";
 import TripGuide from "./TripGuide";
 import TripMap, { type Point, type SidePin } from "./TripMap";
 import ViewOnlyBar from "./ViewOnlyBar";
+import WeatherPanel from "./WeatherPanel";
 
 /** `op` is missing for a change the assistant proposed. */
 type LastEdit = { before: TripData; op?: EditOp; label: string; advice: Advice | null };
@@ -110,7 +115,9 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
   // Not by itself on a trip somebody only came to look at.
   const [guiding, setGuiding] = useState(() => Boolean(welcome) && !readOnly && guideWanted());
   // The list of other places. It and the assistant share the right side, one at a time.
-  const [extrasOpen, setExtrasOpen] = useState(false);
+  // Until somebody opens or closes it, it is there where the screen has room for it.
+  const [extrasWanted, setExtrasOpen] = useState<boolean | null>(null);
+  const roomy = useRoomy();
   const [asked, setAsked] = useState<{ option: PlaceOption; day: number } | null>(null);
   const chat = useChat(original.id);
   const [part, setPart] = useState<Part>("plan");
@@ -124,6 +131,16 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
   if (!savedBefore && favourites.places) setSavedBefore(favourites.places);
   /** The kinds of places to show on the map and on the right. None means all. */
   const [chosen, setChosen] = useState<Kind[]>([]);
+  /** What the map knows of the kinds that the trip has none of. */
+  const [near, setNear] = useState<Nearby | null>(null);
+  const nearKinds = useMemo(() => chosen.filter(isNear), [chosen]);
+  /** The other place whose details are open. Only it and the chosen kinds have a sign on the map. */
+  const [looked, setLooked] = useState<Spot | null>(null);
+  const choose = (kinds: Kind[]) => {
+    setChosen(kinds);
+    setLooked(null);
+  };
+  const [widths, setWidth] = useWidths();
   const keepsExtras = saved && !readOnly;
   const extras = useExtras(original.id, keepsExtras);
   // For work that finishes later than the screen it started on.
@@ -132,16 +149,24 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
   const missed = useRef(0);
 
   const trip = useMemo(() => parseTrip(preview ?? data), [preview, data]);
-  const options = useMemo(() => spotsOf(trip, savedBefore ?? [], loved), [trip, savedBefore, loved]);
+  const own = useMemo(() => spotsOf(trip, savedBefore ?? [], loved), [trip, savedBefore, loved]);
+  const options = useMemo(() => {
+    const read = nearKinds.length && near ? near.spots.filter((spot) => isOf(spot, nearKinds)) : [];
+    // It stays when the map has moved on.
+    if (looked?.from === "near" && !read.some((spot) => spotKey(spot) === spotKey(looked))) read.push(looked);
+    return read.length ? [...own, ...besideTrip(read, trip, own)] : own;
+  }, [own, trip, near, nearKinds, looked]);
+  const extrasOpen = (extrasWanted ?? (roomy && options.length > 0)) && !chatOpen && !guiding;
   const stops = useMemo(() => trip.days.flatMap((day) => day.activities), [trip]);
   const kinds = useMemo(() => {
-    const here = new Set([...stops, ...options].map(kindOf));
-    return (Object.keys(KINDS) as Kind[]).filter((kind) => here.has(kind));
-  }, [stops, options]);
-  const filtered = useMemo(
-    () => new Set(chosen.length ? stops.filter((stop) => !chosen.includes(kindOf(stop))).map((stop) => stop.id) : []),
-    [stops, chosen],
-  );
+    const here = new Set([...stops, ...own].map(kindOf));
+    return (Object.keys(KINDS) as Kind[]).filter((kind) => isNear(kind) || here.has(kind));
+  }, [stops, own]);
+  const filtered = useMemo(() => {
+    // Looking for a shop, one still wants to see where the day goes.
+    const only: Kind[] = chosen.filter((kind) => !isNear(kind));
+    return new Set(only.length ? stops.filter((stop) => !only.includes(kindOf(stop))).map((stop) => stop.id) : []);
+  }, [stops, chosen]);
   useEffect(() => {
     let stale = false;
     readLoved(trip.destination).then((places) => !stale && setLoved(places));
@@ -163,12 +188,12 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
     }
     const rooms = ready ? extras.items.filter((item) => item.kind === "stay") : [];
     // The other places only when somebody looks for them, or the map would be full of signs.
-    const spots = options.filter((spot) => (chosen.length ? chosen.includes(kindOf(spot)) : extrasOpen));
+    const spots = options.filter((spot) => isOf(spot, chosen) || (looked && spotKey(spot) === spotKey(looked)));
     return [
       ...rooms.flatMap((item) => at(item, () => ({ key: item.id, name: item.title, icon: "stay" as const }))),
-      ...spots.flatMap((spot) => at(spot, () => ({ key: spotKey(spot), name: spot.name, icon: kindOf(spot) }))),
+      ...spots.flatMap((spot) => at(spot, () => ({ key: spotKey(spot), name: spot.name, icon: kindOf(spot), spot: true }))),
     ];
-  }, [finding, found, ready, extras.items, options, chosen, extrasOpen]);
+  }, [finding, found, ready, extras.items, options, chosen, looked]);
   const [selected, setSelected] = useState<DaySelection>(trip.days[0]?.day_number ?? "all");
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const [dragged, setDragged] = useState<string | null>(null);
@@ -360,6 +385,7 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
     setSelected(day);
     setActiveKey(null);
     setHotKey(null);
+    setLooked(null);
     stopAdding();
     toTop();
   };
@@ -395,11 +421,13 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
 
   const openChat = (open: boolean) => {
     setChatOpen(open);
-    if (open) setExtrasOpen(false);
+    // On a large screen the list comes back when the assistant is closed.
+    if (open && !roomy) setExtrasOpen(false);
   };
   const openExtras = (open: boolean) => {
     setExtrasOpen(open);
     if (open) setChatOpen(false);
+    else setLooked(null);
   };
 
   /** Has the assistant answer in its box, so its proposal can be looked at there. */
@@ -411,7 +439,7 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
 
   const showGuide = () => {
     setChatOpen(false);
-    setExtrasOpen(false);
+    if (!roomy) setExtrasOpen(false);
     setGuiding(true);
   };
 
@@ -526,7 +554,14 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
     <main
       className="trip"
       {...sheet.root}
-      style={{ ...sheet.root.style, "--day": accent } as React.CSSProperties}
+      style={
+        {
+          ...sheet.root.style,
+          "--day": accent,
+          ...(widths.left && { [WIDTH_NAME.left]: `${widths.left}px` }),
+          ...(widths.right && { [WIDTH_NAME.right]: `${widths.right}px` }),
+        } as React.CSSProperties
+      }
     >
       <DndContext
         id="trip"
@@ -569,6 +604,9 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
               >
                 Tải lịch
               </button>
+              <button type="button" className="quiet ask" aria-label="Hướng dẫn" title="Hướng dẫn" onClick={showGuide}>
+                ?
+              </button>
               {data.access?.role === "owner" && (
                 <button type="button" className="quiet" onClick={() => setSharing(true)}>
                   Chia sẻ
@@ -581,7 +619,6 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
                 items={[
                   ...(edited ? [{ label: "Làm lại từ đầu", onSelect: reset, disabled: busy }] : []),
                   { label: "Chuyến của tôi", onSelect: () => router.push("/trips") },
-                  { label: "Hướng dẫn", onSelect: showGuide },
                   me
                     ? { label: "Đăng xuất", onSelect: () => signOut() }
                     : {
@@ -786,9 +823,17 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
           options={options}
           kinds={kinds}
           chosen={chosen}
-          onChoose={setChosen}
+          onChoose={choose}
+          center={near?.center ?? null}
           hot={hotSide}
           onHot={setHotSide}
+          looked={looked && spotKey(looked)}
+          onLook={setLooked}
+          onMap={() => {
+            setExtrasOpen(false);
+            sheet.setStop(2);
+          }}
+          savedOnly={!saved || readOnly}
           open={extrasOpen}
           busy={busy}
           readOnly={readOnly}
@@ -814,19 +859,29 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
         }}
         filtered={filtered}
         sides={sides}
-        hotSide={hotSide}
+        hotSide={hotSide ?? (looked && spotKey(looked))}
         onHotSide={setHotSide}
         onSide={(key) => {
-          if (options.some((spot) => spotKey(spot) === key)) {
+          const spot = options.find((other) => spotKey(other) === key);
+          if (spot) {
             openExtras(true);
-            setHotSide(key);
+            setLooked(spot);
           } else if (finding) {
             setHotSide(key);
             if (sheet.stop === 2) sheet.setStop(1);
           } else openBooking(key);
         }}
-      />
-      <KindFilter className="is-map" kinds={kinds} chosen={chosen} onChange={setChosen} />
+        near={nearKinds}
+        onNear={setNear}
+        look={looked && { key: spotKey(looked), lat: looked.lat, lon: looked.lon }}
+      >
+        <WeatherPanel trip={trip} weather={weather} selected={selected} onSelect={selectDay} />
+      </TripMap>
+      <PanelEdge side="left" of="lịch" width={widths.left} onWidth={(width) => setWidth("left", width)} />
+      {extrasOpen && (
+        <PanelEdge side="right" of="danh sách địa điểm" width={widths.right} onWidth={(width) => setWidth("right", width)} />
+      )}
+      <KindFilter className="is-map" kinds={kinds} chosen={chosen} onChange={choose} />
       {(busy || problem || last) && (
         <div className="feedback">
           {busy ? (

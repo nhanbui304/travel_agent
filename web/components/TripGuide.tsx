@@ -55,10 +55,10 @@ export default function TripGuide({ sample, readOnly, onShow, onSheet, onClose }
     },
     ...(readOnly ? [] : editing),
     {
-      at: ".map",
+      at: ".map-view",
       above: phone ? ".trip-side" : undefined,
       title: "Cả chuyến trên bản đồ",
-      text: "Số trên ghim là thứ tự trong ngày. Bấm ghim để mở điểm đó trong lịch, bấm nút ở góc trên để chỉ xem quán ăn, cà phê hay chỗ tham quan.",
+      text: "Số trên ghim là thứ tự trong ngày. Bấm ghim để mở điểm đó trong lịch, bấm hàng nút nhỏ ở trên để tìm quán ăn, chỗ chụp hình, khách sạn hay siêu thị quanh đó.",
       arrive: map,
     },
     {
@@ -99,7 +99,7 @@ export default function TripGuide({ sample, readOnly, onShow, onSheet, onClose }
       stops={stops}
       goodbye={{
         title: "Tới nơi rồi",
-        text: "Muốn đi lại vòng này, bấm nút ba chấm ở đầu trang rồi chọn Hướng dẫn.",
+        text: "Muốn đi lại vòng này, bấm dấu hỏi ở đầu trang.",
         ...(sample
           ? { go: { label: "Lập chuyến của tôi", href: "/" }, stay: "Xem tiếp chuyến mẫu" }
           : { stay: "Vào lịch" }),

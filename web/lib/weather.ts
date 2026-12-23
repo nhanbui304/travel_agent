@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { Trip } from "./trip";
 
-export type DayWeather = { min: number; max: number; rain: number | null };
+export type Sky = "sun" | "fair" | "cloud" | "fog" | "rain" | "storm" | "snow";
+export type DayWeather = { min: number; max: number; rain: number | null; sky?: Sky };
 type Spot = { day: number; date: string; lat: number; lon: number };
 
 const FORECAST_DAYS = 16;
@@ -11,6 +12,25 @@ const addDays = (date: string, days: number) => {
   if (Number.isNaN(day.getTime())) return "";
   day.setUTCDate(day.getUTCDate() + days);
   return day.toISOString().slice(0, 10);
+};
+/** Of the codes of the World Meteorological Organization. */
+export function skyOf(code: unknown): Sky | undefined {
+  if (typeof code !== "number") return undefined;
+  if (code <= 1) return "sun";
+  if (code === 2) return "fair";
+  if (code === 3) return "cloud";
+  if (code <= 48) return "fog";
+  if ((code >= 71 && code <= 77) || code === 85 || code === 86) return "snow";
+  return code >= 95 ? "storm" : "rain";
+}
+export const SKY: Record<Sky, string> = {
+  sun: "Trời nắng",
+  fair: "Nắng nhẹ, có mây",
+  cloud: "Nhiều mây",
+  fog: "Có sương mù",
+  rain: "Có mưa",
+  storm: "Có dông",
+  snow: "Có tuyết",
 };
 const middle = (values: number[]) => values.sort((a, b) => a - b)[Math.floor(values.length / 2)];
 
@@ -36,7 +56,7 @@ export async function loadForecast(spots: Spot[]): Promise<Record<number, DayWea
   const params = new URLSearchParams({
     latitude: spots.map((spot) => spot.lat).join(),
     longitude: spots.map((spot) => spot.lon).join(),
-    daily: "temperature_2m_max,temperature_2m_min,precipitation_probability_max",
+    daily: "temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code",
     timezone: "auto",
     forecast_days: String(FORECAST_DAYS),
   });
@@ -55,7 +75,7 @@ export async function loadForecast(spots: Spot[]): Promise<Record<number, DayWea
     const min = daily?.temperature_2m_min?.[at];
     if (typeof max !== "number" || typeof min !== "number") return;
     const rain = daily.precipitation_probability_max?.[at];
-    found[spot.day] = { min: Math.round(min), max: Math.round(max), rain: typeof rain === "number" ? rain : null };
+    found[spot.day] = { min: Math.round(min), max: Math.round(max), rain: typeof rain === "number" ? rain : null, sky: skyOf(daily.weather_code?.[at]) };
   });
   return found;
 }

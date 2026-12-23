@@ -5,7 +5,7 @@ import { GUIDE_LINK } from "@/lib/guide";
 import Home from "./Home";
 import TripEditor from "./TripEditor";
 
-vi.mock("./TripMap", () => ({ default: () => <div className="map" /> }));
+vi.mock("./TripMap", () => ({ default: () => <div className="map-view" /> }));
 vi.mock("./CountryMap", () => ({ default: () => null }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("@/lib/useTripLive", () => ({ useTripLive: () => [] }));
@@ -87,11 +87,11 @@ it("goes back one stop", () => {
   expect(document.querySelector(".guide h2")!.textContent).toBe(first);
 });
 
-it("starts again from the menu and from the link on the home page", async () => {
+it("starts again from the button and from the link on the home page", async () => {
   localStorage.setItem("guide-seen", "1");
   const menu = render(<TripEditor original={trip("owner")} welcome />);
   press("Trang khác và tài khoản");
-  fireEvent.click(screen.getByRole("menuitem", { name: "Hướng dẫn" }));
+  fireEvent.click(screen.getByRole("button", { name: "Hướng dẫn" }));
   expect(screen.getByRole("button", { name: "Đi thôi" })).toBeTruthy();
   menu.unmount();
 
@@ -110,7 +110,7 @@ it("leaves out what somebody who only looks cannot do", () => {
   // Not by itself: they came for the trip of a friend.
   expect(document.querySelector(".guide")).toBeNull();
   press("Trang khác và tài khoản");
-  fireEvent.click(screen.getByRole("menuitem", { name: "Hướng dẫn" }));
+  fireEvent.click(screen.getByRole("button", { name: "Hướng dẫn" }));
   expect(drive()).toHaveLength(4);
 });
 

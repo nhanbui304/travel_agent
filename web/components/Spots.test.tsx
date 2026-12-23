@@ -4,9 +4,10 @@ import { byCity, forgetFavourites, type SavedPlace } from "@/lib/favourites";
 import { kindOf, spotsOf } from "@/lib/spots";
 import { parseTrip, type TripData } from "@/lib/trip";
 import Favourites from "./Favourites";
+import type { Nearby } from "@/lib/nearby";
 import TripEditor from "./TripEditor";
 
-const map = vi.hoisted(() => ({ props: {} as { sides: { key: string; icon: string }[]; filtered: Set<string>; onSide: (key: string) => void } }));
+const map = vi.hoisted(() => ({ props: {} as { sides: { key: string; icon: string }[]; filtered: Set<string>; onSide: (key: string) => void; near: string[]; onNear: (found: Nearby) => void; look: { key: string } | null } }));
 const session = vi.hoisted(() => ({ me: { id: "u1", email: "me@x.com", name: "Minh" } as object | null, signIn: vi.fn(async () => true) }));
 vi.mock("./TripMap", () => ({
   default: (props: typeof map.props) => {
@@ -90,7 +91,7 @@ it("shows only one kind, on the map and on the right", async () => {
 
   act(() => map.props.onSide("spot:cay"));
   const list = screen.getByRole("complementary");
-  expect(within(list).getByText("Quán Cây").closest(".option")!.className).toContain("is-hot");
+  expect(within(list).getByText("Quán Cây").closest(".option")!.className).toContain("is-open");
   expect(within(list).queryByText("Chỗ nui")).toBeNull();
 
   fireEvent.click(within(list).getByRole("button", { name: "Cà phê" }));
@@ -143,4 +144,53 @@ it("says so when the saved places could not be loaded", async () => {
   render(<Favourites />);
   fireEvent.click(await screen.findByText("Thử lại"));
   await waitFor(() => expect(calls.filter((call) => call === "GET /api/favourites")).toHaveLength(2));
+});
+
+const wide = (width: number) => {
+  window.innerWidth = width;
+  fireEvent(window, new Event("resize"));
+};
+
+it("has the list open at once where there is room, without a sign for each place on the map", async () => {
+  wide(1440);
+  try {
+    render(<TripEditor original={TRIP} />);
+    const list = await screen.findByRole("complementary");
+    await within(list).findByText("Chỗ nui");
+    expect(map.props.sides).toEqual([]);
+    // Opening one shows where it is, and closing it takes the sign away.
+    fireEvent.click(within(list).getByText("Chỗ nui"));
+    expect(map.props.sides.map(({ key }) => key)).toEqual(["spot:nui"]);
+    expect(map.props.look?.key).toBe("spot:nui");
+    expect(calls).toContain("GET /api/places/nui");
+    fireEvent.click(within(list).getByText("Chỗ nui"));
+    expect(map.props.sides).toEqual([]);
+    // Closed by hand it stays closed.
+    fireEvent.click(screen.getByLabelText("Ẩn địa điểm khác"));
+    expect(screen.queryByRole("complementary")).toBeNull();
+    fireEvent.click(screen.getByText("Hỏi trợ lý"));
+    expect(screen.queryByRole("complementary")).toBeNull();
+  } finally {
+    wide(1024);
+  }
+});
+
+it("finds shops around on the map and keeps the stops of the day", async () => {
+  render(<TripEditor original={TRIP} />);
+  await screen.findByText("Địa điểm khác (3)");
+  fireEvent.click(screen.getByRole("button", { name: "Siêu thị, chợ" }));
+  expect(map.props.near).toEqual(["market"]);
+  expect(map.props.filtered.size).toBe(0);
+  const shop = { name: "Chợ Đà Lạt", lat: 11.94, lon: 108.44, category: "market", from: "near" as const, key: "k", what: "Chợ" };
+  act(() => map.props.onNear({ spots: [shop], center: { lat: 11.94, lon: 108.44 } }));
+  expect(map.props.sides.map(({ key, icon }) => [key, icon])).toEqual([["spot:k", "market"]]);
+  act(() => map.props.onSide("spot:k"));
+  const list = screen.getByRole("complementary");
+  expect(within(list).getByText("Xem ảnh, đánh giá trên Google Maps").getAttribute("href")).toContain("@11.940000,108.440000");
+  // The map was moved on: what is looked at stays, and there is a way to go on searching.
+  act(() => map.props.onNear({ spots: [], center: { lat: 11.9, lon: 108.4 } }));
+  expect(within(list).getByText("Chợ Đà Lạt")).toBeTruthy();
+  fireEvent.click(within(list).getByText("Chợ Đà Lạt"));
+  expect(within(list).getByText(/Bản đồ chưa ghi chỗ nào/)).toBeTruthy();
+  expect(within(list).getByText("Tìm siêu thị, chợ trên Google Maps")).toBeTruthy();
 });

@@ -14,7 +14,9 @@
   --good: #0E7A4B;
   /* Behind the map of the whole country, so nothing flashes before it is drawn. */
   --land: #165CAE;
-  --hover: #E6ECF0;
+  --hover: #EEF3F6;
+  /* A panel over the map. */
+  --sheet: #FAFCFD;
   /* Where a photo will be. */
   --blank: #DCE4E9;
   --day: var(--sign);

@@ -122,10 +122,10 @@ export default function StopRow({ activity, order, money, open, hot, disabled, r
             </span>
           )}
         </div>
-        {meal ? (
+        {meal || !open ? (
           <div className="stop-meal">
             <div>{info}</div>
-            <Photo className="photo-small" src={photoUrl(activity.thumbnail, 200, 160)} />
+            <Photo className="photo-small" src={photoUrl(activity.thumbnail, 144, 144)} />
           </div>
         ) : (
           <>
