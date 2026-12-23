@@ -2,13 +2,14 @@
 
 import { useEffect, useState } from "react";
 import { askParking, knownParking, loadParking, type ParkingInfo } from "@/lib/parking";
+import { searchNear } from "@/lib/nearby";
 import { httpsUrl } from "@/lib/trip";
 
 const LEVELS = {
   yes: "Có chỗ gửi xe hơi tại quán",
   maybe: "Có thể có chỗ đậu xe hơi, nên gọi quán hỏi trước",
   hard: "Khách kể khó đậu xe hơi",
-  unknown: "Chưa rõ quán có chỗ gửi xe hơi không",
+  unknown: "Chưa thấy ai nhắc tới chỗ đậu xe hơi ở đây, nên gọi quán hỏi trước",
 };
 
 const FROM = { google: "Google Maps", reviews: "Google Maps", web: "bài viết" };
@@ -31,9 +32,9 @@ export default function Parking({ path, savedOnly }: { path: string; savedOnly?:
   }, [path]);
 
   if (!info) return null;
-  const { answer, car_parks: parks } = info;
+  const { answer, car_parks: parks, at } = info;
   const canAsk = info.can_ask && !savedOnly;
-  if (!answer && !parks.length && !canAsk) return null;
+  if (!answer && !parks.length && !canAsk && !at) return null;
 
   const ask = async () => {
     setAsking("busy");
@@ -106,6 +107,13 @@ export default function Parking({ path, savedOnly }: { path: string; savedOnly?:
             . Bãi có thể đã đầy hoặc thay đổi.
           </p>
         </>
+      )}
+      {at && (
+        <p className="place-links">
+          <a href={searchNear("bãi đỗ xe ô tô", at, 16)} target="_blank" rel="noreferrer">
+            Tìm bãi đỗ xe ô tô quanh đây trên Google Maps
+          </a>
+        </p>
       )}
       {canAsk && (
         <button type="button" className="quiet" disabled={asking === "busy"} onClick={ask}>

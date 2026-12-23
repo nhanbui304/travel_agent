@@ -60,7 +60,7 @@ def spot(
 def _known(place: Place, saved: PlaceDetailsStore, cfg: Settings, keys: OwnKeys) -> dict:
 	"""Free: only what is already known."""
 	if not in_vietnam(place.lat, place.lon):
-		return {"car_parks": [], "answer": None, "can_ask": False}
+		return {"car_parks": [], "answer": None, "can_ask": False, "at": None}
 	try:
 		remarks = _saved(saved, place)
 	except Exception as error:
@@ -73,7 +73,13 @@ def _known(place: Place, saved: PlaceDetailsStore, cfg: Settings, keys: OwnKeys)
 		answer = {"level": judge(remarks), "google_lot": False, "google_link": "", "remarks": remarks[:MAX_QUOTES]}
 	config = cfg.with_keys(keys)
 	can_ask = google or (remarks is None and bool(config.tavily_api_key and config.llm_api_key))
-	return {"car_parks": car_parks_near(place.lat, place.lon), "answer": answer, "can_ask": can_ask and answer is None}
+	return {
+		"car_parks": car_parks_near(place.lat, place.lon),
+		"answer": answer,
+		"can_ask": can_ask and answer is None,
+		# To look around there on Google Maps.
+		"at": {"lat": place.lat, "lon": place.lon},
+	}
 
 
 def _ask(place: Place, saved: PlaceDetailsStore, cfg: Settings, keys: OwnKeys, live: bool) -> dict:

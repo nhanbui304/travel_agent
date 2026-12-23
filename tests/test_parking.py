@@ -207,6 +207,7 @@ def api(monkeypatch):
 def test_an_answer_is_kept_for_the_next_person(api):
 	first = api.get("/api/places/pid/parking").json()
 	assert (first["answer"], first["can_ask"]) == (None, True)
+	assert first["at"] == {"lat": PLACE.lat, "lon": PLACE.lon}
 	assert api.post("/api/places/pid/parking").json() == {"answer": {"level": "maybe"}}
 	assert api.asked == [("pid", None, None)]
 	then = api.get("/api/places/pid/parking").json()
@@ -230,7 +231,7 @@ def test_when_the_web_knew_nothing_only_google_may_be_asked(api):
 
 
 def test_nothing_is_offered_abroad(api):
-	assert api.get("/api/places/sg/parking").json() == {"car_parks": [], "answer": None, "can_ask": False}
+	assert api.get("/api/places/sg/parking").json() == {"car_parks": [], "answer": None, "can_ask": False, "at": None}
 
 
 def test_asking_needs_a_sign_in_and_a_known_place(api):

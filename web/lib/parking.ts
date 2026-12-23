@@ -18,7 +18,7 @@ export type ParkingAnswer = {
   remarks: { source: "google" | "reviews" | "web"; quote: string; by: string; when: string; url: string }[];
 };
 
-export type ParkingInfo = { car_parks: CarPark[]; answer: ParkingAnswer | null; can_ask: boolean };
+export type ParkingInfo = { car_parks: CarPark[]; answer: ParkingAnswer | null; can_ask: boolean; at: { lat: number; lon: number } | null };
 
 /** A saved place by its id, any other by its name and position. */
 export type ParkingPlace = { place_id?: string; name: string; city: string; lat?: number; lon?: number };
