@@ -55,6 +55,7 @@ export const CITIES: City[] = [
   { name: "Pleiku", lon: 108, lat: 13.98 },
   { name: "Buôn Ma Thuột", lon: 108.04, lat: 12.67 },
   { name: "Tuy Hòa", lon: 109.3, lat: 13.09 },
+  { name: "Phú Yên", lon: 109.3, lat: 13.09 },
   { name: "Cam Ranh", lon: 109.16, lat: 11.92 },
   { name: "Phan Rang", lon: 108.99, lat: 11.57 },
   { name: "Phan Thiết", lon: 108.1, lat: 10.93 },

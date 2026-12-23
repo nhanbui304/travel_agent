@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { airportNear, AIRPORTS } from "./airports";
+import { airportNear, AIRPORTS, middleOf } from "./airports";
 import { parseTrip } from "./trip";
 import { flightDrafts, formatMinutes, kmToStops, sortStays, stayDates, stayDraft, stayLink, type FlightFound, type StayFound } from "./travelSearch";
 
@@ -78,4 +78,13 @@ it("opens the page of a hotel that is still on http, and nothing that is not a p
   const link = (url?: string) => stayLink(stay("a", { link: url }));
   expect([link("http://www.snooze-inn.com/"), link("https://a.com/x")]).toEqual(["http://www.snooze-inn.com/", "https://a.com/x"]);
   expect([link("javascript:alert(1)"), link("http://a b"), link()]).toEqual([undefined, undefined, undefined]);
+});
+
+it("knows where a trip without stops is", () => {
+  const empty = (destination: string, options: object[] = []) =>
+    parseTrip({ id: "t", request: { destination }, itinerary: { days: [{ day_number: 1, activities: [] }], options } });
+  const around = [{ name: "A", lat: 15, lon: 108 }, { name: "B", lat: 15.2, lon: 108.2 }, { name: "C", lat: 21, lon: 105 }, { name: "D" }];
+  expect(middleOf(empty("Phú Yên"))).toMatchObject({ lat: 13.09, lon: 109.3 });
+  expect(middleOf(empty("Làng chưa ai biết", around))).toEqual({ lat: 15.2, lon: 108 });
+  expect(middleOf(empty("Làng chưa ai biết"))).toBeUndefined();
 });

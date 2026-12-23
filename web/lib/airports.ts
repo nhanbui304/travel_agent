@@ -100,12 +100,16 @@ export function km(a: Spot, b: Spot): number {
   return 6371 * rad * Math.hypot(x, b.lat - a.lat);
 }
 
-/** The middle of the trip: of its stops, or of the city while there are none. */
+/** The middle of the trip: of its stops, or of the city while there are none, or of the places that were found for it. */
 export function middleOf(trip: Trip): Spot | undefined {
-  const stops = trip.days.flatMap((day) => day.activities).filter((stop) => stop.lat !== undefined && stop.lon !== undefined);
-  if (!stops.length) return findCity(trip.destination) ?? undefined;
+  const placed = (spots: Partial<Spot>[]) => spots.filter((spot) => spot.lat !== undefined && spot.lon !== undefined);
+  const stops = placed(trip.days.flatMap((day) => day.activities));
+  const city = stops.length ? null : findCity(trip.destination);
+  if (city) return city;
+  const spots = stops.length ? stops : placed(trip.options);
+  if (!spots.length) return undefined;
   const middle = (values: number[]) => values.sort((a, b) => a - b)[Math.floor(values.length / 2)];
-  return { lat: middle(stops.map((stop) => stop.lat!)), lon: middle(stops.map((stop) => stop.lon!)) };
+  return { lat: middle(spots.map((spot) => spot.lat!)), lon: middle(spots.map((spot) => spot.lon!)) };
 }
 
 /** The airport to land at. Undefined when no known one is within a few hours by road. */

@@ -4,7 +4,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import type { Map as MapLibreMap, Marker, StyleSpecification } from "maplibre-gl";
 import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from "react";
 import { iconMarkup, type Shape } from "./icons";
-import { findCity } from "@/lib/cities";
+import { middleOf } from "@/lib/airports";
 import {
   DESCENT_MS,
   descend,
@@ -165,7 +165,7 @@ export default function TripMap(props: Props) {
   const chooseSide = useEffectEvent(onSide);
   const pointSide = useEffectEvent(onHotSide);
   // An empty trip has no pins to look at yet.
-  const city = useEffectEvent(() => (allPins.length ? null : findCity(trip.destination)));
+  const city = useEffectEvent(() => (allPins.length ? undefined : middleOf(trip)));
   const padding = useEffectEvent(room);
   const coveredNow = useEffectEvent(covered);
   const asideNow = useEffectEvent(aside);
