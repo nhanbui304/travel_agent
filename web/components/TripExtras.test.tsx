@@ -80,7 +80,56 @@ it("shows bookings in their day and what the trip will cost", async () => {
   expect(screen.getByText("800.000đ cả nhóm")).toBeTruthy();
 
   tab("Chi phí");
-  expect(screen.getByText("Hải đăng", { selector: ".cost-missing *" })).toBeTruthy();
+  const rows = () => [...document.querySelectorAll(".cost-table tr")].map((row) => [...row.children].map((cell) => cell.textContent).join("|"));
+  expect(rows()).toEqual([
+    "Hoạt động|Loại|Mỗi người|Cả nhóm",
+    "09:00 Hải đăng|Tham quan|Chưa rõ giá|",
+    "Tổng ngày 1chưa gồm 1 mục chưa rõ giá|||",
+    "Hoạt động|Loại|Mỗi người|Cả nhóm",
+    "18:00 Bánh khọt|Ăn uống|~60.000đ|~120.000đ",
+    "Tổng ngày 2||~60.000đ|~120.000đ",
+    "Hoạt động|Loại|Mỗi người|Cả nhóm",
+    "14:00 Nhà bà TưĐã đặt|Chỗ ở|400.000đ|800.000đ",
+    "Tổng phần chung||~400.000đ|~800.000đ",
+  ]);
+  fireEvent.click(screen.getByRole("button", { name: "09:00 Hải đăng" }));
+  expect(document.querySelector('.stop[data-stop="a"], [data-stop="a"]')).toBeTruthy();
+  expect(document.querySelector(".cost-table")).toBeNull();
+});
+
+it("lays the parts over the map, but not while looking for a room", async () => {
+  render(<TripEditor original={trip()} />);
+  await screen.findByRole("button", { name: /Dự kiến/ });
+  const wide = () => document.querySelector(".trip")!.hasAttribute("data-wide");
+  expect(wide()).toBe(false);
+  for (const name of ["Chi phí", "Đồ mang", "Đặt chỗ"]) {
+    tab(name);
+    expect(wide()).toBe(true);
+  }
+  tab("Tìm chỗ ở");
+  expect(wide()).toBe(false);
+  fireEvent.click(document.querySelector(".finder > .link")!);
+  expect(wide()).toBe(true);
+  tab("Lịch trình");
+  expect(wide()).toBe(false);
+});
+
+it("sorts bookings by kind or by day, and remembers which", async () => {
+  const meal: Extra = { id: "m", kind: "meal", title: "Lẩu", start_date: "2027-01-05", start_time: "18:30", pending: true };
+  answers["GET /extras"] = [{ body: { items: [STAY, meal], people: 2 } }];
+  const page = render(<TripEditor original={trip()} />);
+  tab("Đặt chỗ");
+  await screen.findByText("Lẩu", { selector: ".booking strong" });
+  const heads = () => [...document.querySelectorAll(".bookings h2")].map((head) => head.textContent);
+  expect(heads()).toEqual(["Chỗ ở1", "Nhà hàng1"]);
+  expect(document.querySelector(".booking.is-pending")!.textContent).toBe("Nhà hàngLẩu5/1, 18:30Chưa đặt");
+  tab("Theo ngày");
+  expect(heads()).toEqual(["Ngày 1, Thứ Ba, 5/12"]);
+  page.unmount();
+  render(<TripEditor original={trip()} />);
+  tab("Đặt chỗ");
+  await screen.findByText("Lẩu", { selector: ".booking strong" });
+  expect(heads()).toEqual(["Ngày 1, Thứ Ba, 5/12"]);
 });
 
 it("adds a booking and keeps the form when that fails", async () => {
@@ -145,10 +194,15 @@ it("changes the number of people and adds another cost", async () => {
   tab("Thêm khoản");
   type("Khoản gì", "Taxi");
   type("Bao nhiêu", "300000");
-  answers["POST /extras"] = [{ status: 201, body: { items: [{ id: "x", kind: "expense", title: "Taxi", amount: 300000, currency: "VND" }] } }];
+  type("Ngày", "2027-01-06");
+  answers["POST /extras"] = [{ status: 201, body: { items: [{ id: "x", kind: "expense", title: "Taxi", amount: 300000, currency: "VND", start_date: "2027-01-06" }] } }];
   fireEvent.click(screen.getByText("Lưu"));
-  expect(await screen.findByText("Taxi")).toBeTruthy();
-  expect(screen.getByText("Khoản khác")).toBeTruthy();
+  const line = await screen.findByRole("row", { name: /^Taxi/ });
+  expect(sentTo("POST /extras")[0].body.items).toEqual([{ kind: "expense", title: "Taxi", amount: 300000, currency: "VND", start_date: "2027-01-06" }]);
+  expect(line.textContent).toBe(" TaxiKhác100.000đ300.000đ");
+  expect(line.closest("table")!.querySelector("caption")!.textContent).toContain("Ngày 2");
+  fireEvent.click(within(line).getByRole("button"));
+  expect(screen.getByLabelText<HTMLSelectElement>("Ngày").value).toBe("2027-01-06");
 });
 
 it("finds a room, shows it on the map and keeps it as not booked yet", async () => {
@@ -283,6 +337,21 @@ it("ticks things off at once, and takes the tick back when it was not saved", as
   await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   expect(box().checked).toBe(true);
   expect(sentTo("PUT /extras/p")[1].body).toEqual({ kind: "packing", title: "Sạc", group: "Đồ dùng", done: true });
+});
+
+it("can show only what is not packed yet, and keeps the keyboard's place", async () => {
+  answers["GET /extras"] = [{ body: { items: [thing("p", "Sạc"), thing("q", "Kem", { done: true }), thing("r", "Áo", { group: "Quần áo", done: true })], people: 2 } }];
+  render(<TripEditor original={trip()} />);
+  tab("Đồ mang");
+  await screen.findByText("Còn 1 món chưa bỏ vào vali");
+  expect(screen.getAllByRole("checkbox")).toHaveLength(3);
+  tab("Chưa xếp");
+  expect(screen.getAllByRole("checkbox")).toHaveLength(1);
+  expect(screen.queryByRole("heading", { name: /Quần áo/ })).toBeNull();
+  answers["PUT /extras/p"] = [{ body: thing("p", "Sạc", { done: true }) }];
+  fireEvent.click(screen.getByLabelText("Sạc"));
+  await waitFor(() => expect(screen.queryAllByRole("checkbox")).toHaveLength(0));
+  expect(document.activeElement!.textContent).toBe("Đủ đồ rồi, đi thôi!");
 });
 
 it("adds to a group, makes a new one, and brings back what was taken out", async () => {

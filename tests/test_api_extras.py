@@ -139,6 +139,8 @@ def test_times_on_one_day(api):
 def test_vnd_is_accepted_on_every_trip(api):
 	trip_id = api.trip()
 	assert api.add(trip_id, {"kind": "expense", "title": "Taxi", "amount": 200000, "currency": "VND"}).status_code == 201
+	on_day = api.add(trip_id, {"kind": "expense", "title": "Taxi", "amount": 200000, "start_date": "2027-01-11"})
+	assert on_day.json()["items"][0]["start_date"] == "2027-01-11"
 
 
 def test_packing_list_in_one_go_and_the_limit(api):

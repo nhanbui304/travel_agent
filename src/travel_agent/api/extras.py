@@ -71,6 +71,8 @@ class Visit(_Booking):
 
 class Expense(_Priced):
 	kind: Literal["expense"]
+	# Without one it is for the whole trip.
+	start_date: date | None = None
 	amount: Annotated[Decimal, Field(ge=0, le=1_000_000_000, decimal_places=2)]
 
 

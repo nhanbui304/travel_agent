@@ -40,6 +40,14 @@
 .desk-empty { max-width: 34ch; font: 600 1.25rem/1.3 var(--sign-font); text-wrap: balance }
 .desk section { margin-top: 10px; }
 .desk section > ul { display: grid; gap: 8px; margin-top: 8px; }
+/* Kinds, days or groups next to each other. In the narrow panel it is one column. */
+.desk-columns { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); align-items: start; gap: 20px 24px; }
+.desk-columns > section { min-width: 0; margin-top: 0; }
+.bookings h2 { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; }
+.bookings h2 svg { color: var(--sign); }
+.desk.bookings h2 span { margin-left: 0; }
+.pack-top { display: grid; gap: 10px; max-width: 520px; }
+.pack-top .pack-road { margin-top: 0; }
 .desk-ways { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .desk-ways button { display: flex; align-items: center; justify-content: center; gap: 9px; min-height: 52px; padding: 6px 12px; border: 0; border-radius: 9px; background: var(--sign); box-shadow: inset 0 0 0 2px var(--sign), inset 0 0 0 3.5px #fff; color: #fff; font: 700 1.25rem/1.1 var(--sign-font); }
 .desk-ways button:hover { background: var(--sign-deep); box-shadow: inset 0 0 0 2px var(--sign-deep), inset 0 0 0 3.5px #fff; }
@@ -54,6 +62,8 @@
 .booking-name { display: grid; flex: 1; min-width: 0; color: var(--soft); font-size: .9375rem; line-height: 1.35; overflow-wrap: anywhere; }
 .booking-name strong { color: var(--ink); font: 700 1.125rem/1.2 var(--sign-font) }
 .booking-pending { color: var(--warn); font-weight: 600; }
+.booking-done { color: var(--good); font-weight: 600; }
+.booking-price { color: var(--ink); font-weight: 500; }
 /* A number plate, which is what a code is to read out at the desk. */
 .booking-code { flex: 0 1 auto; max-width: 42%; padding: 4px 8px 3px; border: 1.5px solid var(--ink); border-radius: 5px; background: #fff; font: 700 1.1875rem/1.1 var(--sign-font); letter-spacing: .04em; overflow-wrap: anywhere; }
 .booking-more { display: grid; gap: 4px; padding: 0 12px 12px 62px; font-size: .9375rem; }
@@ -110,28 +120,63 @@
 .flight-chosen { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; padding: 10px 12px; border-radius: 8px; background: #E0EAF2; font-size: .9375rem; }
 
 /* Costs */
-.costs-top { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: 10px 16px; }
+.costs { container-type: inline-size; }
+.costs-page { display: grid; gap: 24px; }
+.costs-side { display: grid; align-content: start; gap: 14px; }
+.desk .costs-side { margin-top: 0; }
 .costs-main { font-size: 1rem; }
 .costs-main b { display: block; font: 700 2.125rem/1.1 var(--sign-font) }
 .costs-main + p { margin-top: 2px; color: var(--soft); font-size: .9375rem; }
-.people { display: flex; align-items: center; border-radius: 9px; background: #fff; box-shadow: inset 0 0 0 1.5px var(--field); font-weight: 600; white-space: nowrap; }
+.people { display: flex; align-items: center; justify-self: start; border-radius: 9px; background: #fff; box-shadow: inset 0 0 0 1.5px var(--field); font-weight: 600; white-space: nowrap; }
 .people button { width: 44px; height: 44px; border: 0; border-radius: 9px; background: none; font: 600 1.625rem/1 var(--sign-font); }
 .people button:hover:enabled { background: var(--hover); }
 .people span { min-width: 72px; text-align: center; }
-.cost-parts { display: grid; gap: 20px; margin-top: 4px; }
-.cost-parts h2 { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 1.1875rem }
-.cost-parts h2 b { flex: none; }
-.cost-bar { display: block; height: 9px; margin: 6px 0 4px; border-radius: 5px; background: var(--line); overflow: hidden; }
+.cost-kinds h2 { font-size: 1.1875rem; }
+.desk .cost-kinds ul { display: grid; gap: 10px; margin-top: 8px; }
+.cost-kinds li { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
+.cost-bar { flex: 1 0 100%; height: 9px; border-radius: 5px; background: var(--line); overflow: hidden; }
 .cost-bar span { display: block; height: 100%; min-width: 6px; border-radius: 5px; background: repeating-linear-gradient(90deg, #fff 0 9px, transparent 9px 18px) left / 100% 2px no-repeat, var(--asphalt); }
-.cost-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: calc(100% + 16px); min-height: 40px; margin: 0 -8px; padding: 4px 8px; border: 0; border-radius: 6px; background: none; font-size: .9375rem; text-align: left; }
-.cost-line:hover { background: var(--hover); }
-.cost-line > :first-child { min-width: 0; overflow-wrap: anywhere; }
-.cost-line > :last-child { flex: none; font-weight: 600; text-align: right; }
-.cost-line small { display: block; color: var(--soft); font-size: .875rem; font-weight: 400; }
-.costs > .quiet { justify-self: start; }
+.cost-missing { color: var(--warn); font-weight: 500; }
+
+.cost-days { display: grid; gap: 20px; min-width: 0; }
+.cost-days > .quiet { justify-self: start; }
+.cost-table { width: 100%; border-spacing: 0; border-radius: 12px; background: #fff; box-shadow: 0 0 0 1px var(--line); font-size: 1rem; }
+.cost-table caption { padding: 0 2px 8px; color: var(--day); font: 700 1.3125rem/1.2 var(--sign-font); text-align: left; }
+.cost-table caption span { margin-left: 10px; color: var(--soft); font: 400 .9375rem/1.3 var(--font), sans-serif; }
+.cost-table :is(th, td) { padding: 4px 16px; font-weight: 400; text-align: left; }
+.cost-table tr > * { border-top: 1px solid var(--line); }
+.cost-table thead tr > * { padding-block: 9px 7px; border-top: 0; color: var(--soft); font-size: .875rem; font-weight: 500; }
+.cost-table .cost-kind { width: 150px; color: var(--soft); }
+.cost-table .cost-sum { width: 170px; text-align: right; white-space: nowrap; }
+.cost-table tbody .cost-sum { font-weight: 600; }
+.cost-table tbody .is-group { font-weight: 400; }
+.cost-table tbody .is-unknown { color: var(--warn); font-weight: 500; }
+.cost-table tbody tr:hover { background: var(--hover); }
+.cost-table tbody tr:has(.expense-form):hover { background: none; }
+.cost-table tfoot tr > * { padding-block: 11px; border-top: 2px solid var(--day); font-weight: 700; }
+.cost-table tfoot small { display: block; color: var(--warn); font-size: .875rem; font-weight: 500; }
+.cost-name { display: inline-flex; align-items: baseline; gap: 14px; min-height: 40px; max-width: 100%; padding: 8px 0; border: 0; border-radius: 6px; background: none; text-align: left; overflow-wrap: anywhere; }
+.cost-name:hover span { text-decoration: underline; text-underline-offset: 3px; }
+.cost-name time { flex: none; min-width: 2.9em; color: var(--soft); }
+.cost-booked { display: inline-block; margin-left: 10px; padding: 1px 8px; border-radius: 6px; background: var(--good); color: #fff; font-size: .8125rem; font-weight: 600; white-space: nowrap; }
+.cost-booked.is-pending { background: #fff; box-shadow: inset 0 0 0 1.5px var(--field); color: var(--ink); }
+/* Beside the days where there is room, above them where there is not. */
+@container (min-width: 900px) {
+  .costs-page { grid-template-columns: minmax(0, 1fr) minmax(250px, 300px); gap: 40px; }
+  .costs-side { position: sticky; top: 0; grid-column: 2; }
+  .cost-days { grid-row: 1; grid-column: 1; }
+}
+@container (min-width: 600px) and (max-width: 899px) {
+  .costs-side { grid-template-columns: 1fr 1fr; column-gap: 40px; }
+  .cost-kinds { grid-row: 1 / span 4; grid-column: 2; }
+}
+@container (max-width: 599px) {
+  .cost-table .cost-kind, .cost-table .is-group { display: none; }
+  .cost-table :is(th, td) { padding-inline: 12px; }
+  .cost-table .cost-sum { width: 1%; }
+  .cost-booked { margin-left: 0; }
+}
 .expense-form { padding: 14px; border-radius: 12px; background: #fff; }
-.cost-missing { font-size: .9375rem; line-height: 1.7; }
-.cost-missing .link { text-align: left; }
 
 /* Packing list */
 .packing h2:focus { outline: 0; }
@@ -187,6 +232,20 @@
 .option-actions { position: relative; z-index: 1; display: flex; gap: 4px }
 .option .option-actions .quiet { min-height: 32px; padding: 2px 10px; border-radius: 9px; font-size: .8125rem }
 
+/* Bookings, costs and the packing list lie over the map. Not on a phone, where the sheet does that already. */
+@media (min-width: 821px), (min-width: 600px) and (max-height: 520px) {
+  .trip[data-wide] .trip-side { z-index: 7; width: calc(100vw - 2 * var(--gap)); animation: widen .3s var(--settle); }
+  /* Still there, so the map is where it was afterwards. */
+  .trip[data-wide] :is(.map, .map-view, .map-tools, .map-back, .kind-filter, .panel-edge, .extras, .extras-open, .feedback:not(:has(.is-problem))) { visibility: hidden; }
+  .trip[data-wide] .trip-head > * { max-width: calc(var(--side) - var(--gap) - 32px); }
+  .trip[data-wide] .trip-list { padding: 18px 16px 84px; }
+  .trip[data-wide] .desk { width: 100%; max-width: 1400px; font-size: 1rem; }
+  .trip[data-wide] :is(.finder, .booking-form) { max-width: 640px; }
+  .trip[data-wide] .desk-ways { display: flex; flex-wrap: wrap; }
+  .trip[data-wide] .desk-ways button { min-height: 46px; padding-inline: 18px; }
+}
+@keyframes widen { from { clip-path: inset(0 calc(100% - var(--side) + var(--gap)) 0 0 round 18px); } to { clip-path: inset(0 round 18px); } }
+
 /* No room for the words next to the button on the right. */
 @media (hover: hover) {
   .pack-list button { opacity: 0; }
@@ -217,8 +276,7 @@
   /* At the end of the list: the bottom of the screen is for the map and the assistant. */
   .trip-total { position: static; margin: 0 -12px; background: none; padding: 6px 16px; }
   .desk .link { min-height: 44px; }
-  .cost-missing .link { min-height: 0; }
-  .choices button, .cost-line { min-height: 44px; }
+  .choices button, .cost-name { min-height: 44px; }
   .booking-more { padding-left: 12px; }
   .flight-end .solid { flex: 1 0 100%; }
 }

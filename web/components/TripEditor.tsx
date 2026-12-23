@@ -180,6 +180,8 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
   const bookings = useMemo(() => (ready ? placeBookings(trip, extras.items) : undefined), [ready, trip, extras.items]);
   const cost = useMemo(() => (ready ? tripCost(trip, extras.items, extras.people) : undefined), [ready, trip, extras.items, extras.people]);
   const finding = part === "bookings" && desk.at === "stays";
+  /** These parts lie over the map, except where a room is weighed by where it is. */
+  const wide = keepsExtras && part !== "plan" && !finding;
   const sides = useMemo<SidePin[]>(() => {
     const at = <T extends { lat?: number; lon?: number }>(place: T, pin: (place: T) => Omit<SidePin, "lat" | "lon">) =>
       place.lat !== undefined && place.lon !== undefined ? [{ ...pin(place), lat: place.lat, lon: place.lon }] : [];
@@ -554,6 +556,7 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
   return (
     <main
       className="trip"
+      data-wide={wide || undefined}
       {...sheet.root}
       style={
         {
@@ -705,7 +708,7 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
               </div>
             )}
             {ready && part === "costs" && (
-              <Costs trip={trip} extras={extras} onGoToDay={selectDay} onGoToStop={goToStop} onOpenBooking={openBooking} />
+              <Costs trip={trip} extras={extras} onGoToStop={goToStop} onOpenBooking={openBooking} />
             )}
             {ready && part === "packing" && <Packing trip={trip} extras={extras} weather={weather} />}
             {/* A new key for each day, so the list comes in again while the camera flies. */}

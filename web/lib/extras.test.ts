@@ -30,11 +30,24 @@ it("groups bookings by date, with the undated ones last", () => {
     item("flight", { title: "VN655", start_date: "2027-01-04" }),
     item("expense"),
     item("packing"),
-  ]);
+  ], "day");
   expect(groups.map(({ title, note, items }) => [title, note, items.map((i) => i.title)])).toEqual([
     ["Thứ Hai, 4/1", "Ngoài ngày của chuyến", ["VN655"]],
     ["Ngày 2, Thứ Tư, 6/1", undefined, ["Sáng", "Tối"]],
     ["Chưa có ngày", undefined, ["Sim"]],
+  ]);
+});
+
+it("groups bookings by kind, in the order of a trip and then by date", () => {
+  const groups = groupBookings(three, [
+    item("ticket", { title: "Vịnh" }),
+    item("flight", { title: "Về", start_date: "2027-01-07" }),
+    item("flight", { title: "Đi", start_date: "2027-01-05" }),
+    item("expense"),
+  ], "kind");
+  expect(groups.map(({ title, kind, items }) => [title, kind, items.map((i) => i.title)])).toEqual([
+    ["Máy bay", "flight", ["Đi", "Về"]],
+    ["Vé tham quan", "ticket", ["Vịnh"]],
   ]);
 });
 
@@ -102,14 +115,19 @@ it("adds up what one person pays", () => {
     ],
     2,
   );
-  expect(cost.parts.map(({ name, sum }) => [name, sum])).toEqual([
-    ["Các điểm trong lịch", { SGD: 23 }],
-    ["Đi lại", { VND: 2_000_000 }],
+  expect(cost.kinds.map(({ name, sum }) => [name, sum])).toEqual([
     ["Chỗ ở", { SGD: 150 }],
-    ["Khoản khác", { VND: 100_000 }],
+    ["Đi lại", { VND: 2_000_000 }],
+    ["Tham quan", { SGD: 23 }],
+    ["Khác", { VND: 100_000 }],
+  ]);
+  expect(cost.tables.map(({ day, sum, missing }) => [day, sum, missing])).toEqual([
+    [1, { SGD: 23 }, 0],
+    [2, {}, 1],
+    [undefined, { SGD: 150, VND: 2_100_000 }, 1],
   ]);
   expect(cost.total).toEqual({ SGD: 173, VND: 2_100_000 });
-  expect(cost.missing.map(({ name, stop: isStop }) => [name, isStop])).toEqual([["Điểm c", true], ["Vịnh", false]]);
+  expect(cost.missing).toBe(2);
   // 173 × 20.000 + 2.100.000
   expect(roughly(cost.total, priced.money)).toBe("~5.560.000đ");
   expect(roughly(times(cost.total, 2), priced.money)).toBe("~11.120.000đ");
@@ -123,9 +141,32 @@ it("counts a booked stop once", () => {
   // No price on the booking: the guess for the stop stays, and nothing is missing twice.
   const open = tripCost(priced, [{ ...booked, amount: undefined }, item("ticket", { stop_id: "c" })], 2);
   expect(open.total).toEqual({ SGD: 23 });
-  expect(open.missing.map(({ name }) => name)).toEqual(["Điểm c"]);
+  expect(open.missing).toBe(1);
+  expect(open.tables[0].rows[0]).toMatchObject({ stop: "a", name: "Điểm a", sum: { SGD: 15 }, item: { kind: "meal" } });
   // The stop was taken out of the plan, the booking still costs money.
   expect(tripCost(priced, [{ ...booked, stop_id: "gone" }], 1).total).toEqual({ SGD: 83 });
+});
+
+it("puts each cost in the day it is for", () => {
+  const { tables } = tripCost(
+    priced,
+    [
+      item("flight", { title: "VN655", start_date: "2027-01-05", start_time: "10:30", amount: 100, currency: "SGD" }),
+      item("ticket", { title: "Hôm trước", start_date: "2027-01-04", amount: 10, currency: "SGD" }),
+      item("stay", { title: "Gracery", start_date: "2027-01-05", amount: 10, currency: "SGD" }),
+      item("expense", { title: "Taxi", start_date: "2027-01-06", amount: 10, currency: "SGD" }),
+      item("meal", { title: "Bàn trưa", stop_id: "b", amount: 40, currency: "SGD" }),
+      item("meal", { title: "Phòng riêng", stop_id: "b", amount: 6, currency: "SGD" }),
+    ],
+    1,
+  );
+  expect(tables.map(({ day, rows }) => [day, rows.map(({ name }) => name)])).toEqual([
+    [1, ["Điểm a", "VN655", "Bàn trưa", "Phòng riêng", "Điểm free"]],
+    [2, ["Điểm c", "Taxi"]],
+    [undefined, ["Hôm trước", "Gracery"]],
+  ]);
+  expect(tables[0].sum).toEqual({ SGD: 161 });
+  expect(tripCost(three, [], 1).tables.map(({ day }) => day)).toEqual([1, 2]);
 });
 
 it("keeps currencies apart without a rate, and knows when no price is known", () => {

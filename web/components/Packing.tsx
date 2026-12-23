@@ -44,6 +44,7 @@ export default function Packing({ trip, extras, weather }: Props) {
   /** Groups made here that have nothing in them yet. */
   const [empty, setEmpty] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
+  const [onlyLeft, setOnlyLeft] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
 
   const run = async (work: Promise<string | null>) => {
@@ -62,18 +63,33 @@ export default function Packing({ trip, extras, weather }: Props) {
     if (await run(remove(id))) setRemoved(draft);
   };
 
+  const tick = (thing: PackingItem, done: boolean) => {
+    // Its row goes away with the tick.
+    if (onlyLeft) heading.current?.focus();
+    run(change({ ...thing, done }));
+  };
+
   const known = byGroup(things);
   const groups = [...known, ...empty.filter((name) => !known.some(([other]) => other === name)).map((name): [string, PackingItem[]] => [name, []])];
+  const shown = onlyLeft ? groups.filter(([, inside]) => !inside.length || inside.some((thing) => !thing.done)) : groups;
 
   return (
     <div className="desk packing">
       {things.length > 0 ? (
-        <div>
+        <div className="pack-top">
           <h2 ref={heading} tabIndex={-1}>
             {left ? `Còn ${left} món chưa bỏ vào vali` : "Đủ đồ rồi, đi thôi!"}
           </h2>
           <div className="pack-road" role="progressbar" aria-label="Đồ đã xếp" aria-valuemin={0} aria-valuemax={things.length} aria-valuenow={things.length - left}>
             <span style={{ width: `${((things.length - left) / things.length) * 100}%` }} />
+          </div>
+          <div className="choices" role="group" aria-label="Hiện món nào">
+            <button type="button" aria-pressed={!onlyLeft} onClick={() => setOnlyLeft(false)}>
+              Tất cả
+            </button>
+            <button type="button" aria-pressed={onlyLeft} onClick={() => setOnlyLeft(true)}>
+              Chưa xếp
+            </button>
           </div>
         </div>
       ) : (
@@ -107,48 +123,50 @@ export default function Packing({ trip, extras, weather }: Props) {
           </button>
         </p>
       )}
-      {groups.map(([group, inside]) => (
-        <section key={group}>
-          <h3>
-            {group}
-            {inside.length > 0 && (
-              <span>
-                {inside.filter((thing) => thing.done).length}/{inside.length}
-              </span>
-            )}
-          </h3>
-          <ul className="pack-list">
-            {inside.map((thing) => (
-              <li key={thing.id}>
-                <label className={thing.done ? "is-done" : undefined}>
-                  <input type="checkbox" checked={Boolean(thing.done)} onChange={(event) => run(change({ ...thing, done: event.target.checked }))} />
-                  <span>{thing.title}</span>
-                </label>
-                <button type="button" aria-label={`Bỏ ${thing.title}`} onClick={() => take(thing)}>
-                  <Close />
-                </button>
-              </li>
-            ))}
-          </ul>
+      <div className="desk-columns">
+        {shown.map(([group, inside]) => (
+          <section key={group}>
+            <h3>
+              {group}
+              {inside.length > 0 && (
+                <span>
+                  {inside.filter((thing) => thing.done).length}/{inside.length}
+                </span>
+              )}
+            </h3>
+            <ul className="pack-list">
+              {inside.filter((thing) => !onlyLeft || !thing.done).map((thing) => (
+                <li key={thing.id}>
+                  <label className={thing.done ? "is-done" : undefined}>
+                    <input type="checkbox" checked={Boolean(thing.done)} onChange={(event) => tick(thing, event.target.checked)} />
+                    <span>{thing.title}</span>
+                  </label>
+                  <button type="button" aria-label={`Bỏ ${thing.title}`} onClick={() => take(thing)}>
+                    <Close />
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <AddThing
+              label={`Thêm vào ${group}`}
+              placeholder="Thêm món"
+              onAdd={(title) => run(add([{ kind: "packing", title, ...(group !== NO_GROUP && { group }), done: false }]))}
+            />
+          </section>
+        ))}
+        {things.length === 0 && empty.length === 0 ? (
+          <AddThing label="Thêm món đầu tiên" placeholder="Hoặc tự ghi món đầu tiên" onAdd={(title) => run(add([{ kind: "packing", title, done: false }]))} />
+        ) : (
           <AddThing
-            label={`Thêm vào ${group}`}
-            placeholder="Thêm món"
-            onAdd={(title) => run(add([{ kind: "packing", title, ...(group !== NO_GROUP && { group }), done: false }]))}
+            label="Tên nhóm mới"
+            placeholder="Thêm nhóm, ví dụ Đồ cho bé"
+            onAdd={async (title) => {
+              setEmpty((names) => [...new Set([...names, title.slice(0, 60)])]);
+              return true;
+            }}
           />
-        </section>
-      ))}
-      {things.length === 0 && empty.length === 0 ? (
-        <AddThing label="Thêm món đầu tiên" placeholder="Hoặc tự ghi món đầu tiên" onAdd={(title) => run(add([{ kind: "packing", title, done: false }]))} />
-      ) : (
-        <AddThing
-          label="Tên nhóm mới"
-          placeholder="Thêm nhóm, ví dụ Đồ cho bé"
-          onAdd={async (title) => {
-            setEmpty((names) => [...new Set([...names, title.slice(0, 60)])]);
-            return true;
-          }}
-        />
-      )}
+        )}
+      </div>
     </div>
   );
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { BOOKING_KINDS, exactPrice, groupBookings, isBooking, isJourney, shortDate, type BookingKind, type Draft, type Extra } from "@/lib/extras";
+import { BOOKING_KINDS, exactPrice, groupBookings, isJourney, shortDate, type BookingKind, type BookingsBy, type Draft, type Extra } from "@/lib/extras";
 import { type StayFound } from "@/lib/travelSearch";
 import type { Trip } from "@/lib/trip";
 import type { Extras } from "@/lib/useExtras";
@@ -29,9 +29,19 @@ type Props = {
   onGoToStop: (id: string) => void;
 };
 
-/** "5/1, 23:30 đến 6/1, 02:10" */
-function whenOf(item: Extra): string {
-  const start = item.start_time ?? "";
+const BY: Record<BookingsBy, string> = { kind: "Theo loại", day: "Theo ngày" };
+const BY_KEY = "bookings-by";
+function readBy(): BookingsBy {
+  try {
+    return localStorage.getItem(BY_KEY) === "day" ? "day" : "kind";
+  } catch {
+    return "kind";
+  }
+}
+
+/** "5/1, 23:30 đến 02:10 ngày 6/1". Without the first date where that stands above it. */
+function whenOf(item: Extra, dated: boolean): string {
+  const start = [dated && item.start_date && shortDate(item.start_date), item.start_time].filter(Boolean).join(", ");
   if (item.kind === "stay") {
     return [
       item.start_date && `Nhận phòng ${[item.start_time, shortDate(item.start_date)].filter(Boolean).join(" ngày ")}`,
@@ -46,9 +56,10 @@ function whenOf(item: Extra): string {
 
 const routeOf = (item: Extra) => [item.from_place, item.to_place].filter(Boolean).join(" đến ");
 
-function Row({ trip, item, open, onToggle, onEdit, onRemove, onGoToStop }: {
+function Row({ trip, item, dated, open, onToggle, onEdit, onRemove, onGoToStop }: {
   trip: Trip;
   item: Extra & { kind: BookingKind };
+  dated: boolean;
   open: boolean;
   onToggle: () => void;
   onEdit: () => void;
@@ -64,7 +75,8 @@ function Row({ trip, item, open, onToggle, onEdit, onRemove, onGoToStop }: {
     if (open) row.current?.scrollIntoView?.({ block: "nearest" });
   }, [open]);
   const stop = trip.days.flatMap((day) => day.activities).find((other) => other.id === item.stop_id);
-  const more = [isJourney(item.kind) ? routeOf(item) : undefined, whenOf(item)].filter(Boolean).join(", ");
+  const place = isJourney(item.kind) ? routeOf(item) : item.address;
+  const when = whenOf(item, dated);
   return (
     <li ref={row} className={`booking${open ? " is-open" : ""}${item.pending ? " is-pending" : ""}`}>
       <button type="button" className="booking-head" aria-expanded={open} onClick={onToggle}>
@@ -74,28 +86,20 @@ function Row({ trip, item, open, onToggle, onEdit, onRemove, onGoToStop }: {
         </span>
         <span className="booking-name">
           <strong>{item.title}</strong>
-          {more && <span>{more}</span>}
-          {item.pending && <span className="booking-pending">Chưa đặt</span>}
+          {place && <span>{place}</span>}
+          {when && <span>{when}</span>}
+          {item.amount !== undefined && (
+            <span className="booking-price">
+              {exactPrice(item.amount, item.currency)} {item.per_person ? "mỗi người" : "cả nhóm"}
+            </span>
+          )}
+          <span className={item.pending ? "booking-pending" : "booking-done"}>{item.pending ? "Chưa đặt" : "Đã đặt"}</span>
         </span>
         {item.code && <span className="booking-code">{item.code}</span>}
       </button>
       {open && (
         <div className="booking-more">
           <dl>
-            {item.address && (
-              <div>
-                <dt>Địa chỉ</dt>
-                <dd>{item.address}</dd>
-              </div>
-            )}
-            {item.amount !== undefined && (
-              <div>
-                <dt>Giá</dt>
-                <dd>
-                  {exactPrice(item.amount, item.currency)} {item.per_person ? "mỗi người" : "cả nhóm"}
-                </dd>
-              </div>
-            )}
             {stop && (
               <div>
                 <dt>Trong lịch</dt>
@@ -171,6 +175,15 @@ function Row({ trip, item, open, onToggle, onEdit, onRemove, onGoToStop }: {
 
 export default function Bookings({ trip, extras, desk, onDesk, onStays, hotStay, onHotStay, onGoToStop }: Props) {
   const { items, people, add, change, remove } = extras;
+  const [by, setBy] = useState(readBy);
+  const groupBy = (next: BookingsBy) => {
+    setBy(next);
+    try {
+      localStorage.setItem(BY_KEY, next);
+    } catch {
+      // Then it is only for this visit.
+    }
+  };
   const keep = async (drafts: Draft[]) => {
     const problem = await add(drafts);
     if (!problem) onDesk({ at: "list" });
@@ -200,9 +213,9 @@ export default function Bookings({ trip, extras, desk, onDesk, onStays, hotStay,
   }
   if (desk.at === "flights") return <FlightFinder trip={trip} people={people} onKeep={keep} onBack={back} />;
 
-  const groups = groupBookings(trip, items);
+  const groups = groupBookings(trip, items, by);
   return (
-    <div className="desk">
+    <div className="desk bookings">
       {groups.length === 0 && (
         <p className="desk-empty">Vé máy bay, khách sạn, bàn ăn đã đặt để chung một chỗ, lúc đi khỏi lục lại email.</p>
       )}
@@ -219,28 +232,41 @@ export default function Bookings({ trip, extras, desk, onDesk, onStays, hotStay,
           Đã đặt rồi, tự ghi vào
         </button>
       </div>
-      {groups.map((group) => (
-        <section key={group.key} style={{ "--day": group.color } as React.CSSProperties}>
-          <h2 className={group.color ? "has-day" : undefined}>
-            {group.title}
-            {group.note && <span>{group.note}</span>}
-          </h2>
-          <ul>
-            {group.items.filter(isBooking).map((item) => (
-              <Row
-                key={item.id}
-                trip={trip}
-                item={item}
-                open={desk.open === item.id}
-                onToggle={() => onDesk({ at: "list", open: desk.open === item.id ? undefined : item.id })}
-                onEdit={() => onDesk({ at: "form", start: item, id: item.id })}
-                onRemove={() => remove(item.id)}
-                onGoToStop={onGoToStop}
-              />
-            ))}
-          </ul>
-        </section>
-      ))}
+      {groups.length > 0 && (
+        <div className="choices" role="group" aria-label="Chia đặt chỗ">
+          {(Object.keys(BY) as BookingsBy[]).map((key) => (
+            <button key={key} type="button" aria-pressed={by === key} onClick={() => groupBy(key)}>
+              {BY[key]}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="desk-columns">
+        {groups.map((group) => (
+          <section key={group.key} style={{ "--day": group.color } as React.CSSProperties}>
+            <h2 className={group.color ? "has-day" : undefined}>
+              {group.kind && <Icon of={group.kind} />}
+              {group.title}
+              <span>{group.note ?? group.items.length}</span>
+            </h2>
+            <ul>
+              {group.items.map((item) => (
+                <Row
+                  key={item.id}
+                  trip={trip}
+                  item={item}
+                  dated={by === "kind"}
+                  open={desk.open === item.id}
+                  onToggle={() => onDesk({ at: "list", open: desk.open === item.id ? undefined : item.id })}
+                  onEdit={() => onDesk({ at: "form", start: item, id: item.id })}
+                  onRemove={() => remove(item.id)}
+                  onGoToStop={onGoToStop}
+                />
+              ))}
+            </ul>
+          </section>
+        ))}
+      </div>
     </div>
   );
 }

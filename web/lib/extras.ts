@@ -1,5 +1,6 @@
 import { call, type Answer } from "./api";
 import type { Money } from "./money";
+import { kindOf } from "./spots";
 import { dayColor, formatDayDate, placeName, type Activity, type Trip } from "./trip";
 
 export type BookingKind = "flight" | "ride" | "stay" | "meal" | "ticket" | "other";
@@ -84,10 +85,17 @@ export const shortDate = (date: string) => {
 const order = (a: Extra, b: Extra) =>
   (a.start_date ?? "9999").localeCompare(b.start_date ?? "9999") || (a.start_time ?? "").localeCompare(b.start_time ?? "");
 
-export type BookingGroup = { key: string; title: string; note?: string; color?: string; items: Extra[] };
+export type BookingsBy = "kind" | "day";
+export type BookingGroup = { key: string; title: string; kind?: BookingKind; note?: string; color?: string; items: (Extra & { kind: BookingKind })[] };
 
-/** The bookings by the date they start, those without one last. */
-export function groupBookings(trip: Trip, items: Extra[]): BookingGroup[] {
+/** The bookings by what they are, or by the date they start with those without one last. */
+export function groupBookings(trip: Trip, items: Extra[], by: BookingsBy): BookingGroup[] {
+  if (by === "kind") {
+    const sorted = items.filter(isBooking).sort(order);
+    return (Object.keys(BOOKING_KINDS) as BookingKind[])
+      .map((kind) => ({ key: kind, kind, title: BOOKING_KINDS[kind], items: sorted.filter((item) => item.kind === kind) }))
+      .filter((group) => group.items.length > 0);
+  }
   const groups = new Map<string, BookingGroup>();
   for (const item of items.filter(isBooking).sort(order)) {
     const date = item.start_date;
@@ -164,17 +172,34 @@ export function placeBookings(trip: Trip, items: Extra[]): { days: Record<number
 
 /** Amounts by currency. Added up only where the rate is known. */
 export type Sum = Record<string, number>;
-export type CostLine = { id: string; /** A day of the trip rather than a booking. */ day?: number; name: string; sum: Sum };
-export type CostPart = { key: string; name: string; sum: Sum; lines: CostLine[] };
-export type Missing = { id: string; name: string; stop: boolean };
-export type Cost = { /** Everything per person. */ total: Sum; parts: CostPart[]; missing: Missing[]; known: boolean };
+export type CostKind = "food" | "visit" | "move" | "stay" | "other";
+export const COST_KINDS: Record<CostKind, string> = { food: "Ăn uống", visit: "Tham quan", move: "Đi lại", stay: "Chỗ ở", other: "Khác" };
+export type CostRow = {
+  id: string;
+  kind: CostKind;
+  name: string;
+  time?: string;
+  /** The stop of the plan it is for. */
+  stop?: string;
+  /** The booking or the added cost. For a stop it may have no price, and `sum` is then the guess for the stop. */
+  item?: Extra;
+  /** Per person; undefined while no price is known. */
+  sum?: Sum;
+};
+/** One day, or without `day` what belongs to the whole trip. */
+export type CostTable = { day?: number; rows: CostRow[]; sum: Sum; /** Rows without a price. */ missing: number };
+export type Cost = {
+  /** Everything per person. */
+  total: Sum;
+  tables: CostTable[];
+  /** The biggest first, where they can be compared. */
+  kinds: { key: CostKind; name: string; sum: Sum }[];
+  missing: number;
+  known: boolean;
+};
 
-const PARTS: { key: string; name: string; kinds: Kind[] }[] = [
-  { key: "move", name: "Đi lại", kinds: ["flight", "ride"] },
-  { key: "stay", name: "Chỗ ở", kinds: ["stay"] },
-  { key: "visit", name: "Nhà hàng và vé", kinds: ["meal", "ticket", "other"] },
-  { key: "expense", name: "Khoản khác", kinds: ["expense"] },
-];
+const STOP_KINDS: Partial<Record<ReturnType<typeof kindOf>, CostKind>> = { food: "food", cafe: "food", stay: "stay" };
+const ITEM_KINDS: Partial<Record<Kind, CostKind>> = { flight: "move", ride: "move", stay: "stay", meal: "food", ticket: "visit" };
 
 const add = (sum: Sum, more: Sum) => {
   for (const [currency, amount] of Object.entries(more)) sum[currency] = (sum[currency] ?? 0) + amount;
@@ -182,54 +207,58 @@ const add = (sum: Sum, more: Sum) => {
 
 /** What the trip is expected to cost one person. */
 export function tripCost(trip: Trip, items: Extra[], people: number): Cost {
-  const total: Sum = {};
-  const missing: Missing[] = [];
-  let known = false;
-  // The booking says what the place really costs, so its stop does not count again.
-  const paid = new Set(items.flatMap((item) => (item.stop_id && item.amount !== undefined ? [item.stop_id] : [])));
-  const priced = new Set<string>();
+  const costs = items.filter((item) => item.kind !== "packing").sort(order);
+  const priceOf = ({ amount, currency, per_person }: Extra): Sum | undefined =>
+    amount === undefined ? undefined : { [currency ?? "VND"]: per_person ? amount : amount / people };
+  const rowOf = (item: Extra): CostRow => ({ id: item.id, kind: ITEM_KINDS[item.kind] ?? "other", name: item.title, time: item.start_time, item, sum: priceOf(item) });
 
-  const stops: CostPart = { key: "stops", name: "Các điểm trong lịch", sum: {}, lines: [] };
-  for (const day of trip.days) {
-    const sum: Sum = {};
-    let any = false;
-    for (const stop of day.activities) {
-      if (paid.has(stop.id)) continue;
-      const { price_min: min, price_max: max } = stop;
-      if (min === undefined && max === undefined) {
-        missing.push({ id: stop.id, name: placeName(stop), stop: true });
-        continue;
-      }
-      any = true;
-      priced.add(stop.id);
-      add(sum, { [trip.money.currency]: ((min ?? max!) + (max ?? min!)) / 2 });
+  const rowsOf = (stop: Activity): CostRow[] => {
+    const booked = costs.filter((item) => item.stop_id === stop.id);
+    // A booking says what the place really costs, so the guess for its stop does not count as well.
+    const paid = booked.filter((item) => item.amount !== undefined);
+    const row = { kind: STOP_KINDS[kindOf(stop)] ?? "visit", time: stop.start_time, stop: stop.id };
+    if (paid.length) return paid.map((item) => ({ ...rowOf(item), ...row, name: paid.length > 1 ? item.title : placeName(stop) }));
+    const { price_min: min, price_max: max } = stop;
+    const known = min !== undefined || max !== undefined;
+    return [{ ...row, id: stop.id, name: placeName(stop), item: booked[0], ...(known && { sum: { [trip.money.currency]: ((min ?? max!) + (max ?? min!)) / 2 } }) }];
+  };
+
+  const stops = new Set(trip.days.flatMap((day) => day.activities.map((stop) => stop.id)));
+  const loose = costs.filter((item) => !item.stop_id || !stops.has(item.stop_id));
+  // A room is for several nights, so it is not part of one day.
+  const dayOf = (item: Extra) => (item.kind === "stay" ? undefined : dayOfDate(trip, item.start_date));
+
+  const tables: CostTable[] = trip.days.map((day) => {
+    const rows = day.activities.flatMap(rowsOf);
+    for (const item of loose.filter((other) => dayOf(other) === day.day_number)) {
+      const next = item.start_time ? rows.findIndex((row) => row.time && row.time > item.start_time!) : -1;
+      rows.splice(next < 0 ? rows.length : next, 0, rowOf(item));
     }
-    if (!any) continue;
-    known = true;
-    stops.lines.push({ id: `day-${day.day_number}`, day: day.day_number, name: `Ngày ${day.day_number}`, sum });
-    add(stops.sum, sum);
-  }
+    return { day: day.day_number, rows, sum: {}, missing: 0 };
+  });
+  tables.push({ rows: loose.filter((item) => dayOf(item) === undefined).map(rowOf), sum: {}, missing: 0 });
 
-  const parts = PARTS.map(({ key, name, kinds }) => {
-    const part: CostPart = { key, name, sum: {}, lines: [] };
-    for (const item of items.filter((other) => kinds.includes(other.kind)).sort(order)) {
-      if (item.amount === undefined) {
-        // Its stop has a price, or is named already.
-        if (!item.stop_id || !trip.days.some((day) => day.activities.some((stop) => stop.id === item.stop_id))) {
-          missing.push({ id: item.id, name: item.title, stop: false });
-        }
+  const total: Sum = {};
+  const byKind = new Map<CostKind, Sum>();
+  let missing = 0;
+  let known = false;
+  for (const table of tables) {
+    for (const { kind, sum } of table.rows) {
+      if (!sum) {
+        table.missing++;
+        missing++;
         continue;
       }
       known = true;
-      const sum = { [item.currency ?? "VND"]: item.per_person ? item.amount : item.amount / people };
-      part.lines.push({ id: item.id, name: item.title, sum });
-      add(part.sum, sum);
+      if (!byKind.has(kind)) byKind.set(kind, {});
+      for (const whole of [table.sum, total, byKind.get(kind)!]) add(whole, sum);
     }
-    return part;
-  });
-  const all = [stops, ...parts].filter((part) => part.lines.length > 0);
-  for (const part of all) add(total, part.sum);
-  return { total, parts: all, missing, known };
+  }
+  const kinds = (Object.keys(COST_KINDS) as CostKind[])
+    .filter((key) => byKind.has(key))
+    .map((key) => ({ key, name: COST_KINDS[key], sum: byKind.get(key)! }))
+    .sort((a, b) => (inDong(b.sum, trip.money) ?? 0) - (inDong(a.sum, trip.money) ?? 0));
+  return { total, tables: tables.filter((table) => table.rows.length > 0), kinds, missing, known };
 }
 
 export const times = (sum: Sum, by: number): Sum =>
@@ -255,15 +284,23 @@ const unit = (currency: string) => (currency === "VND" ? "đ" : ` ${currency}`);
 export const exactPrice = (amount: number, currency = "VND") => `${cents.format(amount)}${unit(currency)}`;
 
 /** Rounded, because it holds guesses: "~3.200.000đ", or "~200.000đ + 45 SGD" without a rate. */
-export function roughly(sum: Sum, money: Money): string {
+export function roughly(sum: Sum, money: Money, step = 10_000): string {
   const dong = inDong(sum, money);
-  const round = (amount: number) => (amount ? Math.max(10_000, Math.round(amount / 10_000) * 10_000) : 0);
+  const round = (amount: number) => (amount ? Math.max(step, Math.round(amount / step) * step) : 0);
   if (dong !== undefined) return `~${whole.format(round(dong))}đ`;
   return `~${Object.entries(sum)
     .filter(([, amount]) => amount)
     .sort(([a]) => (a === "VND" ? -1 : 1))
     .map(([currency, amount]) => (currency === "VND" ? `${whole.format(round(amount))}đ` : exactPrice(Math.ceil(amount), currency)))
     .join(" + ")}`;
+}
+
+/** One row of the costs. A price in dong that somebody typed in is not a guess. */
+export function rowPrice({ sum, item }: CostRow, by: number, money: Money): string {
+  if (!sum) return "Chưa rõ giá";
+  if (!Object.values(sum).some(Boolean)) return "Miễn phí";
+  const typed = item?.amount !== undefined && (item.currency ?? "VND") === "VND";
+  return typed ? exactPrice(Math.round(sum.VND * by)) : roughly(times(sum, by), money, 1000);
 }
 
 /** For a sign on the map: "1,5tr", "850k". */
