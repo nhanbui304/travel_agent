@@ -2,7 +2,15 @@ import { useEffect, useRef, useState } from "react";
 import type { Trip } from "./trip";
 
 export type Sky = "sun" | "fair" | "cloud" | "fog" | "rain" | "storm" | "snow";
-export type DayWeather = { min: number; max: number; rain: number | null; sky?: Sky };
+export type DayWeather = {
+  min: number;
+  max: number;
+  /** The chance of rain in the hour when it is most likely. */
+  rain: number | null;
+  sky?: Sky;
+  /** How much rain and when, where rain is likely. */
+  wet?: string;
+};
 type Spot = { day: number; date: string; lat: number; lon: number };
 
 const FORECAST_DAYS = 16;
@@ -34,6 +42,44 @@ export const SKY: Record<Sky, string> = {
 };
 const middle = (values: number[]) => values.sort((a, b) => a - b)[Math.floor(values.length / 2)];
 
+type Hour = { hour: number; mm: number; code?: number };
+type DayRain = { rain: number | null; /** In the whole day. */ mm?: number; /** Of the worst hour of the day. */ code?: number; hours: Hour[] };
+
+const PARTS: [name: string, alone: string, from: number, to: number][] = [
+  ["rạng sáng", "rạng sáng", 0, 5],
+  ["sáng", "buổi sáng", 5, 11],
+  ["chiều", "buổi chiều", 11, 18],
+  ["tối", "buổi tối", 18, 24],
+];
+
+function whenOf(hours: Hour[]): string | undefined {
+  const all = hours.reduce((sum, { mm }) => sum + mm, 0);
+  if (!all) return undefined;
+  const parts = PARTS.filter(([, , from, to]) => {
+    // What is given for an hour fell in the hour before it.
+    const fell = hours.filter(({ hour }) => Math.max(0, hour - 1) >= from && Math.max(0, hour - 1) < to);
+    return fell.reduce((sum, { mm }) => sum + mm, 0) >= all / 5;
+  });
+  if (parts.length > 2) return "rải rác cả ngày";
+  return parts.length === 1 ? parts[0][1] : parts.map(([name]) => name).join(" và ");
+}
+
+/** The code of a day is that of its worst hour, so a few drops would make it a rainy day. This looks at how much there is as well. */
+export function rainOf({ rain, mm, code, hours }: DayRain): Pick<DayWeather, "sky" | "wet"> {
+  const worst = skyOf(code);
+  const falls = worst === "rain" || worst === "storm" || worst === "snow";
+  const likely = rain === null ? falls : rain >= 50;
+  if (likely && (mm === undefined || mm >= 1)) {
+    const sky = falls ? worst : "rain";
+    if (mm === undefined) return { sky, wet: undefined };
+    const much = sky === "storm" ? "mưa dông" : sky === "snow" ? "có tuyết" : mm < 5 ? "mưa nhỏ" : mm <= 50 ? "mưa vừa" : "mưa to";
+    return { sky, wet: [much, whenOf(hours)].filter(Boolean).join(", ") };
+  }
+  const dry = hours.flatMap(({ hour, code: of }) => (hour >= 6 && hour < 18 && of !== undefined && of <= 48 ? [of] : []));
+  const sky = dry.length ? skyOf(middle(dry)) : falls ? "cloud" : worst;
+  return { sky, wet: likely ? "có thể lất phất" : undefined };
+}
+
 /** Where each day of the trip takes place, for the days that already have a forecast. */
 export function forecastSpots(trip: Trip, today: string): Spot[] {
   if (!trip.startDate) return [];
@@ -56,7 +102,8 @@ export async function loadForecast(spots: Spot[]): Promise<Record<number, DayWea
   const params = new URLSearchParams({
     latitude: spots.map((spot) => spot.lat).join(),
     longitude: spots.map((spot) => spot.lon).join(),
-    daily: "temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code",
+    daily: "temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,weather_code",
+    hourly: "precipitation,weather_code",
     timezone: "auto",
     forecast_days: String(FORECAST_DAYS),
   });
@@ -69,13 +116,22 @@ export async function loadForecast(spots: Spot[]): Promise<Record<number, DayWea
   const places = Array.isArray(body) ? body : [body];
   const found: Record<number, DayWeather> = {};
   spots.forEach((spot, index) => {
-    const daily = places[index]?.daily;
+    const { daily, hourly } = places[index] ?? {};
     const at = daily?.time?.indexOf(spot.date) ?? -1;
     const max = daily?.temperature_2m_max?.[at];
     const min = daily?.temperature_2m_min?.[at];
     if (typeof max !== "number" || typeof min !== "number") return;
-    const rain = daily.precipitation_probability_max?.[at];
-    found[spot.day] = { min: Math.round(min), max: Math.round(max), rain: typeof rain === "number" ? rain : null, sky: skyOf(daily.weather_code?.[at]) };
+    const number = (value: unknown) => (typeof value === "number" ? value : undefined);
+    const rain = number(daily.precipitation_probability_max?.[at]) ?? null;
+    const hours = ((hourly?.time ?? []) as string[]).flatMap((time, i) =>
+      time.startsWith(spot.date) ? [{ hour: Number(time.slice(11, 13)), mm: number(hourly.precipitation?.[i]) ?? 0, code: number(hourly.weather_code?.[i]) }] : [],
+    );
+    found[spot.day] = {
+      min: Math.round(min),
+      max: Math.round(max),
+      rain,
+      ...rainOf({ rain, mm: number(daily.precipitation_sum?.[at]), code: number(daily.weather_code?.[at]), hours }),
+    };
   });
   return found;
 }
@@ -103,5 +159,5 @@ export function useWeather(trip: Trip): Record<number, DayWeather> {
   return found;
 }
 
-export const formatWeather = ({ min, max, rain }: DayWeather) =>
-  `${min}–${max}°C${rain === null ? "" : `, khả năng mưa ${rain}%`}`;
+export const formatWeather = ({ min, max, rain, wet }: DayWeather) =>
+  [`${min}–${max}°C`, rain !== null && `, khả năng mưa ${rain}%`, wet && `${rain === null ? "," : ":"} ${wet}`].filter(Boolean).join("");

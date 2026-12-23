@@ -50,7 +50,7 @@ export default function WeatherPanel({ trip, weather, selected, onSelect }: Prop
         {open ? (
           <>
             <b>Thời tiết</b>
-            <span>khả năng mưa</span>
+            <span>khả năng mưa lúc cao nhất</span>
           </>
         ) : (
           <>
@@ -92,6 +92,11 @@ export default function WeatherPanel({ trip, weather, selected, onSelect }: Prop
             </li>
           ))}
         </ol>
+      )}
+      {open && (now.found.wet || now.found.rain !== null) && (
+        <p className="weather-note">
+          <b>Ngày {now.number}:</b> {now.found.wet ?? "ít khả năng mưa"}
+        </p>
       )}
     </section>
   );
