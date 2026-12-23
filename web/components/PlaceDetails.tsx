@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { knownPlace, loadPlace, loadPlaceDetails, type PlaceInfo } from "@/lib/api";
+import { parkingPath } from "@/lib/parking";
 import { httpsUrl, placeName, type Activity } from "@/lib/trip";
 import { Star } from "./icons";
 import Parking from "./Parking";
@@ -36,7 +37,7 @@ function ReviewText({ text }: { text: string }) {
 type State = PlaceInfo | "loading" | "none" | "failed";
 
 /** What is known about the place of an open stop. `savedOnly`: never offer to fetch more from Google. */
-export default function PlaceDetails({ activity, savedOnly }: { activity: Activity; savedOnly?: boolean }) {
+export default function PlaceDetails({ activity, city = "", savedOnly }: { activity: Activity; city?: string; savedOnly?: boolean }) {
   const placeId = activity.place_id;
   const [state, setState] = useState<State>(() => (placeId ? (knownPlace(placeId) ?? "loading") : "none"));
   const [fetching, setFetching] = useState<"idle" | "busy" | "failed">("idle");
@@ -53,6 +54,7 @@ export default function PlaceDetails({ activity, savedOnly }: { activity: Activi
     };
   }, [placeId]);
 
+  const parking = parkingPath({ ...activity, name: placeName(activity), city });
   const info = typeof state === "object" ? state : null;
   const details = info?.details;
   const canLoad = !savedOnly && info?.can_load;
@@ -114,7 +116,7 @@ export default function PlaceDetails({ activity, savedOnly }: { activity: Activi
           )}
         </dl>
       )}
-      {info && placeId && <Parking key={placeId} placeId={placeId} savedOnly={savedOnly} />}
+      {(info || !placeId) && parking && <Parking key={parking} path={parking} savedOnly={savedOnly} />}
       {details && details.menu_highlights.length > 0 && (
         <p>
           Món nổi bật:{" "}

@@ -5,14 +5,17 @@ import { useEffect, useRef } from "react";
 import { optionId } from "@/lib/dragPlaces";
 import { searchNear } from "@/lib/nearby";
 import { isKind, isNear, isOf, KINDS, sourceTitle, spotKey, type Kind, type Spot, type SpotSource } from "@/lib/spots";
+import { parkingPath } from "@/lib/parking";
 import { formatKm, formatRating, photoUrl } from "@/lib/trip";
 import Heart from "./Heart";
 import { Close, Grip, Icon, Star } from "./icons";
 import KindFilter from "./KindFilter";
 import Photo from "./Photo";
+import Parking from "./Parking";
 import PlaceDetails from "./PlaceDetails";
 
 type CardProps = {
+  city: string;
   option: Spot;
   index: number;
   busy: boolean;
@@ -27,7 +30,7 @@ type CardProps = {
   onMap: () => void;
 };
 
-function OptionCard({ option, index, busy, readOnly, savedOnly, onAdd, hot, onHot, open, onLook, onMap }: CardProps) {
+function OptionCard({ city, option, index, busy, readOnly, savedOnly, onAdd, hot, onHot, open, onLook, onMap }: CardProps) {
   const card = useRef<HTMLLIElement>(null);
   const name = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -41,6 +44,8 @@ function OptionCard({ option, index, busy, readOnly, savedOnly, onAdd, hot, onHo
   const { setNodeRef, listeners, isDragging } = useDraggable({ id: optionId(index), disabled: off });
   const { place_id, category, rating, reviews, loved, distance_km, what, beside, lat, lon } = option;
   const onTheMap = lat !== undefined && lon !== undefined;
+  // The position of a place from an article is only roughly right.
+  const parking = isKind(category) && !option.source_url ? parkingPath({ ...option, city }) : null;
   return (
     <li
       ref={(element) => {
@@ -98,6 +103,7 @@ function OptionCard({ option, index, busy, readOnly, savedOnly, onAdd, hot, onHo
               Xem trên bản đồ
             </button>
           )}
+          {!place_id && parking && <Parking key={parking} path={parking} savedOnly={savedOnly} />}
           {place_id ? (
             <PlaceDetails activity={{ ...option, id: spotKey(option), title: option.name }} savedOnly={savedOnly} />
           ) : (
@@ -217,6 +223,7 @@ export default function Suggestions(props: Props) {
                   option.from === from &&
                   isShown(option) && (
                     <OptionCard
+                      city={city}
                       key={spotKey(option)}
                       option={option}
                       index={index}

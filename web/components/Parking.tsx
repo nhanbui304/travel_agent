@@ -13,22 +13,22 @@ const LEVELS = {
 
 const FROM = { google: "Google Maps", reviews: "Google Maps", web: "bài viết" };
 
-/** Where to leave a car. Parking at the kerb is never offered, because it may be forbidden. */
-export default function Parking({ placeId, savedOnly }: { placeId: string; savedOnly?: boolean }) {
-  const [info, setInfo] = useState<ParkingInfo | null>(() => knownParking(placeId) ?? null);
+/** Where to leave a car near the place of this path, see parkingPath. Parking at the kerb is never offered, because it may be forbidden. */
+export default function Parking({ path, savedOnly }: { path: string; savedOnly?: boolean }) {
+  const [info, setInfo] = useState<ParkingInfo | null>(() => knownParking(path) ?? null);
   const [asking, setAsking] = useState<"idle" | "busy" | "failed">("idle");
 
   useEffect(() => {
-    if (knownParking(placeId)) return;
+    if (knownParking(path)) return;
     let stale = false;
-    loadParking(placeId).then(
+    loadParking(path).then(
       (found) => !stale && setInfo(found),
       () => {},
     );
     return () => {
       stale = true;
     };
-  }, [placeId]);
+  }, [path]);
 
   if (!info) return null;
   const { answer, car_parks: parks } = info;
@@ -38,7 +38,7 @@ export default function Parking({ placeId, savedOnly }: { placeId: string; saved
   const ask = async () => {
     setAsking("busy");
     try {
-      setInfo(await askParking(placeId, info));
+      setInfo(await askParking(path, info));
       setAsking("idle");
     } catch {
       setAsking("failed");

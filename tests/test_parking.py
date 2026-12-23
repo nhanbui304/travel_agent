@@ -183,7 +183,7 @@ def api(monkeypatch):
 			self.more = more
 
 		def find(self, place, saved, reviews):
-			asked.append((place.place_id, saved, self.more["maps"]))
+			asked.append((place.place_id or place.name, saved, self.more["maps"]))
 			return {"level": "maybe"}, [{"quote": LOT, "says": "own_lot", "source": "web", "by": "", "when": "", "url": ""}]
 
 	monkeypatch.setattr(api_parking, "ParkingFinder", Fake)
@@ -234,4 +234,27 @@ def test_asking_needs_a_sign_in_and_a_known_place(api):
 	assert api.get("/api/places/other/parking").status_code == 404
 	api.settings["signed_in"] = False
 	assert api.post("/api/places/pid/parking").status_code == 401
+	assert api.asked == []
+
+
+SPOT = {"name": "Quán Bà Tư", "city": "TP HCM", "lat": 10.80, "lon": 106.68}
+
+
+def test_a_place_without_an_id_goes_by_its_name_and_position(api):
+	api.settings["cfg"] = Settings(trial_tavily_api_key="t", trial_llm_api_key="l", google_places_api_key="g")
+	first = api.get("/api/parking", params=SPOT).json()
+	assert first["can_ask"] is True and first["car_parks"] == car_parks_near(10.80, 106.68)
+	assert api.post("/api/parking", params=SPOT).json() == {"answer": {"level": "maybe"}}
+	assert api.asked == [("Quán Bà Tư", None, None)]
+	assert api.get("/api/parking", params=SPOT).json()["answer"]["level"] == "maybe"
+	# Another branch with the same name has its own answer.
+	assert api.get("/api/parking", params=SPOT | {"lat": 10.85}).json()["answer"] is None
+
+
+def test_a_place_without_an_id_is_checked_too(api):
+	assert api.get("/api/parking", params=SPOT | {"name": "--"}).status_code == 422
+	assert api.get("/api/parking", params=SPOT | {"lat": 200}).status_code == 422
+	assert api.post("/api/parking", params=SPOT | {"lat": 1.28, "lon": 103.84}).status_code == 422
+	api.settings["signed_in"] = False
+	assert api.post("/api/parking", params=SPOT).status_code == 401
 	assert api.asked == []

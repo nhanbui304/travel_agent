@@ -107,7 +107,7 @@ export default function StopPanel({ activity, city, currency, busy, readOnly, sa
           </button>
         </div>
       )}
-      {mode === "view" && <PlaceDetails key={activity.place_id ?? id} activity={activity} savedOnly={savedOnly} />}
+      {mode === "view" && <PlaceDetails key={activity.place_id ?? id} activity={activity} city={city} savedOnly={savedOnly} />}
     </div>
   );
 }
