@@ -6,7 +6,7 @@ import socket
 import pytest
 
 from travel_agent.api import deps
-from travel_agent.services import usage_service
+from travel_agent.services import open_places, usage_service
 
 _real_getaddrinfo = socket.getaddrinfo
 
@@ -20,6 +20,21 @@ def block_serpapi(monkeypatch):
 		return _real_getaddrinfo(host, *args, **kwargs)
 
 	monkeypatch.setattr(socket, "getaddrinfo", guarded)
+
+
+@pytest.fixture(autouse=True)
+def open_data(tmp_path_factory, monkeypatch):
+	"""An empty folder in place of the app's open data, which changes with every new release."""
+
+	def clear():
+		open_places._towns.cache_clear()
+		open_places._load.cache_clear()
+
+	folder = tmp_path_factory.mktemp("open_places")
+	monkeypatch.setattr(open_places, "_FOLDER", folder)
+	clear()
+	yield folder
+	clear()
 
 
 @pytest.fixture(autouse=True)

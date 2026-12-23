@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { EditOp } from "@/lib/edit";
+import { chosenPlace, type EditOp } from "@/lib/edit";
 import { extraDescription, placeName, type Activity } from "@/lib/trip";
 import Heart from "./Heart";
 import PlaceDetails from "./PlaceDetails";
@@ -49,7 +49,7 @@ export default function StopPanel({ activity, city, currency, busy, readOnly, sa
             city={city}
             label={`Đổi ${placeName(activity)} thành`}
             busy={busy}
-            onChoose={(place) => finish({ type: "replace", id, place_id: place.place_id })}
+            onChoose={(place) => finish({ type: "replace", id, ...chosenPlace(place) })}
             onCancel={() => setMode("view")}
           />
           <button type="button" className="quiet" onClick={() => setMode("view")}>

@@ -6,7 +6,7 @@ import logging
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Response
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from travel_agent.api.deps import get_places_store, get_travel_times
 from travel_agent.models.itinerary import Itinerary
@@ -93,7 +93,18 @@ class AddOp(_Op):
 class ReplaceOp(_Op):
 	type: Literal["replace"]
 	id: StopId
-	place_id: Name
+	place_id: Name | None = None
+	# Of a place without an id.
+	title: Name | None = None
+	category: Literal["food", "cafe", "sight"] = "sight"
+	lat: Annotated[float, Field(ge=-90, le=90)] | None = None
+	lon: Annotated[float, Field(ge=-180, le=180)] | None = None
+
+	@model_validator(mode="after")
+	def _names_a_place(self):
+		if not self.place_id and (self.title is None or self.lat is None or self.lon is None):
+			raise ValueError("place_id, or title with lat and lon, is required")
+		return self
 
 
 class ArrangeOp(_Op):
@@ -352,6 +363,8 @@ def run_edit(
 		if wanted not in known:
 			raise HTTPException(404, "Chưa lấy được địa điểm này, thử lại sau.")
 		op["place"] = known[wanted]
+	elif op["type"] == "replace":
+		op["place"] = Place("", change.title, change.category, request.destination, change.lat, change.lon)
 	if op["type"] == "add":
 		day = next((d for d in itinerary.days if d.day_number == op["day"]), None)
 		if day and len(day.activities) >= MAX_STOPS_PER_DAY:

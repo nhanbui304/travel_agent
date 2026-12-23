@@ -1,0 +1,6 @@
+# Open places
+
+Names, kinds and positions of places in 34 towns of Việt Nam, made by `scripts/open_places.py` from release 2026-12-16.0 of [Overture Maps](https://overturemaps.org). Each row is name, kind, latitude, longitude, address.
+
+- `*.overture.json.gz`: places from Overture Maps Foundation, under [CDLA-Permissive-2.0](https://cdla.dev/permissive-2-0/). Some come from Foursquare under Apache-2.0.
+- `*.osm.json.gz`: © OpenStreetMap contributors and Overture Maps Foundation, under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/). A copy that you change and share stays under that license.

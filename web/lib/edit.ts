@@ -1,3 +1,4 @@
+import type { PlaceSummary } from "./api";
 import type { Kind } from "./spots";
 import { indexByTime, parseTrip, placeName, type Activity, type Day, type Leg, type TripData } from "./trip";
 
@@ -5,7 +6,7 @@ export type EditOp =
   | { type: "move"; id: string; day: number; index: number }
   | { type: "remove"; id: string }
   | ({ type: "update"; id: string } & Changes)
-  | { type: "replace"; id: string; place_id: string }
+  | ({ type: "replace"; id: string } & ChosenPlace)
   | { type: "arrange"; day: number; order: string[] }
   | { type: "arrange_trip"; days: string[][] }
   | {
@@ -29,6 +30,16 @@ export type EditOp =
       lat?: number;
       lon?: number;
     };
+
+/** A saved place by its id, any other by where it is. */
+export type ChosenPlace =
+  | { place_id: string }
+  | { title: string; category: Kind; lat: number; lon: number };
+
+export const chosenPlace = (place: PlaceSummary): ChosenPlace =>
+  place.place_id
+    ? { place_id: place.place_id }
+    : { title: place.name, category: place.category as Kind, lat: place.lat!, lon: place.lon! };
 
 export type Changes = {
   title?: string;

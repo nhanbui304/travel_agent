@@ -293,14 +293,14 @@ def build_options(
 					used_names.add(norm_title)
 
 	def _is_duplicate(cand: Candidate) -> bool:
-		if cand.place is not None and cand.place.place_id in used_ids:
+		if cand.place is not None and cand.place.key in used_ids:
 			return True
 		norm = normalize_name(cand.name)
 		return bool(norm and norm in used_names)
 
 	def _mark_used(cand: Candidate) -> None:
 		if cand.place is not None:
-			used_ids.add(cand.place.place_id)
+			used_ids.add(cand.place.key)
 		norm = normalize_name(cand.name)
 		if norm:
 			used_names.add(norm)
@@ -334,7 +334,7 @@ def build_options(
 		options.append(
 			ItineraryOption(
 				name=cand.name,
-				place_id=place.place_id if place is not None else None,
+				place_id=place.place_id or None if place is not None else None,
 				lat=place.lat if place is not None else None,
 				lon=place.lon if place is not None else None,
 				rating=place.rating if place is not None else None,
@@ -369,7 +369,7 @@ def build_candidates(
 	resolved: dict[str, Place],
 ) -> list[Candidate]:
 	candidates: list[Candidate] = []
-	used_place_ids: set[str] = set()
+	used_places: set[str] = set()
 
 	for rp in findings.places:
 		name = rp.name.strip()
@@ -377,9 +377,9 @@ def build_candidates(
 			continue
 		place = resolved.get(rp.name) or resolved.get(name)
 		if place is not None:
-			if place.place_id in used_place_ids:
+			if place.key in used_places:
 				continue
-			used_place_ids.add(place.place_id)
+			used_places.add(place.key)
 		candidates.append(
 			Candidate(
 				ref=f"P{len(candidates) + 1}",
@@ -403,13 +403,13 @@ def build_candidates(
 		cat_places = [
 			place
 			for place in catalog
-			if place.category == category and place.place_id not in used_place_ids
+			if place.category == category and place.key not in used_places
 		]
 		cat_places.sort(key=_place_sort_key)
 		for place in cat_places[:MAX_CANDIDATES_PER_CATEGORY]:
-			if place.place_id in used_place_ids:
+			if place.key in used_places:
 				continue
-			used_place_ids.add(place.place_id)
+			used_places.add(place.key)
 			candidates.append(
 				Candidate(
 					ref=f"P{len(candidates) + 1}",
@@ -819,7 +819,7 @@ def draft_to_itinerary(draft: PlanDraft, candidates: list[Candidate]) -> Itinera
 					is_meal=act.kind != "visit",
 					lat=place.lat if place is not None else None,
 					lon=place.lon if place is not None else None,
-					place_id=place.place_id if place is not None else None,
+					place_id=place.place_id or None if place is not None else None,
 					rating=place.rating if place is not None else None,
 					reviews=place.reviews if place is not None else None,
 					thumbnail=place.thumbnail if place is not None else None,

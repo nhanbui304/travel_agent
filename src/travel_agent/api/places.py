@@ -15,8 +15,9 @@ from travel_agent.api.deps import (
 	require_user,
 )
 from travel_agent.config.settings import OwnKeys, Settings
-from travel_agent.models.place import Place
+from travel_agent.models.place import Place, normalize_name
 from travel_agent.services.maps_search_service import MapsSearchService
+from travel_agent.services.open_places import search_open_places
 from travel_agent.services.place_details import (
 	PlaceDetailsError,
 	details_to_dict,
@@ -30,6 +31,8 @@ from travel_agent.services.places_store import PlacesStore
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/places")
 
+# This many names are enough to choose from without the open data, which has no ratings.
+ENOUGH_FOUND = 8
 UNAVAILABLE = "Chưa tải được thông tin địa điểm, thử lại sau."
 
 
@@ -64,11 +67,19 @@ def search_places(
 	city: Annotated[str, Query(min_length=1, max_length=100)],
 	q: Annotated[str, Query(min_length=1, max_length=100)],
 ) -> dict:
+	"""Saved places first. The others come from open data: with a position, but without an id or a rating."""
 	try:
-		return {"places": [_summary(place) for place in places.search(city, q)]}
+		found = places.search(city, q)
 	except Exception as error:
 		logger.warning("place search failed: %s", type(error).__name__)
 		raise HTTPException(503, "Chưa tìm được địa điểm, thử lại sau.") from error
+	names = {normalize_name(place.name) for place in found}
+	others = [place for place in search_open_places(city, q, ENOUGH_FOUND) if normalize_name(place.name) not in names]
+	others = others[: max(0, ENOUGH_FOUND - len(found))]
+	return {
+		"places": [_summary(place) for place in found]
+		+ [{**_summary(place), "lat": place.lat, "lon": place.lon} for place in others]
+	}
 
 
 @router.get("/{place_id}")

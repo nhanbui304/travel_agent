@@ -611,7 +611,7 @@ def replan_single_day(
 			if found is not None:
 				act.lat = found.lat
 				act.lon = found.lon
-				act.place_id = found.place_id
+				act.place_id = found.place_id or None
 				act.rating = found.rating
 				act.reviews = found.reviews
 				act.thumbnail = found.thumbnail
@@ -710,7 +710,7 @@ def _place_activity(
 		is_meal=is_meal,
 		lat=place.lat,
 		lon=place.lon,
-		place_id=place.place_id,
+		place_id=place.place_id or None,
 		rating=place.rating,
 		reviews=place.reviews,
 		thumbnail=place.thumbnail,

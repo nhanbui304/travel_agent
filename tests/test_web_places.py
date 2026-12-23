@@ -139,3 +139,19 @@ def test_no_position_is_better_than_a_wrong_one(address, answer):
 
 def test_no_position_when_the_map_does_not_answer():
 	assert answers(status=429)[1].locate("53 Điện Biên Phủ, Tuy Hòa", "Phú Yên", VIETNAM, None) is None
+
+
+def test_open_data_knows_the_place_itself_and_the_map_only_its_street(open_data):
+	import gzip
+	import json
+
+	rows = [["Thanh Tâm", "food", 13.0951, 109.3012, ""]]
+	(open_data / "phu-yen.overture.json.gz").write_bytes(gzip.compress(json.dumps(rows).encode()))
+	places = Map(Điện=(13.0933, 109.3077), Hoa=(13.1, 109.31))
+	reader = Reader(
+		{"name": "Thanh Tâm", "address": "53 Điện Biên Phủ, Tuy Hòa", "article": 1},
+		{"name": "Cô Mai", "address": "54 Hoa Sứ, Tuy Hòa", "article": 1},
+	)
+	first, second = search(Web(ARTICLE), reader, places)
+	assert (first.lat, first.lon) == (13.0951, 109.3012)
+	assert second.lat == 13.1 and places.asked == ["54 Hoa Sứ, Tuy Hòa"]

@@ -1,11 +1,11 @@
 """Fetch real places with coordinates from Google Maps via SerpAPI."""
 
 import logging
-import math
 
 from serpapi import GoogleSearch
 
-from travel_agent.models.place import Place
+from travel_agent.models.place import Place, haversine_km  # noqa: F401
+from travel_agent.services.open_places import find_open_place
 from travel_agent.services.usage_service import may_search
 
 logger = logging.getLogger(__name__)
@@ -73,8 +73,16 @@ class MapsSearchService:
 		category: str,
 		near: tuple[float, float] | None = None,
 		max_km: float = 40.0,
+		*,
+		google_only: bool = False,
 	) -> Place | None:
-		"""Find one named place in the city; reject results far from ``near``."""
+		"""Find one named place in the city; reject results far from ``near``.
+
+		Open data is asked first, as it is free. A place from there has no place_id and no rating.
+		With google_only it is not, for when the place is to be kept.
+		"""
+		if not google_only and self.country == "VN" and (known := find_open_place(name, city, category, near, max_km)):
+			return known
 		for place in self.search_places(f"{name}, {city}", city, category):
 			if near is None or haversine_km(near, (place.lat, place.lon)) <= max_km:
 				return place
@@ -192,12 +200,6 @@ def _parse_local_results(items: list[dict], city: str, category: str) -> list[Pl
 			)
 		)
 	return places
-
-
-def haversine_km(a: tuple[float, float], b: tuple[float, float]) -> float:
-	lat1, lon1, lat2, lon2 = map(math.radians, (*a, *b))
-	h = math.sin((lat2 - lat1) / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin((lon2 - lon1) / 2) ** 2
-	return 2 * 6371.0 * math.asin(math.sqrt(h))
 
 
 def _to_float(value) -> float | None:

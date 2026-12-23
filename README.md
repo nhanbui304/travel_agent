@@ -56,12 +56,14 @@ For unlimited plans and questions, enter your own [Gemini](https://aistudio.goog
 | API (`src/travel_agent/`) | Python, FastAPI, LangGraph |
 | Data and sign-in | Supabase (Postgres, Google OAuth, Realtime) |
 | AI | Gemini through an OpenAI-compatible API, with a fallback model |
-| Data sources | Tavily (travel articles), SerpAPI (Google Maps, Hotels and Flights), OpenRouteService (routes), Open-Meteo (weather), ExchangeRate-API (exchange rates) |
+| Data sources | Tavily (travel articles), SerpAPI (Google Maps, Hotels and Flights), Overture Maps and OpenStreetMap (positions of places in Việt Nam, kept in the app), OpenRouteService (routes), Open-Meteo (weather), ExchangeRate-API (exchange rates) |
 | Hosting | Vercel, with the web app and API on one domain |
 
 More detail: [planning workflow](docs/workflow.md), [design decisions](docs/design.md), [design system](web/DESIGN.md).
 
 ## Credits
+
+Place data © OpenStreetMap contributors and Overture Maps Foundation; see [its licenses](src/travel_agent/data/open_places/README.md).
 
 This project is based on the original AI Travel Agent example from
 [awesome-llm-apps](https://github.com/Shubhamsaboo/awesome-llm-apps/tree/main/starter_ai_agents/ai_travel_agent).

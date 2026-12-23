@@ -843,3 +843,48 @@ def test_places_of_the_same_name_far_away_are_neither_used_nor_saved(monkeypatch
 	names = {candidate.name for candidate in graph._collect_places({"preferences": prefs})["candidates"]}
 	assert names == {"Lau Pa Sat", "Zam Zam", *(name for name, *_ in sights)}
 	assert {place.name for place in graph.places_store.fresh_places("Singapore", "food")} == {"Lau Pa Sat", "Zam Zam"}
+
+
+def test_enough_saved_places_are_not_searched_again_for_half_a_year():
+	from travel_agent.services.place_search import stock_catalog
+
+	class Maps:
+		asked = 0
+
+		def search_places(self, *_, **__):
+			Maps.asked += 1
+			return []
+
+	now = [datetime(2026, 1, 1, tzinfo=timezone.utc)]
+	store = InMemoryPlacesStore(clock=lambda: now[0])
+	number = 0
+	for category in ("sight", "food", "cafe"):
+		for _ in range(10):
+			number += 1
+			store.upsert([_make_place(number, category=category, name=f"Nơi {number}")])
+	now[0] += timedelta(days=179)
+	assert len(stock_catalog(store, Maps(), "Hà Nội")) == 30 and Maps.asked == 0
+	now[0] += timedelta(days=2)
+	stock_catalog(store, Maps(), "Hà Nội")
+	assert Maps.asked == 3
+
+
+def test_an_article_place_gets_its_position_from_open_data(open_data):
+	import gzip
+	import json
+
+	rows = [["Phở Bát Đàn", "food", 21.0335, 105.8466, "49 Bát Đàn"], ["Văn Miếu", "sight", 21.0277, 105.8355, ""]]
+	(open_data / "ha-noi.osm.json.gz").write_bytes(gzip.compress(json.dumps(rows).encode()))
+	graph = object.__new__(TravelGraph)
+	graph.config = Settings()
+	graph.places_store = InMemoryPlacesStore()
+	findings = ResearchFindings(
+		places=[ResearchPlace(name=name, kind=kind, source_url="https://bao.vn/a") for name, kind in (
+			("Phở Bát Đàn", "food"), ("Văn Miếu", "sight"), ("Quán Chưa Ai Biết", "food"),
+		)]
+	)  # fmt: skip
+	prefs = TravelPreferences(destination="Hà Nội", num_days=1, start_date=date(2026, 9, 1))
+	pho, temple, unknown = graph._collect_places({"preferences": prefs, "research": findings})["candidates"]
+	assert (pho.place.lat, temple.place.lat, unknown.place) == (21.0335, 21.0277, None)
+	assert pho.place.mentions == temple.place.mentions == 1
+	assert graph.places_store.fresh_places("Hà Nội", "food") == []

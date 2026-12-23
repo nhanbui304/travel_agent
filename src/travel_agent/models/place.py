@@ -1,4 +1,5 @@
 from dataclasses import dataclass, field
+import math
 import re
 from typing import Iterable, Literal
 import unicodedata
@@ -24,6 +25,12 @@ def normalize_name(text: str) -> str:
 	return _NON_ALNUM_PATTERN.sub(" ", ascii_like).strip()
 
 
+def haversine_km(a: tuple[float, float], b: tuple[float, float]) -> float:
+	lat1, lon1, lat2, lon2 = map(math.radians, (*a, *b))
+	h = math.sin((lat2 - lat1) / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin((lon2 - lon1) / 2) ** 2
+	return 2 * 6371.0 * math.asin(math.sqrt(h))
+
+
 @dataclass
 class Place:
 	place_id: str
@@ -42,3 +49,8 @@ class Place:
 	meals: list[str] = field(default_factory=list)
 	# The article that names it, for a place found on the web. Its position is only roughly right, and it has no place_id.
 	source_url: str = ""
+
+	@property
+	def key(self) -> str:
+		"""Tells places apart, also those that Google did not give an id."""
+		return self.place_id or normalize_name(self.name)

@@ -606,7 +606,7 @@ def fetch_place_details(
 	if not pid:
 		if not name:
 			raise PlaceDetailsError("Missing place_id and name")
-		found = maps.lookup_place(name, destination, category or ("food" if food else "sight"))
+		found = maps.lookup_place(name, destination, category or ("food" if food else "sight"), google_only=True)
 		if found is None or not found.place_id:
 			raise PlaceDetailsError("Could not resolve place_id")
 		pid = found.place_id

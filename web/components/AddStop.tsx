@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { EditOp } from "@/lib/edit";
+import { chosenPlace, type EditOp } from "@/lib/edit";
 import type { Day } from "@/lib/trip";
 import PlacePicker from "./PlacePicker";
 import type { Point } from "./TripMap";
@@ -72,7 +72,7 @@ export default function AddStop({ city, day, busy, picking, point, onPicking, on
             city={city}
             label={`Thêm vào ngày ${day.day_number}`}
             busy={busy}
-            onChoose={(place) => onAdd({ ...base, place_id: place.place_id })}
+            onChoose={(place) => onAdd({ ...base, ...chosenPlace(place) })}
             onCancel={onCancel}
             onAsk={onAsk}
           />

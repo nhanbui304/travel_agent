@@ -41,7 +41,7 @@ def get_chat(
 		from travel_agent.services.web_chat import WebChatService
 
 		config = cfg.with_keys(keys)
-		maps = MapsSearchService(config.serpapi_api_key) if config.serpapi_api_key else None
+		maps = MapsSearchService(config.serpapi_api_key)
 		return WebChatService(StructuredLLM(config, budget=CHAT_BUDGET), maps, places, lambda: None, config)
 
 	return load

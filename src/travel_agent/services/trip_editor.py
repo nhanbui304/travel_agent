@@ -95,7 +95,7 @@ def place_to_activity(
 		is_meal=activity_is_meal,
 		lat=place.lat,
 		lon=place.lon,
-		place_id=place.place_id,
+		place_id=place.place_id or None,
 		rating=place.rating,
 		reviews=place.reviews,
 		thumbnail=place.thumbnail,

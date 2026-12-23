@@ -43,7 +43,7 @@ class FakeMaps:
 		self.found = found
 		self.calls = []
 
-	def lookup_place(self, name, city, category, near=None, max_km=40.0):
+	def lookup_place(self, name, city, category, near=None, max_km=40.0, google_only=False):
 		self.calls.append((name, city, category, near))
 		return self.found.get(name)
 

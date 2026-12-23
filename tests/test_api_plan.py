@@ -390,3 +390,27 @@ def test_a_stop_can_be_marked_as_not_to_be_missed(client):
 	assert done[0]["must"] is True and "must" not in done[1]
 	again = client.post("/api/plan/edit", json={**sent, "itinerary": {"days": [{"day_number": 1, "activities": done}]}, "op": {"type": "update", "id": "s0", "must": False}})
 	assert "must" not in again.json()["itinerary"]["days"][0]["activities"][0]
+
+
+def _open_file(folder, slug, rows):
+	import gzip
+
+	(folder / f"{slug}.osm.json.gz").write_bytes(gzip.compress(json.dumps(rows).encode()))
+
+
+def test_search_adds_open_places_after_the_saved_ones(client, open_data):
+	_open_file(open_data, "vung-tau", [["Hải đăng Vũng Tàu", "sight", 10.33, 107.07, ""], ["Hải Đăng Quán", "food", 10.34, 107.08, "1 Trần Phú"]])
+	saved, other = client.get("/api/places", params={"city": "Vũng Tàu", "q": "hai dang"}).json()["places"]
+	assert saved["place_id"] == "p1" and "lat" not in saved
+	assert (other["place_id"], other["name"], other["lat"], other["rating"]) == ("", "Hải Đăng Quán", 10.34, None)
+
+
+def test_a_place_without_an_id_can_be_added_and_swapped_in(client):
+	place = {"title": "Hải Đăng Quán", "category": "food", "lat": 10.34, "lon": 107.08}
+	added = edit(client, {"type": "add", "day": 1, "index": 2, **place}).json()["itinerary"]["days"][0]["activities"][2]
+	assert (added["title"], added["lat"], added["category"]) == ("Hải Đăng Quán", 10.34, "food")
+	first = edit(client, {"type": "replace", "id": "s0", **place}).json()["itinerary"]["days"][0]["activities"][0]
+	assert (first["title"], first["lat"], first["id"], first["start_time"]) == ("Hải Đăng Quán", 10.34, "s0", "08:00")
+	assert not first.get("place_id")
+	assert edit(client, {"type": "replace", "id": "s0", "title": "Không vị trí"}).status_code == 422
+	assert edit(client, {"type": "replace", "id": "s0"}).status_code == 422

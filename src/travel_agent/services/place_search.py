@@ -9,7 +9,7 @@ from travel_agent.models.itinerary import Itinerary
 from travel_agent.models.place import Place, normalize_name
 from travel_agent.services.maps_search_service import MapsSearchService, SearchesUsedUp, haversine_km
 from travel_agent.services.plan_builder import MAX_OPTION_KM
-from travel_agent.services.places_store import PlacesStore
+from travel_agent.services.places_store import MAX_AGE_DAYS, PlacesStore
 
 logger = logging.getLogger(__name__)
 
@@ -18,7 +18,8 @@ _CATEGORY_QUERIES: tuple[tuple[str, str], ...] = (
 	("food", "quán ăn ngon nổi tiếng {city}"),
 	("cafe", "quán cà phê đẹp {city}"),
 )
-_MIN_FRESH_PLACES = 15
+# One search gives up to 20, some of them of another kind. Asking again brings the same ones.
+_MIN_FRESH_PLACES = 10
 # Farther than this is another place with the city in its name, like "Cơm gà Singapore" in TP HCM.
 _MAX_SAVE_KM = 200
 CATALOG_CATEGORIES: tuple[str, ...] = ("food", "cafe", "sight")
@@ -155,7 +156,7 @@ def load_catalog_places(
 	places_store: PlacesStore | None,
 	destination: str,
 	*,
-	max_age_days: int = 30,
+	max_age_days: int = MAX_AGE_DAYS,
 ) -> list[Place]:
 	if places_store is None or not (destination or "").strip():
 		return []

@@ -1,4 +1,4 @@
-"""Places found with a web search: the articles name them, OpenStreetMap says roughly where they are."""
+"""Places found with a web search: the articles name them, open data says where they are."""
 
 from collections.abc import Callable
 import logging
@@ -15,6 +15,7 @@ from travel_agent.agents.llm import StructuredLLM
 from travel_agent.models.place import Place, normalize_name
 from travel_agent.services.countries import VIETNAM, Country
 from travel_agent.services.maps_search_service import haversine_km
+from travel_agent.services.open_places import find_open_place
 
 logger = logging.getLogger(__name__)
 
@@ -192,7 +193,12 @@ class WebPlaceSearch:
 			if any(wanted <= other or other <= wanted for other in (_words(place.name) for place in found)):
 				continue
 			address = item.address.strip() if _words(item.address) <= known[source] | _words(where) else ""
-			point = self._map.locate(address, city, country, near) if address else None
+			# Knows where the place is, and the map only where the street is.
+			known_place = find_open_place(name, city, category, near, MAX_KM) if country == VIETNAM else None
+			if known_place:
+				point = known_place.lat, known_place.lon
+			else:
+				point = self._map.locate(address, city, country, near) if address else None
 			if point and near and haversine_km(near, point) > MAX_KM:
 				continue
 			lat, lon = point or (None, None)

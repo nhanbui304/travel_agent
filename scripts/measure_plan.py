@@ -1,7 +1,7 @@
 """Time how long planning a trip takes, step by step, without spending SerpAPI credits.
 
 Google Maps is replaced by a stand-in that finds nothing, so places come from the saved
-catalog only. Nothing is saved. It does use the Tavily, LLM and routing keys.
+catalog and the app's open data only. Nothing is saved. It does use the Tavily, LLM and routing keys.
 
 	python scripts/measure_plan.py --destination "Vũng Tàu" --days 3
 """
@@ -16,20 +16,15 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from travel_agent.config.settings import Settings
+from travel_agent.services.maps_search_service import MapsSearchService
 from travel_agent.services.places_store import SupabasePlacesStore
 from travel_agent.workflows import travel_graph
 from travel_agent.workflows.travel_workflow import TravelWorkflow
 
 
-class OfflineMaps:
-	def __init__(self, api_key: str) -> None:
-		pass
-
+class OfflineMaps(MapsSearchService):
 	def search_places(self, *args, **kwargs) -> list:
 		return []
-
-	def lookup_place(self, *args, **kwargs) -> None:
-		return None
 
 
 class ReadOnlyPlaces:
@@ -75,8 +70,9 @@ def main() -> None:
 	itinerary = TravelWorkflow(cfg, places_store=places).generate(
 		args.destination, args.days, date.today() + timedelta(days=14), False, False, "", 2, on_step=on_step
 	)
-	stops = sum(len(day.activities) for day in itinerary.days)
-	print(f"  tổng: {time.perf_counter() - started:.1f}s, {stops} điểm, ghi chú: {itinerary.notices}")
+	stops = [stop for day in itinerary.days for stop in day.activities]
+	placed = sum(stop.lat is not None for stop in stops)
+	print(f"  tổng: {time.perf_counter() - started:.1f}s, {len(stops)} điểm, {placed} có vị trí, ghi chú: {itinerary.notices}")
 
 
 if __name__ == "__main__":

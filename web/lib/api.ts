@@ -53,6 +53,7 @@ export async function loadTrip(id: string): Promise<TripResult> {
 }
 
 export type PlaceSummary = {
+  /** Empty for a place from open data, which has a position instead. */
   place_id: string;
   name: string;
   category: string;
@@ -61,6 +62,8 @@ export type PlaceSummary = {
   reviews: number | null;
   thumbnail: string | null;
   hours: string;
+  lat?: number;
+  lon?: number;
 };
 
 export type PlaceDetails = {

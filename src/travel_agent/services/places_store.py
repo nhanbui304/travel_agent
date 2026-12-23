@@ -8,13 +8,17 @@ from typing import Callable, Protocol
 
 from travel_agent.models.place import Place, merge_meals, normalize_name
 
+# Places seldom move or close, and looking them up again costs SerpAPI credits.
+MAX_AGE_DAYS = 180
+
 
 class PlacesStore(Protocol):
 	def fresh_places(
-		self, city: str, category: str, max_age_days: int = 30
+		self, city: str, category: str, max_age_days: int = MAX_AGE_DAYS
 	) -> list[Place]: ...
 
-	def upsert(self, places: list[Place]) -> None: ...
+	def upsert(self, places: list[Place]) -> None:
+		"""Those without a place_id are left out, as there is nothing to keep them under."""
 
 	def get_many(self, place_ids: list[str]) -> dict[str, Place]: ...
 
@@ -46,7 +50,7 @@ class InMemoryPlacesStore:
 		self._lock = threading.Lock()
 
 	def fresh_places(
-		self, city: str, category: str, max_age_days: int = 30
+		self, city: str, category: str, max_age_days: int = MAX_AGE_DAYS
 	) -> list[Place]:
 		city_norm = normalize_name(city)
 		cutoff = self._clock() - timedelta(days=max_age_days)
@@ -66,6 +70,7 @@ class InMemoryPlacesStore:
 			]
 
 	def upsert(self, places: list[Place]) -> None:
+		places = [place for place in places if place.place_id]
 		if not places:
 			return
 		now = self._clock()
@@ -106,6 +111,7 @@ class InMemoryPlacesStore:
 	def add_mentions(
 		self, place_ids: list[str], source: str, source_url: str | None = None
 	) -> None:
+		place_ids = [place_id for place_id in place_ids if place_id]
 		if not place_ids:
 			return
 		url = source_url or ""
@@ -166,7 +172,7 @@ class SupabasePlacesStore:
 		self._client = httpx.Client(**client_kwargs)
 
 	def fresh_places(
-		self, city: str, category: str, max_age_days: int = 30
+		self, city: str, category: str, max_age_days: int = MAX_AGE_DAYS
 	) -> list[Place]:
 		city_norm = normalize_name(city)
 		cutoff = (datetime.now(timezone.utc) - timedelta(days=max_age_days)).isoformat()
@@ -228,6 +234,7 @@ class SupabasePlacesStore:
 		}
 
 	def upsert(self, places: list[Place]) -> None:
+		places = [place for place in places if place.place_id]
 		if not places:
 			return
 		now_iso = datetime.now(timezone.utc).isoformat()
@@ -268,10 +275,10 @@ class SupabasePlacesStore:
 	def add_mentions(
 		self, place_ids: list[str], source: str, source_url: str | None = None
 	) -> None:
-		if not place_ids:
+		unique_ids = list(dict.fromkeys(place_id for place_id in place_ids if place_id))
+		if not unique_ids:
 			return
 		url = source_url or ""
-		unique_ids = list(dict.fromkeys(place_ids))
 		rows = [
 			{"place_id": place_id, "source": source, "source_url": url}
 			for place_id in unique_ids

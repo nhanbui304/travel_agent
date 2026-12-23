@@ -17,7 +17,7 @@ type Props = {
 
 type Found = { query: string; places: PlaceSummary[] | null };
 
-/** Searches the places already saved, which costs nothing. */
+/** Searches the places already saved and open data, which costs nothing. */
 export default function PlacePicker({ city, label, busy, onChoose, onCancel, onAsk }: Props) {
   const [text, setText] = useState("");
   const [found, setFound] = useState<Found | null>(null);
@@ -57,7 +57,7 @@ export default function PlacePicker({ city, label, busy, onChoose, onCancel, onA
       <div role="status">
         {shown?.places === null && <p className="place-muted">Chưa tìm được, thử lại nhé.</p>}
         {shown?.places?.length === 0 && (
-          <p className="place-muted">Không có “{shown.query}” trong các địa điểm đã lưu ở {city}.</p>
+          <p className="place-muted">Không có “{shown.query}” trong các địa điểm đã biết ở {city}.</p>
         )}
       </div>
       {shown?.places?.length === 0 && onAsk && (
@@ -68,7 +68,7 @@ export default function PlacePicker({ city, label, busy, onChoose, onCancel, onA
       {shown?.places && shown.places.length > 0 && (
         <ul className="picker-results">
           {shown.places.map((place) => (
-            <li key={place.place_id}>
+            <li key={place.place_id || `${place.lat},${place.lon},${place.name}`}>
               <button type="button" disabled={busy} onClick={() => onChoose(place)}>
                 <span className="picker-name">{place.name}</span>
                 {place.rating !== null && (
@@ -81,6 +81,9 @@ export default function PlacePicker({ city, label, busy, onChoose, onCancel, onA
             </li>
           ))}
         </ul>
+      )}
+      {shown?.places?.some((place) => !place.place_id) && (
+        <p className="place-muted">Chỗ chưa có điểm đánh giá lấy từ Overture Maps và OpenStreetMap.</p>
       )}
     </div>
   );

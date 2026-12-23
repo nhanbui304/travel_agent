@@ -182,9 +182,6 @@ class TravelGraph:
 
 	def _collect_places(self, state: TravelWorkflowState) -> dict:
 		findings = state.get("research") or ResearchFindings()
-		if not self.config.serpapi_api_key:
-			return {"candidates": build_candidates([], findings, {})}
-
 		city = state["preferences"].destination
 		maps_service = MapsSearchService(self.config.serpapi_api_key, state["preferences"].country)
 		catalog = stock_catalog(self.places_store, maps_service, city)
@@ -215,46 +212,43 @@ class TravelGraph:
 				found = {name: place for name, place in pool.map(lookup, unmatched.items()) if place is not None}
 			if found:
 				resolved.update(found)
-				found_places = list({place.place_id: place for place in found.values()}.values())
+				found_places = list({place.key: place for place in found.values()}.values())
 				self._safe_store_call("research", "save", lambda: self.places_store.upsert(found_places))
 
-		mentions_by_url: dict[str, list[str]] = defaultdict(list)
+		mentions_by_url: dict[str, list[Place]] = defaultdict(list)
 		seen_pairs: set[tuple[str, str]] = set()
-		place_by_id: dict[str, Place] = {}
 		for rp in findings.places:
 			place = resolved.get(rp.name)
 			url = rp.source_url.strip()
 			if place is None or not url:
 				continue
-			pair = (place.place_id, url)
+			pair = (place.key, url)
 			if pair in seen_pairs:
 				continue
 			seen_pairs.add(pair)
-			mentions_by_url[url].append(place.place_id)
-			place_by_id[place.place_id] = place
+			mentions_by_url[url].append(place)
 
-		for source_url, place_ids in mentions_by_url.items():
+		for source_url, named in mentions_by_url.items():
+			place_ids = [place.place_id for place in named if place.place_id]
 			ok = self._safe_store_call(
 				"research",
 				"mentions",
 				lambda pids=place_ids, url=source_url: self.places_store.add_mentions(pids, "web", source_url=url) or True,
 			)
 			if ok:
-				for pid in place_ids:
-					place_by_id[pid].mentions += 1
+				for place in named:
+					place.mentions += 1
 
 		return {"candidates": build_candidates(catalog, findings, resolved)}
 
 	def _resolve_unmatched_places(
 		self, itinerary: Itinerary, city: str, candidates: list[Place], country: str = "VN"
 	) -> None:
-		"""Look up places the planner picked outside the candidate list on Google Maps.
+		"""Look up places the planner picked outside the candidate list in open data and on Google Maps.
 
 		ORS/OSM geocoding often lands famous local eateries in the wrong district, so a
 		direct Google Maps lookup is preferred; found places also grow the catalog.
 		"""
-		if not self.config.serpapi_api_key:
-			return
 		pending = [
 			activity
 			for day in itinerary.days
@@ -283,7 +277,7 @@ class TravelGraph:
 			if place is None:
 				continue
 			activity.lat, activity.lon = place.lat, place.lon
-			activity.place_id = place.place_id
+			activity.place_id = place.place_id or None
 			activity.rating = place.rating
 			activity.reviews = place.reviews
 			activity.thumbnail = place.thumbnail

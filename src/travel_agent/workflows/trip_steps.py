@@ -92,7 +92,7 @@ class TripSteps:
 
 		def lookup(name: str, category: str) -> Place | None:
 			known = match_place(name, catalog, destination=city)
-			if known is not None or not self.config.serpapi_api_key:
+			if known is not None:
 				return known
 			try:
 				return maps.lookup_place(name, city, category)
@@ -108,15 +108,15 @@ class TripSteps:
 		except Exception as error:
 			logger.warning("tour places were not saved: %s", type(error).__name__)
 		itinerary = build_itinerary_from_stops(stops, resolved, request.start_date)
-		found = {place.place_id: place for place in resolved.values()}
+		names = {(place.lat, place.lon): place.name for place in resolved.values()}
 		for activity in (a for day in itinerary.days for a in day.activities):
-			if activity.place_id in found:
+			if (activity.lat, activity.lon) in names:
 				# The web shows this as the stop's name; the tour's own words stay in the title.
-				activity.location = found[activity.place_id].name
+				activity.location = names[activity.lat, activity.lon]
 		if self.config.ors_api_key or request.transport == "transit":
 			routing = RoutingService(self.config.ors_api_key, request.country)
 			route_days(itinerary, city, request.transport, routing)
-		check_days(itinerary, {place.place_id: place.hours for place in found.values() if place.hours})
+		check_days(itinerary, {place.place_id: place.hours for place in resolved.values() if place.hours})
 		itinerary.options = build_options(
 			itinerary, [Candidate(place.place_id, place.name, place.category, place=place) for place in catalog]
 		)

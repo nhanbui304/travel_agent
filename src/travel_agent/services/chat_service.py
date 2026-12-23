@@ -238,11 +238,12 @@ class ChatService:
 		city: str,
 		category: str,
 		near: tuple[float, float] | None,
+		**options,
 	) -> Place | None:
-		if not self._maps_ready():
+		if self.maps is None:
 			return None
 		try:
-			return self.maps.lookup_place(name, city, category, near=near)
+			return self.maps.lookup_place(name, city, category, near=near, **options)
 		except Exception as exc:
 			logger.warning("chat lookup_place failed: %s", type(exc).__name__)
 			return None
@@ -524,7 +525,10 @@ class ChatService:
 
 		def lookup_one(item):
 			name = item.name.strip()
-			place = match_place(name, catalog, destination=city) or self._safe_lookup(name, city, item.category, near)
+			# To be saved, it needs the id that Google gives it.
+			place = match_place(name, catalog, destination=city) or self._safe_lookup(
+				name, city, item.category, near, google_only=True
+			)
 			if place is None:
 				return None
 			meals = merge_meals(item.meals) if item.category in ("food", "cafe") else []
