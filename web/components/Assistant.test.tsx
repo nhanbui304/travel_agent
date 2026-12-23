@@ -383,3 +383,42 @@ it("always says how many free questions are left", async () => {
   await screen.findByText(/mai hỏi tiếp được/);
   expect(box().value).toBe("nữa");
 });
+
+it("fits the rest of a late day in, and lets a stop be kept", async () => {
+  const original = trip(4, ["a", "b"]);
+  const [first] = original.itinerary.days as Day[];
+  first.activities.forEach((stop, index) => (stop.start_time = ["07:00", "09:00"][index]));
+  const kept = { id: "a", title: "Điểm a", start_time: "08:00", stay_minutes: 60, old_start: "07:00", old_stay: 90 };
+  const plan = (dropped: object[]) => ({ body: { stops: [kept], dropped, problems: [], estimated: false } });
+  answers["POST /api/plan/late"] = [
+    plan([{ id: "b", title: "Điểm b", start_time: null, day: null, index: null }]),
+    { body: { stops: [kept, { ...kept, id: "b", start_time: "09:10" }], dropped: [], problems: ["Tới Điểm b hơi muộn"], estimated: false } },
+  ];
+  answers["POST /api/trips/t1/edit"] = [{ body: { ...original, version: 5, advice: null } }];
+  render(<TripEditor original={original} />);
+  fireEvent.click(screen.getByText("Đang trễ"));
+  fireEvent.click(screen.getByText("1 giờ"));
+  await screen.findByText("Không đủ giờ cho tất cả, nên bớt 1 điểm");
+  expect(sentTo("POST /api/plan/late")[0].body).toMatchObject({ day: 1, next: "a", start: "08:00", keep: [], must: [] });
+  expect(screen.getByText("(ở 60 phút, trước là 90)")).toBeTruthy();
+
+  fireEvent.click(screen.getByLabelText("Phải đi Điểm b"));
+  await screen.findByText("Tới Điểm b hơi muộn");
+  expect(sentTo("POST /api/plan/late")[1].body).toMatchObject({ start: "08:00", must: ["b"] });
+  // Nothing is changed before they say so.
+  expect(sentTo("POST /api/trips/t1/edit")).toHaveLength(0);
+  fireEvent.click(screen.getByText("Đổi theo giờ này"));
+  await screen.findByText("Đã dời giờ ngày 1");
+  expect(sentTo("POST /api/trips/t1/edit")[0].body).toEqual({
+    version: 4,
+    op: {
+      type: "late",
+      day: 1,
+      stops: [
+        { id: "a", start_time: "08:00", stay_minutes: 60 },
+        { id: "b", start_time: "09:10", stay_minutes: 60 },
+      ],
+      dropped: [],
+    },
+  });
+});

@@ -78,6 +78,19 @@ export default function StopPanel({ activity, city, currency, busy, readOnly, sa
           >
             {activity.locked ? "Mở khóa giờ" : "Khóa giờ"}
           </button>
+          {/* A meal is never dropped anyway. */}
+          {!activity.is_meal && (
+            <button
+              type="button"
+              className="quiet"
+              aria-pressed={Boolean(activity.must)}
+              title="Khi trễ giờ, app không bỏ điểm này"
+              disabled={busy}
+              onClick={() => onEdit({ type: "update", id, must: !activity.must })}
+            >
+              {activity.must ? "Bỏ dấu phải đi" : "Phải đi"}
+            </button>
+          )}
           <Heart place={{ ...activity, name: placeName(activity) }} words />
           {onBook && (
             <button type="button" className="quiet" onClick={onBook}>

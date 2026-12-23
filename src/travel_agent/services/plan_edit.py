@@ -11,7 +11,7 @@ from itertools import permutations
 import math
 import uuid
 
-from travel_agent.models.itinerary import Itinerary, ItineraryActivity, ItineraryDay
+from travel_agent.models.itinerary import Itinerary, ItineraryActivity, ItineraryDay, ItineraryOption
 from travel_agent.models.place import Place, normalize_name
 from travel_agent.services.opening_hours import night_start, open_ranges
 from travel_agent.services.route_optimizer import retime_description
@@ -33,6 +33,7 @@ FOOD_GAP_MINUTES = 120
 # 7 stops can be put in 5040 orders.
 MAX_ARRANGED = 7
 ARRANGE_TRIES = 30
+MAX_STOPS_PER_DAY = 25
 _MEALS = ("Ăn sáng", "Ăn trưa", "Ăn tối")
 
 
@@ -317,6 +318,8 @@ def _update(activity: ItineraryActivity, op: dict) -> None:
 		activity.note = op["note"].strip()
 	if op.get("locked") is not None:
 		activity.locked = op["locked"]
+	if op.get("must") is not None:
+		activity.must = op["must"]
 	if "price_min" in op or "price_max" in op:
 		prices = op.get("price_min"), op.get("price_max")
 		if prices != (activity.price_min, activity.price_max):
@@ -374,6 +377,9 @@ def _run(original: Itinerary, op: dict, context: EditContext) -> _Outcome:
 		subject = None
 		_arrange_trip(itinerary, op["days"])
 		days = [day.day_number for day in itinerary.days]
+	elif kind == "late":
+		subject = None
+		days = _late(itinerary, op, starts, context)
 	else:
 		day, index = _find(itinerary, op["id"])
 		subject = day.activities[index]
@@ -472,6 +478,67 @@ def _arrange_trip(itinerary: Itinerary, order: list[list[str]]) -> None:
 			seen = [stop for stop in day.activities if not stop.is_meal]
 			seen.sort(key=lambda stop: stop.category != "sight")
 			day.title = " và ".join(stop.location or stop.title for stop in seen[:2])
+
+
+def _late(itinerary: Itinerary, op: dict, starts: dict[int, int], context: EditContext) -> list[int]:
+	"""Give the rest of a day these times, and take out what was given up. Returns the days that changed."""
+	day = _get_day(itinerary, op["day"])
+	ids = [stop["id"] for stop in op["stops"]]
+	gone = [stop["id"] for stop in op["dropped"]]
+	stops = {activity.id: activity for activity in day.activities}
+	rest = [stop_id for stop_id in stops if stop_id in {*ids, *gone}]
+	# All there is from the first of them on, each once and in the order of the day.
+	if (
+		not ids
+		or sorted([*ids, *gone]) != sorted(rest)
+		or rest != list(stops)[-len(rest) :]
+		or ids != [stop_id for stop_id in rest if stop_id not in gone]
+	):
+		raise EditError("Ngày này vừa thay đổi, hãy bấm Đang trễ lần nữa.")
+	for new in op["stops"]:
+		activity, start = stops[new["id"]], new.get("start_time")
+		if not start or activity.start_time is None:
+			continue
+		start, had = _new_time(start), activity.end_time is not None or new["stay_minutes"] != _stay(activity)
+		activity.description = retime_description(activity.description, activity.start_time, start)
+		activity.start_time = start
+		if had:
+			activity.end_time = _clock(_minutes(start) + new["stay_minutes"])
+	day.activities = [activity for activity in day.activities if activity.id not in gone]
+	days = {day.day_number}
+	for place in op["dropped"]:
+		stop = stops[place["id"]]
+		if place.get("day") is None:
+			_set_aside(itinerary, stop)
+			continue
+		target = _get_day(itinerary, place["day"])
+		if target is day:
+			raise EditError("Hãy chọn một ngày khác cho điểm này.")
+		target.activities.insert(max(0, place.get("index") or 0), stop)
+		stop.day_number = target.day_number
+		_retime(target, context, stop.id, None, starts[target.day_number])
+		days.add(target.day_number)
+	return sorted(days)
+
+
+def _set_aside(itinerary: Itinerary, stop: ItineraryActivity) -> None:
+	"""Keep a stop that no day has room for among the other places."""
+	name = stop.location or stop.title
+	if any(option.name == name or (stop.place_id and option.place_id == stop.place_id) for option in itinerary.options):
+		return
+	itinerary.options.insert(
+		0,
+		ItineraryOption(
+			name=name,
+			place_id=stop.place_id,
+			lat=stop.lat,
+			lon=stop.lon,
+			rating=stop.rating,
+			reviews=stop.reviews,
+			thumbnail=stop.thumbnail,
+			category=stop.category,
+		),
+	)
 
 
 def set_day(
@@ -676,6 +743,13 @@ def apply_edit(itinerary: Itinerary, op: dict, context: EditContext) -> EditResu
 		stops = {stop.id: stop for day in before.days for stop in day.activities}
 		load_days([day.activities for day in before.days], context)
 		load_days([[stops[stop_id] for stop_id in ids if stop_id in stops] for ids in op["days"]], context)
+	if op["type"] == "late":
+		numbers |= {stop["day"] for stop in op["dropped"] if stop.get("day") is not None}
+		gone = {stop["id"] for stop in op["dropped"]}
+		moved = [stop for stop in _get_day(before, op["day"]).activities if stop.id in gone]
+		load_days([[*_get_day(before, number).activities, *moved] for number in sorted(numbers)], context)
+		# They have seen what it does, and a day that runs late is no worse for being put right.
+		return EditResult(_run(before, op, context).itinerary, None)
 	if "id" in op:
 		numbers.add(_find(before, op["id"])[0].day_number)
 	involved = [a for number in numbers for a in _get_day(before, number).activities]

@@ -5,6 +5,8 @@ export type Activity = {
   id: string;
   note?: string;
   locked?: boolean;
+  /** Not to be given up when a day runs late. */
+  must?: boolean;
   title: string;
   description?: string;
   start_time?: string;

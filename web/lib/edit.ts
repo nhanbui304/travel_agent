@@ -9,6 +9,13 @@ export type EditOp =
   | { type: "arrange"; day: number; order: string[] }
   | { type: "arrange_trip"; days: string[][] }
   | {
+      type: "late";
+      day: number;
+      stops: { id: string; start_time: string | null; stay_minutes: number }[];
+      /** Without a day, it goes to the other places. */
+      dropped: { id: string; day: number | null; index: number | null }[];
+    }
+  | {
       type: "add";
       day: number;
       /** Without one, the server puts it where it fits best. */
@@ -27,6 +34,7 @@ export type Changes = {
   title?: string;
   note?: string;
   locked?: boolean;
+  must?: boolean;
   start_time?: string;
   stay_minutes?: number;
   price_min?: number | null;
@@ -202,6 +210,7 @@ export function describeEdit(before: TripData, after: TripData, op: EditOp): str
     return `Đã thêm ${nameOf(added, "điểm mới")} vào ngày ${op.day}`;
   }
   if (op.type === "arrange_trip") return "Đã sắp lại cả chuyến";
+  if (op.type === "late") return `Đã dời giờ ngày ${op.day}`;
   if (op.type === "arrange") return `Đã sắp lại ngày ${op.day}`;
   const day = dayOf(before, op.id);
   const title = nameOf(day?.activities.find((stop) => stop.id === op.id), "điểm này");

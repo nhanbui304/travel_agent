@@ -1,5 +1,6 @@
 """Edit a trip without saving it: the browser sends the trip and gets the changed one back."""
 
+from datetime import time
 import json
 import logging
 from typing import Annotated, Literal
@@ -8,11 +9,13 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from travel_agent.api.deps import get_places_store, get_travel_times
-from travel_agent.models.itinerary import Itinerary, ItineraryActivity
+from travel_agent.models.itinerary import Itinerary
 from travel_agent.models.place import Place
+from travel_agent.models.travel_preferences import BEFORE_TAKEOFF_MINUTES
 from travel_agent.models.trip_request import TripRequest
 from travel_agent.services.places_store import PlacesStore
 from travel_agent.services.plan_edit import (
+	MAX_STOPS_PER_DAY,
 	Advice,
 	EditContext,
 	EditError,
@@ -23,6 +26,7 @@ from travel_agent.services.plan_edit import (
 )
 from travel_agent.services.travel_times import TravelTimes
 from travel_agent.services.trip_codec import itinerary_from_dict, itinerary_to_dict, request_from_dict
+from travel_agent.services.trip_late import catch_up
 from travel_agent.services.trip_order import arrange_trip
 
 logger = logging.getLogger(__name__)
@@ -32,7 +36,6 @@ BAD_TRIP = "Dữ liệu lịch trình không đúng."
 TOO_LONG = "Lịch này quá dài: tối đa 30 ngày, mỗi ngày 25 điểm."
 MAX_TRIP_BYTES = 500_000
 MAX_DAYS = 30
-MAX_STOPS_PER_DAY = 25
 # Only the server needs the route matrices; they are most of a trip's size.
 _SERVER_ONLY_DAY_FIELDS = ("duration_matrix", "distance_matrix")
 
@@ -65,6 +68,7 @@ class UpdateOp(_Op):
 	title: Name | None = None
 	note: Annotated[str, Field(max_length=1000)] | None = None
 	locked: bool | None = None
+	must: bool | None = None
 	start_time: Clock | None = None
 	stay_minutes: Annotated[int, Field(ge=5, le=720)] | None = None
 	price_min: Price | None = None
@@ -103,8 +107,29 @@ class ArrangeTripOp(_Op):
 	days: Annotated[list[Annotated[list[StopId], Field(max_length=MAX_STOPS_PER_DAY)]], Field(max_length=MAX_DAYS)]
 
 
+class LateStop(_Op):
+	id: StopId
+	start_time: Clock | None = None
+	stay_minutes: Annotated[int, Field(ge=1, le=1440)]
+
+
+class LateDropped(_Op):
+	id: StopId
+	# Without a day, it goes to the other places.
+	day: int | None = None
+	index: Index | None = None
+
+
+class LateOp(_Op):
+	type: Literal["late"]
+	day: int
+	stops: Annotated[list[LateStop], Field(max_length=MAX_STOPS_PER_DAY)]
+	dropped: Annotated[list[LateDropped], Field(max_length=MAX_STOPS_PER_DAY)] = []
+
+
 Op = Annotated[
-	MoveOp | RemoveOp | UpdateOp | AddOp | ReplaceOp | ArrangeOp | ArrangeTripOp, Field(discriminator="type")
+	MoveOp | RemoveOp | UpdateOp | AddOp | ReplaceOp | ArrangeOp | ArrangeTripOp | LateOp,
+	Field(discriminator="type"),
 ]
 Places = Annotated[PlacesStore, Depends(get_places_store)]
 Travel = Annotated[TravelTimes, Depends(get_travel_times)]
@@ -126,6 +151,17 @@ class ArrangeBody(TripBody):
 class ArrangeTripBody(TripBody):
 	# Stops that are booked, so they stay where they are.
 	keep: Annotated[list[StopId], Field(max_length=MAX_DAYS * MAX_STOPS_PER_DAY)] = []
+
+
+class LateBody(TripBody):
+	day: int
+	# The stop they are on the way to, and when they get there.
+	next: StopId
+	start: Clock
+	# Booked, so as fixed as a locked stop.
+	keep: Annotated[list[StopId], Field(max_length=MAX_DAYS * MAX_STOPS_PER_DAY)] = []
+	# Not to be given up this time.
+	must: Annotated[list[StopId], Field(max_length=MAX_STOPS_PER_DAY)] = []
 
 
 def public_itinerary(itinerary: Itinerary) -> dict:
@@ -174,12 +210,12 @@ def edit_plan(body: EditBody, places: Places, travel: Travel) -> dict:
 	return {"itinerary": public_itinerary(result.itinerary), "advice": public_advice(result.advice)}
 
 
-def _brief(stop: ItineraryActivity) -> dict:
-	return {
-		"id": stop.id,
-		"title": stop.title,
-		"start_time": stop.start_time.strftime("%H:%M") if stop.start_time else None,
-	}
+def _hhmm(value: time | None) -> str | None:
+	return value.strftime("%H:%M") if value else None
+
+
+def _brief(stop) -> dict:
+	return {"id": stop.id, "title": stop.title, "start_time": _hhmm(stop.start_time)}
 
 
 @router.post("/arrange")
@@ -231,6 +267,39 @@ def arrange_whole_trip(body: ArrangeTripBody, places: Places, travel: Travel) ->
 				for day in found.itinerary.days
 			],
 		}
+	}
+
+
+@router.post("/late")
+def catch_up_day(body: LateBody, places: Places, travel: Travel) -> dict:
+	"""The rest of a day that runs late, to look at first. Applying it is a "late" edit."""
+	request, itinerary = parse_trip(body.request, body.itinerary)
+	leaves = request.leave_time
+	context = edit_context(request, known_places(places, itinerary), travel)
+	try:
+		found = catch_up(
+			itinerary,
+			body.day,
+			body.next,
+			time.fromisoformat(body.start),
+			context,
+			keep=frozenset(body.keep),
+			must=frozenset(body.must),
+			last_minute=leaves and leaves.hour * 60 + leaves.minute - BEFORE_TAKEOFF_MINUTES,
+		)
+	except EditError as error:
+		raise HTTPException(422, str(error)) from error
+	except (ValueError, TypeError, AttributeError, OverflowError) as error:
+		logger.warning("running late failed on trip data: %s", type(error).__name__)
+		raise HTTPException(422, BAD_TRIP) from error
+	return {
+		"stops": [
+			{**_brief(stop), "stay_minutes": stop.stay_minutes, "old_start": _hhmm(stop.old_start), "old_stay": stop.old_stay}
+			for stop in found.stops
+		],
+		"dropped": [{**_brief(stop), "day": stop.day, "index": stop.index} for stop in found.dropped],
+		"problems": found.problems,
+		"estimated": found.estimated,
 	}
 
 

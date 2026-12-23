@@ -35,7 +35,7 @@ export default function TripGuide({ sample, readOnly, onShow, onSheet, onClose }
     {
       at: ".day-actions",
       title: "Thêm điểm của bạn",
-      text: "Tìm theo tên hoặc chấm một chỗ trên bản đồ. Đi lòng vòng quá thì bấm “Sắp lại ngày” hoặc “Sắp lại cả chuyến” để app tìm đường gọn hơn.",
+      text: "Tìm theo tên hoặc chấm một chỗ trên bản đồ. Đi lòng vòng quá thì bấm “Sắp lại ngày” hoặc “Sắp lại cả chuyến” để app tìm đường gọn hơn. Hôm đi mà trễ thì bấm “Đang trễ”, app dồn lại phần còn lại của ngày.",
       arrive: plan,
     },
     {

@@ -22,6 +22,7 @@ import { findPlace, isOption, isTab, nextPlace } from "@/lib/dragPlaces";
 import { describeEdit, dropTarget, moveLocally, sendEdit, type Advice, type EditOp } from "@/lib/edit";
 import { compactDong, dateOfDay, placeBookings, shortTotal, tripCost } from "@/lib/extras";
 import { downloadCalendar } from "@/lib/plan";
+import { todayOf } from "@/lib/late";
 import { saveEdit, saveUndo } from "@/lib/sharing";
 import { dropSound, liftSound, toggleSound, useSound } from "@/lib/sound";
 import { signIn, signOut } from "@/lib/supabase/session";
@@ -71,6 +72,7 @@ import PartTabs, { type Part } from "./PartTabs";
 import ShareDialog from "./ShareDialog";
 import SoundToggle from "./SoundToggle";
 import TextLook, { openLook } from "./TextLook";
+import RunningLate from "./RunningLate";
 import StopPanel from "./StopPanel";
 import { StopGhost } from "./StopRow";
 import Suggestions from "./Suggestions";
@@ -453,6 +455,15 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
     if (!(await downloadCalendar(data))) setProblem("Chưa tải được file lịch, thử lại nhé.");
   };
 
+  const booked = extras.items.flatMap((item) => item.stop_id ?? []);
+  const today = todayOf(trip, new Date());
+  const lateFor = (number: number, now?: boolean) => {
+    const day = trip.days.find((other) => other.day_number === number);
+    return day?.activities.some((stop) => stop.start_time) ? (
+      <RunningLate key={`late-${number}`} data={data} day={day} now={now} booked={booked} busy={busy} onEdit={edit} />
+    ) : null;
+  };
+
   const showGuide = () => {
     setChatOpen(false);
     if (!roomy) setExtrasOpen(false);
@@ -754,6 +765,7 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
               <Costs trip={trip} extras={extras} onGoToStop={goToStop} onOpenBooking={openBooking} />
             )}
             {ready && part === "packing" && <Packing trip={trip} extras={extras} weather={weather} />}
+            {today !== undefined && part === "plan" && !readOnly && (selected === "all" || selected === today) && lateFor(today, true)}
             {/* A new key for each day, so the list comes in again while the camera flies. */}
             <div key={selected} hidden={part !== "plan"} className={from ? `days is-from-${from}` : "days"}>
               <DayList
@@ -842,6 +854,7 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
                       {day.activities.length > 2 && (
                         <ArrangeDay data={data} day={day.day_number} busy={busy} onEdit={edit} />
                       )}
+                      {day.day_number !== today && lateFor(day.day_number)}
                     </div>
                   )
                 }
@@ -852,7 +865,7 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
                 <ArrangeTrip
                   data={data}
                   busy={busy}
-                  keep={extras.items.flatMap((item) => item.stop_id ?? [])}
+                  keep={booked}
                   onEdit={edit}
                 />
               </div>

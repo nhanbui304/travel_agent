@@ -356,3 +356,37 @@ def test_calendar_file(client):
 	assert answer.headers["content-type"].startswith("text/calendar")
 	assert answer.text.count("BEGIN:VEVENT") == 4 and "DTSTART:20261221T080000" in answer.text
 	assert client.post("/api/plan/ics", json={"request": {}, "itinerary": {"days": 3}}).status_code == 422
+
+
+def test_running_late_is_shown_first_and_applied_as_an_edit(client):
+	sent = body({}, stops=3)
+	sent.pop("op")
+	stops = sent["itinerary"]["days"][0]["activities"]
+	for stop, end in zip(stops, ("09:00", "10:00", "11:00")):
+		stop["end_time"] = end
+	found = client.post("/api/plan/late", json={**sent, "day": 1, "next": "s0", "start": "09:00"}).json()
+	assert [stop["start_time"] for stop in found["stops"]][0] == "09:00" and found["stops"][0]["old_start"] == "08:00"
+	assert found["stops"][0]["stay_minutes"] == 40 and found["stops"][0]["old_stay"] == 60
+	assert found["dropped"] == found["problems"] == []
+	op = {
+		"type": "late",
+		"day": 1,
+		"stops": [{key: stop[key] for key in ("id", "start_time", "stay_minutes")} for stop in found["stops"]],
+		"dropped": [],
+	}
+	done = client.post("/api/plan/edit", json={**sent, "op": op}).json()["itinerary"]["days"][0]["activities"]
+	assert [stop["start_time"] for stop in done] == [stop["start_time"] for stop in found["stops"]]
+	assert done[0]["end_time"] == "09:40"
+
+	early = client.post("/api/plan/late", json={**sent, "day": 1, "next": "s0", "start": "07:00"})
+	assert early.status_code == 422 and "chưa trễ" in early.json()["detail"]
+	assert client.post("/api/plan/late", json={**sent, "day": 5, "next": "s0", "start": "09:00"}).status_code == 422
+	assert client.post("/api/plan/edit", json={**sent, "op": {**op, "stops": op["stops"][:1]}}).status_code == 422
+
+
+def test_a_stop_can_be_marked_as_not_to_be_missed(client):
+	sent = body({"type": "update", "id": "s0", "must": True})
+	done = client.post("/api/plan/edit", json=sent).json()["itinerary"]["days"][0]["activities"]
+	assert done[0]["must"] is True and "must" not in done[1]
+	again = client.post("/api/plan/edit", json={**sent, "itinerary": {"days": [{"day_number": 1, "activities": done}]}, "op": {"type": "update", "id": "s0", "must": False}})
+	assert "must" not in again.json()["itinerary"]["days"][0]["activities"][0]

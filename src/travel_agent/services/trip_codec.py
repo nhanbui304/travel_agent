@@ -102,6 +102,7 @@ def _activity_to_dict(activity: ItineraryActivity) -> dict:
 		"id": activity.id,
 		"note": activity.note,
 		"locked": activity.locked,
+		"must": activity.must,
 	}
 	for key, value in optional.items():
 		if value is None or value == "" or value is False:
@@ -132,6 +133,7 @@ def _activity_from_dict(d: dict, fallback_day: int) -> ItineraryActivity:
 		id=str(d["id"]) if d.get("id") else None,
 		note=str(d.get("note") or ""),
 		locked=bool(d.get("locked", False)),
+		must=bool(d.get("must", False)),
 	)
 
 

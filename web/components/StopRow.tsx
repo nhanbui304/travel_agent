@@ -64,6 +64,7 @@ export default function StopRow({ activity, order, money, open, hot, disabled, r
           </span>
         )}
         {unpriced && <span className="stop-unpriced">Chưa rõ giá</span>}
+        {activity.must && <span className="stop-must">Phải đi</span>}
         {activity.locked && <span>Đã khóa giờ</span>}
         {offMap && <span className="stop-off">Chưa có vị trí trên bản đồ</span>}
         {marks.map(({ item, text, moved }) => (

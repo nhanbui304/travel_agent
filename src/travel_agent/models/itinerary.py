@@ -171,6 +171,8 @@ class ItineraryActivity:
 	id: str | None = None
 	note: str = ""
 	locked: bool = False
+	# Not to be given up when a day runs late.
+	must: bool = False
 	# The traveller typed the price, so 0 really means free.
 	price_own: bool = False
 
