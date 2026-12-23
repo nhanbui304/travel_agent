@@ -5,6 +5,7 @@ Free, without a key; Overture publishes a new release every month. Needs pyarrow
 
 import json
 from pathlib import Path
+import re
 
 import pyarrow.compute as pc
 import pyarrow.dataset as ds
@@ -17,6 +18,13 @@ SOUTH, NORTH, WEST, EAST = 8.3, 23.4, 102.1, 109.6
 CLOSED = {"private", "no", "permit", "customers", "customers;employees", "employees", "residents", "delivery", "military"}
 # At the kerb: whether it is allowed changes by street and by hour, and a wrong answer means a fine.
 KERB = {"street_side", "lane", "on_kerb", "half_on_kerb", "shoulder"}
+
+# Mapped as car parks all the same: emergency lanes of motorways, coach companies and stations, and those for motorbikes,
+# pupils or the army.
+OTHER = re.compile(
+	r"(?i)khẩn cấp|xe khách|^nhà xe\b|bến xe|\bbus\b|xe máy|xe đạp|motorbike|motorcycle|học sinh|sinh viên|\bktx\b"
+	r"|military|quân đội|máy bay|xe qua sử dụng"
+)
 
 
 def main() -> None:
@@ -36,6 +44,8 @@ def main() -> None:
 			continue
 		lat, lon = (box["ymin"] + box["ymax"]) / 2, (box["xmin"] + box["xmax"]) / 2
 		name = ((row["names"] or {}).get("primary") or "").strip()
+		if OTHER.search(name):
+			continue
 		parks.append([round(lat, 5), round(lon, 5), name, tags.get("parking", ""), tags.get("fee", "")])
 	parks.sort()
 	lines = ",\n".join(json.dumps(park, ensure_ascii=False, separators=(",", ":")) for park in parks)

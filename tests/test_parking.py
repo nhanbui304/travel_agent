@@ -71,10 +71,13 @@ def test_the_nearest_car_parks_come_first_and_far_ones_not_at_all():
 	assert car_parks_near(None, None, parks) == []
 
 
-def test_the_saved_car_parks_are_in_vietnam():
+def test_the_saved_car_parks_are_around_vietnam():
 	parks = parking._car_parks()
 	assert len(parks) > 3000
 	assert all(8 < lat < 24 and 102 < lon < 110 for lat, lon, *_ in parks)
+	# Stopping there is dangerous or not for cars.
+	names = " ".join(name.lower() for _, _, name, *_ in parks)
+	assert not [word for word in ("khẩn cấp", "xe khách", "bến xe", "xe máy") if word in names]
 
 
 @pytest.mark.parametrize(
