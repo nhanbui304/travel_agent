@@ -37,6 +37,11 @@ export const Close = () => (
     <path d="M2 2l14 14M16 2L2 16" />
   </svg>
 );
+export const Chevron = ({ up }: { up?: boolean }) => (
+  <svg {...base} width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2.6">
+    <path d={up ? "M4 13l6-6 6 6" : "M4 7l6 6 6-6"} />
+  </svg>
+);
 export const Speaker = ({ on }: { on: boolean }) => (
   <svg {...base} width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" strokeWidth="2">
     <path d="M3 8.5v5h3.5l4.5 4v-13l-4.500 4z" fill="currentColor" />

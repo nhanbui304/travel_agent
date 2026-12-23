@@ -84,7 +84,7 @@ type Aside = { left: number; right: number };
 function roomAround(covered: number, { left, right }: Aside): Padding {
   // At the bottom lies the forecast.
   if (!isPhone()) return { top: 150, bottom: Math.min(245, window.innerHeight * 0.35), left: left + 70, right: right + 70 };
-  return { top: 185, left: 56, right: 56, bottom: Math.min(window.innerHeight * 0.55, covered + 60) };
+  return { top: 130, left: 56, right: 56, bottom: Math.min(window.innerHeight * 0.55, covered + 60) };
 }
 
 /** A small road sign, with the photo and name that come up when it is pointed at. */

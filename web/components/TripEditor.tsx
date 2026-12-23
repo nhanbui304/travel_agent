@@ -23,7 +23,7 @@ import { describeEdit, dropTarget, moveLocally, sendEdit, type Advice, type Edit
 import { compactDong, dateOfDay, placeBookings, shortTotal, tripCost } from "@/lib/extras";
 import { downloadCalendar } from "@/lib/plan";
 import { saveEdit, saveUndo } from "@/lib/sharing";
-import { dropSound, liftSound } from "@/lib/sound";
+import { dropSound, liftSound, toggleSound, useSound } from "@/lib/sound";
 import { signIn, signOut } from "@/lib/supabase/session";
 import { useMe } from "@/lib/supabase/useMe";
 import {
@@ -43,8 +43,9 @@ import type { StayFound } from "@/lib/travelSearch";
 import { useChat } from "@/lib/useChat";
 import { useExtras } from "@/lib/useExtras";
 import { reducedMotion } from "@/lib/useFlash";
-import { isPhone, useSheet } from "@/lib/useSheet";
+import { AWAY, FULL, HALF, isPhone, usePhone, useSheet } from "@/lib/useSheet";
 import { guideWanted } from "@/lib/guide";
+import { canInstall, install } from "@/lib/install";
 import { useTripLive } from "@/lib/useTripLive";
 import { useRoomy } from "@/lib/useRoomy";
 import { useWidths } from "@/lib/useWidths";
@@ -58,16 +59,18 @@ import ChatBox from "./ChatBox";
 import Costs from "./Costs";
 import DayList from "./DayList";
 import DayTabs from "./DayTabs";
-import { Dots, Mark } from "./icons";
+import { Chevron, Dots, Mark } from "./icons";
 import KeepTrip from "./KeepTrip";
+import InstallHelp from "./InstallHelp";
 import KindFilter from "./KindFilter";
+import KindPicker from "./KindPicker";
 import Menu from "./Menu";
 import Packing from "./Packing";
 import PanelEdge, { WIDTH_NAME } from "./PanelEdge";
 import PartTabs, { type Part } from "./PartTabs";
 import ShareDialog from "./ShareDialog";
 import SoundToggle from "./SoundToggle";
-import TextLook from "./TextLook";
+import TextLook, { openLook } from "./TextLook";
 import StopPanel from "./StopPanel";
 import { StopGhost } from "./StopRow";
 import Suggestions from "./Suggestions";
@@ -213,6 +216,9 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
   // A stop just added, to scroll to once it is in the list.
   const goTo = useRef<string | null>(null);
   const sheet = useSheet();
+  const phone = usePhone();
+  const sound = useSound();
+  const [installing, setInstalling] = useState(false);
   const me = useMe();
   const router = useRouter();
 
@@ -413,7 +419,7 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
   const openBooking = (id: string) => {
     setDesk({ at: "list", open: id });
     setPart("bookings");
-    if (sheet.stop === 2) sheet.setStop(1);
+    if (sheet.stop === AWAY) sheet.setStop(HALF);
   };
   const goToStop = (id: string) => {
     const day = trip.days.find((other) => other.activities.some((stop) => stop.id === id));
@@ -440,6 +446,11 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
     stopAdding();
     openChat(true);
     chat.ask(question, day);
+  };
+
+  const saveCalendar = async () => {
+    setProblem(null);
+    if (!(await downloadCalendar(data))) setProblem("Chưa tải được file lịch, thử lại nhé.");
   };
 
   const showGuide = () => {
@@ -477,7 +488,7 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
       goTo.current = key;
     }
     // Low on a phone, the sheet shows no stops at all.
-    if (sheet.stop === 2) sheet.setStop(1);
+    if (sheet.stop === AWAY) sheet.setStop(HALF);
     scrollToStop(key);
   };
 
@@ -593,7 +604,25 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
         onDragEnd={endDrag}
       >
         <section className="trip-side" aria-label="Lịch trình">
-          <button type="button" className="sheet-handle" aria-label="Đổi chiều cao lịch" {...sheet.handle} />
+          <div className="sheet-top">
+            <button type="button" className="sheet-handle" aria-label="Đổi chiều cao lịch" {...sheet.handle} />
+            <button
+              type="button"
+              aria-label="Mở rộng lịch"
+              disabled={sheet.stop === FULL}
+              onClick={() => sheet.setStop(sheet.stop === AWAY ? HALF : FULL)}
+            >
+              <Chevron up />
+            </button>
+            <button
+              type="button"
+              aria-label="Thu nhỏ lịch"
+              disabled={sheet.stop === AWAY}
+              onClick={() => sheet.setStop(sheet.stop === FULL ? HALF : AWAY)}
+            >
+              <Chevron />
+            </button>
+          </div>
           <header className="trip-head">
             <div className="trip-bar">
               <Link href="/" className="brand" aria-label="Đi đây đi đó, về trang chủ">
@@ -602,17 +631,14 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
               </Link>
               <button
                 type="button"
-                className="quiet"
+                className="quiet on-wide"
                 title="File .ics, mở được bằng Google Calendar, Apple Calendar và Outlook"
-                onClick={async () => {
-                  setProblem(null);
-                  if (!(await downloadCalendar(data))) setProblem("Chưa tải được file lịch, thử lại nhé.");
-                }}
+                onClick={saveCalendar}
               >
                 Tải lịch
               </button>
               {data.access?.role === "owner" && (
-                <button type="button" className="quiet" onClick={() => setSharing(true)}>
+                <button type="button" className="quiet on-wide" onClick={() => setSharing(true)}>
                   Chia sẻ
                 </button>
               )}
@@ -621,6 +647,18 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
                 className="quiet square"
                 label="Trang khác và tài khoản"
                 items={[
+                  // There is no room for these buttons on a phone.
+                  ...(phone
+                    ? [
+                        { label: "Tải lịch", onSelect: saveCalendar },
+                        ...(data.access?.role === "owner" ? [{ label: "Chia sẻ", onSelect: () => setSharing(true) }] : []),
+                        { label: "Cỡ chữ và kiểu chữ", onSelect: openLook },
+                        { label: sound ? "Tắt tiếng" : "Bật tiếng", onSelect: toggleSound },
+                        { label: "Hướng dẫn", onSelect: showGuide },
+                        ...(canInstall() ? [{ label: "Cài app vào điện thoại", onSelect: async () => setInstalling(!(await install())) }] : []),
+                        { label: "Trang chủ", onSelect: () => router.push("/") },
+                      ]
+                    : []),
                   ...(edited ? [{ label: "Làm lại từ đầu", onSelect: reset, disabled: busy }] : []),
                   { label: "Chuyến của tôi", onSelect: () => router.push("/trips") },
                   { label: "Địa điểm yêu thích", onSelect: () => router.push("/favourites") },
@@ -637,7 +675,8 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
                 <Dots />
               </Menu>
             </div>
-            <div className="trip-title">
+            {/* Put away, the name is all that is left, so it opens the plan too. The arrow does the same for the keyboard. */}
+            <div className="trip-title" onClick={() => sheet.stop === AWAY && sheet.setStop(HALF)}>
               <h1>{trip.destination || "Chuyến đi"}</h1>
               <p>{tripSummary(trip)}</p>
               {others.length > 0 && (
@@ -656,7 +695,7 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
               <ViewOnlyBar id={data.id} signInToEdit={data.access?.sign_in_to_edit ?? false} />
             ) : (
               <div className="trip-status">
-                <p role="status">
+                <p role="status" className={saved && !busy && !updated ? "is-calm" : undefined}>
                   {!saved
                     ? stored
                       ? "Chuyến mẫu, lưu trên trình duyệt này."
@@ -772,7 +811,7 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
                       onPicking={(on) => {
                         setPicking(on);
                         // On a phone the map is behind the sheet.
-                        sheet.setStop(on ? 2 : 1);
+                        sheet.setStop(on ? AWAY : HALF);
                       }}
                       onAdd={edit}
                       onCancel={stopAdding}
@@ -846,7 +885,7 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
           onLook={setLooked}
           onMap={() => {
             setExtrasOpen(false);
-            sheet.setStop(2);
+            sheet.setStop(AWAY);
           }}
           savedOnly={!saved || readOnly}
           open={extrasOpen}
@@ -870,7 +909,7 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
         onPick={(next) => {
           setPoint(next);
           setPicking(false);
-          sheet.setStop(1);
+          sheet.setStop(HALF);
         }}
         filtered={filtered}
         sides={sides}
@@ -883,7 +922,7 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
             setLooked(spot);
           } else if (finding) {
             setHotSide(key);
-            if (sheet.stop === 2) sheet.setStop(1);
+            if (sheet.stop === AWAY) sheet.setStop(HALF);
           } else if (looked && spotKey(looked) === key) openChat(true);
           else openBooking(key);
         }}
@@ -897,7 +936,11 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
       {extrasOpen && (
         <PanelEdge side="right" of="danh sách địa điểm" width={widths.right} onWidth={(width) => setWidth("right", width)} />
       )}
-      <KindFilter className="is-map" kinds={kinds} chosen={chosen} onChange={choose} />
+      {phone ? (
+        <KindPicker kinds={kinds} chosen={chosen} onChange={choose} count={options.length} onList={() => openExtras(true)} />
+      ) : (
+        <KindFilter className="is-map" kinds={kinds} chosen={chosen} onChange={choose} />
+      )}
       {(busy || problem || last) && (
         <div className="feedback">
           {busy ? (
@@ -924,6 +967,7 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
           )}
         </div>
       )}
+      {installing && <InstallHelp onClose={() => setInstalling(false)} />}
       <div className="map-tools">
         <SoundToggle />
         <TextLook />
@@ -941,7 +985,7 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
           // There the assistant lies over the map.
           if (!isPhone()) return;
           setChatOpen(false);
-          sheet.setStop(2);
+          sheet.setStop(AWAY);
         }}
         open={chatOpen}
         onOpen={openChat}

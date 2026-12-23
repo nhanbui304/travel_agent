@@ -5,9 +5,12 @@ import Link from "next/link";
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { findCity } from "@/lib/cities";
 import { GUIDE_LINK } from "@/lib/guide";
+import { canInstall, install } from "@/lib/install";
 import { useMe } from "@/lib/supabase/useMe";
 import { pictureProblem, takeTour } from "@/lib/tourPicture";
+import { usePhone } from "@/lib/useSheet";
 import CountryMap from "./CountryMap";
+import InstallHelp from "./InstallHelp";
 import PlanForm from "./PlanForm";
 import TourForm from "./TourForm";
 
@@ -25,6 +28,8 @@ type Props = {
 
 export default function Home({ today, tourExample }: Props) {
   const me = useMe();
+  const phone = usePhone();
+  const [installing, setInstalling] = useState(false);
   const gap = useRef<HTMLDivElement>(null);
   const start = useRef<HTMLDivElement>(null);
   const [way, setWay] = useState<Way>("plan");
@@ -92,6 +97,12 @@ export default function Home({ today, tourExample }: Props) {
           <Link href={GUIDE_LINK} className="hero-guide">
             Lần đầu ghé? Đi thử một vòng
           </Link>
+          {phone && canInstall() && (
+            <button type="button" className="hero-install" onClick={async () => setInstalling(!(await install()))}>
+              Cài app vào điện thoại
+            </button>
+          )}
+          {installing && <InstallHelp onClose={() => setInstalling(false)} />}
         </div>
         <div ref={gap} className="hero-gap" />
         <div ref={start} className="start">

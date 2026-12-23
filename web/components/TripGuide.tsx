@@ -1,5 +1,5 @@
 import { guideDone } from "@/lib/guide";
-import { isPhone } from "@/lib/useSheet";
+import { AWAY, HALF, isPhone, type SheetStop } from "@/lib/useSheet";
 import Guide, { type GuideStop } from "./Guide";
 
 type Props = {
@@ -8,8 +8,8 @@ type Props = {
   readOnly: boolean;
   /** One day, or the whole trip. */
   onShow: (whole: boolean) => void;
-  /** How high the plan stands on a phone: 1 is half, 2 is low. */
-  onSheet: (stop: 1 | 2) => void;
+  /** How high the plan stands on a phone. */
+  onSheet: (stop: SheetStop) => void;
   onClose: () => void;
 };
 
@@ -18,11 +18,11 @@ export default function TripGuide({ sample, readOnly, onShow, onSheet, onClose }
   const phone = isPhone();
   const plan = () => {
     onShow(false);
-    onSheet(1);
+    onSheet(HALF);
   };
   const map = () => {
     onShow(true);
-    onSheet(2);
+    onSheet(AWAY);
   };
   const editing: GuideStop[] = [
     {
@@ -58,15 +58,15 @@ export default function TripGuide({ sample, readOnly, onShow, onSheet, onClose }
       at: ".map-view",
       above: phone ? ".trip-side" : undefined,
       title: "Cả chuyến trên bản đồ",
-      text: "Số trên ghim là thứ tự trong ngày. Bấm ghim để mở điểm đó trong lịch, bấm hàng nút nhỏ ở trên để tìm quán ăn, chỗ chụp hình, khách sạn hay siêu thị quanh đó.",
+      text: "Số trên ghim là thứ tự trong ngày. Bấm ghim để mở điểm đó trong lịch, bấm " + (phone ? "“Địa điểm”" : "hàng nút nhỏ ở trên") + " để tìm quán ăn, chỗ chụp hình, khách sạn hay siêu thị quanh đó.",
       arrive: map,
     },
     {
-      at: ".extras-open",
+      at: phone ? ".kind-pick" : ".extras-open",
       title: "Còn chỗ khác để ghé",
       text: readOnly
         ? "Những nơi đáng ghé mà chưa có trong lịch nằm ở đây."
-        : `Những nơi đáng ghé mà chưa có trong lịch. Bấm Thêm${phone ? "" : " hoặc kéo sang lịch"}, app tự tìm giờ hợp.`,
+        : `Những nơi đáng ghé mà chưa có trong lịch${phone ? " nằm trong “Gợi ý khác”" : ""}. Bấm Thêm${phone ? "" : " hoặc kéo sang lịch"}, app tự tìm giờ hợp.`,
       arrive: plan,
     },
     ...(readOnly
@@ -84,8 +84,8 @@ export default function TripGuide({ sample, readOnly, onShow, onSheet, onClose }
       at: ".trip-bar",
       title: sample ? "Lưu lại rồi mang theo" : "Mang lịch đi cùng",
       text: sample
-        ? "Lưu chuyến để mở trên máy khác và rủ bạn bè cùng sửa. “Tải lịch” đưa các điểm vào lịch trên điện thoại."
-        : `“Tải lịch” đưa các điểm vào lịch trên điện thoại.${readOnly ? "" : " “Chia sẻ” để bạn bè cùng xem hoặc cùng sửa."}`,
+        ? `Lưu chuyến để mở trên máy khác và rủ bạn bè cùng sửa. ${phone ? "Trong ba chấm, " : ""}“Tải lịch” đưa các điểm vào lịch trên điện thoại.`
+        : `${phone ? "Trong ba chấm, " : ""}“Tải lịch” đưa các điểm vào lịch trên điện thoại.${readOnly ? "" : " “Chia sẻ” để bạn bè cùng xem hoặc cùng sửa."}`,
       arrive: plan,
     },
   ];
@@ -99,7 +99,7 @@ export default function TripGuide({ sample, readOnly, onShow, onSheet, onClose }
       stops={stops}
       goodbye={{
         title: "Tới nơi rồi",
-        text: "Muốn đi lại vòng này, bấm dấu hỏi trên bản đồ.",
+        text: "Muốn đi lại vòng này, bấm " + (phone ? "ba chấm rồi “Hướng dẫn”." : "dấu hỏi trên bản đồ."),
         ...(sample
           ? { go: { label: "Lập chuyến của tôi", href: "/" }, stay: "Xem tiếp chuyến mẫu" }
           : { stay: "Vào lịch" }),

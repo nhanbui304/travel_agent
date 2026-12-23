@@ -27,9 +27,7 @@
 .weather-note b { font-weight: 600; }
 
 @media (max-width: 820px) and (min-height: 521px), (max-width: 599px) {
-  .weather { top: 92px; bottom: auto; max-width: calc(100% - 24px); }
-  /* Beside the buttons on the left, which stand as high as it is when it is open. */
-  .weather.is-open { left: 64px; max-width: calc(100% - 76px); }
+  .weather { top: 38px; bottom: auto; max-width: calc(100% - 24px); }
   .weather-head { min-height: 44px; }
   .trip:is([data-sheet="0"], :has(.extras)) .weather { display: none; }
 }

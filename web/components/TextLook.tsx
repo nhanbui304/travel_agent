@@ -7,6 +7,13 @@ import { placeBy } from "./Menu";
 const ORDER = ["small", "normal", "large", "huge"] as const;
 const LETTERS = Object.keys(FONTS) as (keyof typeof FONTS)[];
 
+/** For the menu of a trip on a phone, where the button itself is not shown. The heading of the site has one too. */
+export function openLook() {
+  const look = document.querySelector<HTMLElement>(".trip .look");
+  look?.showPopover();
+  look?.querySelector<HTMLInputElement>("input:checked")?.focus();
+}
+
 /** A button that opens the size and the lettering of the text. The page behind shows each choice at once. */
 export default function TextLook() {
   const id = useId();
