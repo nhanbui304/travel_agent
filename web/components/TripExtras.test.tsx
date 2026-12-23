@@ -254,7 +254,7 @@ it("lists stays near the stops for free, on the map too, and keeps one", async (
   expect(document.querySelector(".stay")!.textContent).toContain("HomestayCách các điểm 1 km2 Hạ Long");
   expect(screen.getByText("0912 345 678").getAttribute("href")).toBe("tel:+84912345678");
   const photos = screen.getByRole<HTMLAnchorElement>("link", { name: "Xem ảnh và giá của Nhà Lá trên Google Maps" });
-  expect(new URL(photos.href).searchParams.get("query")).toBe("Nhà Lá, 2 Hạ Long, Vũng Tàu");
+  expect(decodeURIComponent(photos.href)).toMatch(/\/maps\/search\/Nhà Lá\/@10\.339\d+,107\.070000,17z$/);
   // Only those in the list are on the map, and without a price.
   await waitFor(() => expect(map.props.sides.map(({ key }) => key)).toEqual(names()));
   expect(map.props.sides[0]).toMatchObject({ found: true, price: undefined });

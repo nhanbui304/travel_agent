@@ -2,10 +2,10 @@
 
 import { useEffect, useEffectEvent, useMemo, useState } from "react";
 import type { Draft } from "@/lib/extras";
+import { searchNear } from "@/lib/nearby";
 import { formatPhone, kmToStops, openStayDraft, openStays, STAY_KINDS, type OpenStay, type StayKind, type StayQuery } from "@/lib/travelSearch";
 import { formatKm, type Trip } from "@/lib/trip";
 import { useHotCard } from "@/lib/useHotCard";
-import { searchLink } from "./PlaceDetails";
 
 const STEP = 10;
 
@@ -104,7 +104,8 @@ export default function OpenStays({ trip, dates, onKeep, onShow, hot, onHot }: P
               </button>
               <a
                 className="quiet"
-                href={searchLink(stay.name, [stay.address, trip.destination].filter(Boolean).join(", "))}
+                // By the spot: a name that Google does not know would otherwise open hotels of other provinces.
+                href={searchNear(stay.name, stay, 17)}
                 target="_blank"
                 rel="noreferrer"
                 aria-label={`Xem ảnh và giá của ${stay.name} trên Google Maps`}
