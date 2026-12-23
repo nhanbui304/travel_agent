@@ -170,6 +170,7 @@
 .stop-facts > .stop-price { flex-direction: column; align-items: flex-start; gap: 0; }
 .stop-price small { color: var(--soft); font-size: 14px; font-weight: 400; }
 .stop-off { color: var(--warn); }
+.stop-unpriced { color: var(--soft); font-weight: 400; }
 .stop-plan { margin-top: 6px; color: var(--soft); font-size: 15px; }
 .stop-note { margin-top: 8px; white-space: pre-line; overflow-wrap: anywhere; }
 .is-meal .stop-name { font-size: 21px; font-weight: 600; line-height: 1.2; }

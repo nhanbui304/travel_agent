@@ -224,6 +224,9 @@ export default function DayList(props: Props) {
         );
       })}
       {trip.days.length === 0 && <p className="day-empty">Chuyến đi này chưa có ngày nào.</p>}
+      {trip.days.some((day) => day.activities.some((stop) => stop.price_max)) && (
+        <p className="weather-source">Giá trong lịch là ước tính, giá tại chỗ có thể khác.</p>
+      )}
       {trip.money.currency !== "VND" && trip.money.rate !== undefined && (
         <p className="weather-source">
           Quy đổi theo tỷ giá{trip.money.rateDate && ` ngày ${trip.money.rateDate.split("-").reverse().join("/")}`} của{" "}

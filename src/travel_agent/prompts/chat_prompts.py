@@ -36,8 +36,8 @@ PRICE_ESTIMATE_INSTRUCTIONS: list[str] = [
 	"Ước tính price_min, price_max cho từng địa điểm trong danh sách, theo loại tiền ghi trong yêu cầu.",
 	"Quán ăn/cà phê: chi phí 1 bữa hoặc 1 phần nước thông thường cho 1 người.",
 	"Điểm tham quan: giá vé vào cổng người lớn.",
-	"Đặt price_min=0, price_max=0 cho nơi miễn phí (bãi biển, công viên công cộng, hầu hết chùa/miếu, tượng đài ngoài trời).",
-	"Để null nếu không chắc chắn; không tự bịa giá vé cho nơi miễn phí.",
+	"Chỉ đặt price_min=0, price_max=0 cho nơi chắc chắn miễn phí (bãi biển, quảng trường, công viên công cộng).",
+	"Để null nếu không chắc chắn, nhất là bảo tàng, di tích, khu du lịch; quán ăn/cà phê không bao giờ là 0; không tự bịa giá.",
 	"Trả về đúng op_index khớp với từng dòng trong danh sách.",
 ]
 

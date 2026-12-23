@@ -2,11 +2,19 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import date, time
 import math
+import re
+
+from travel_agent.models.place import normalize_name
 
 # In whichever currency the trip uses.
 MAX_PRICE = 10_000_000
 _FOOD_KINDS = frozenset({"food", "cafe", "breakfast", "lunch", "dinner"})
 _SIGHT_KINDS = frozenset({"sight", "visit"})
+# Places anybody may walk into. Of all others, a price of 0 is only a guess.
+_OPEN_PLACE = re.compile(
+	r"^(quang truong|bai(?! (da|giu xe|do xe))|cong vien(?! (nuoc|giai tri|khung long|dia chat))|pho di bo|cho|(bo )?ke|ho(?! (boi|ca|coc)))( |$)"
+	r"|(^| )(beach|public square|city square)$"
+)
 
 
 def _sanitize_single_price(value: object) -> int | None:
@@ -163,9 +171,21 @@ class ItineraryActivity:
 	id: str | None = None
 	note: str = ""
 	locked: bool = False
+	# The traveller typed the price, so 0 really means free.
+	price_own: bool = False
 
 	def __post_init__(self) -> None:
-		self.price_min, self.price_max = sanitize_price(self.price_min, self.price_max)
+		self.set_price(self.price_min, self.price_max, own=self.price_own)
+
+	def set_price(self, price_min: int | None, price_max: int | None, own: bool = False) -> None:
+		"""A guess of 0 is kept only where nobody pays to get in; otherwise the price is not known."""
+		self.price_min, self.price_max = sanitize_price(price_min, price_max)
+		self.price_own = own and (self.price_min, self.price_max) != (None, None)
+		if self.price_own or self.price_min or self.price_max:
+			return
+		food = self.is_meal or self.category in ("food", "cafe")
+		if food or not _OPEN_PLACE.search(normalize_name(self.location or self.title)):
+			self.price_min = self.price_max = None
 
 
 @dataclass

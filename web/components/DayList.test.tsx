@@ -167,3 +167,26 @@ it("adds none of that to a trip at home", () => {
   expect(screen.queryByText(/tỷ giá/)).toBeNull();
   expect(screen.queryByRole("link", { name: /Chỉ đường/ })).toBeNull();
 });
+
+it("says that a price is not known instead of leaving it out", () => {
+  const row = (activity: object) => {
+    cleanup();
+    return render(
+      <DayList
+        trip={parseTrip({ id: "t", request: { destination: "Phú Yên" }, itinerary: { days: [{ day_number: 1, activities: [activity] }] } })}
+        selected={1}
+        activeKey={null}
+        busy={false}
+        readOnly
+        onToggle={() => {}}
+        renderPanel={() => null}
+        renderEnd={() => null}
+      />,
+    ).container.textContent;
+  };
+  expect(row({ title: "Bảo tàng Phú Yên", category: "sight" })).toContain("Chưa rõ giá");
+  expect(row({ title: "Quảng trường", category: "sight", price_min: 0, price_max: 0 })).toContain("Miễn phí");
+  expect(row({ title: "Bánh canh", category: "food", price_min: 35000, price_max: 50000 })).toContain("ước tính");
+  // Written by hand, it may be no place at all.
+  expect(row({ title: "Ngủ trưa" })).not.toContain("Chưa rõ giá");
+});

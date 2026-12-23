@@ -345,3 +345,13 @@ def test_arranging_does_not_change_the_trip_itself():
 	it = zigzag()
 	arrange_day(it, 1, context())
 	assert [a.id for a in it.days[0].activities] == ["a", "b", "c", "d"]
+
+
+def test_a_price_of_zero_counts_only_when_the_traveller_typed_it():
+	it = trip([stop("Bảo tàng", "08:00", price_min=0, price_max=0)])
+	assert it.days[0].activities[0].price_max is None
+	free = apply_edit(it, {"type": "update", "id": "Bảo tàng", "price_min": 0, "price_max": 0}, context()).itinerary
+	assert free.days[0].activities[0].price_max == 0
+	assert itinerary_from_dict(itinerary_to_dict(free)).days[0].activities[0].price_max == 0
+	guess = {"type": "update", "id": "Bảo tàng", "price_min": 0, "price_max": 0, "price_guessed": True}
+	assert apply_edit(it, guess, context()).itinerary.days[0].activities[0].price_max is None

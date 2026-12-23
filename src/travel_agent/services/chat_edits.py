@@ -149,5 +149,5 @@ def apply_proposal(itinerary: Itinerary, payload: dict, message_id: str, context
 			if start and next(s for s in _stops(trip) if s.id == stop.id).start_time != start:
 				edit(type="update", id=stop.id, start_time=start.strftime("%H:%M"))
 		if kind in ("add", "replace"):
-			edit(type="update", id=stop.id, price_min=op.get("price_min"), price_max=op.get("price_max"))
+			edit(type="update", id=stop.id, price_min=op.get("price_min"), price_max=op.get("price_max"), price_guessed=True)
 	return trip

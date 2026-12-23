@@ -391,7 +391,8 @@ def test_replan_day_with_stub_planner_and_single_day_llm(monkeypatch):
 	assert "nhẹ nhàng" in captured[0][0]
 	assert "Hồ Mây Park" in captured[0][0]  # mentioned as excluded other-day stop
 	assert replanned.day_number == 3
-	assert any(a.price_min == 0 and a.price_max == 0 for a in replanned.activities)
+	# Nobody said that the hill is free.
+	assert [(a.price_min, a.price_max) for a in replanned.activities][:2] == [(20_000, 30_000), (None, None)]
 
 	seen = []
 	real = trip_edits.TravelPreferences

@@ -44,6 +44,8 @@ export default function StopRow({ activity, order, money, open, hot, disabled, r
   const plainPlan = plan && !plan.toLocaleLowerCase("vi").includes(name.toLocaleLowerCase("vi")) ? plan : undefined;
   const price = priceLines(activity.price_min, activity.price_max, money);
   const meal = Boolean(activity.is_meal);
+  // Said out loud rather than left out, so nobody takes it for free. A booking has the real price.
+  const unpriced = !price && Boolean(activity.place_id || activity.category || meal) && !marks.some(({ item }) => item.amount !== undefined);
   const info = (
     <>
       {meal && <p className="stop-kind">{mealName(activity.start_time)}</p>}
@@ -61,6 +63,7 @@ export default function StopRow({ activity, order, money, open, hot, disabled, r
             {price.vnd && <small>{price.vnd}</small>}
           </span>
         )}
+        {unpriced && <span className="stop-unpriced">Chưa rõ giá</span>}
         {activity.locked && <span>Đã khóa giờ</span>}
         {offMap && <span className="stop-off">Chưa có vị trí trên bản đồ</span>}
         {marks.map(({ item, text, moved }) => (

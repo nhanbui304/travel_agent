@@ -11,7 +11,7 @@ from itertools import permutations
 import math
 import uuid
 
-from travel_agent.models.itinerary import Itinerary, ItineraryActivity, ItineraryDay, sanitize_price
+from travel_agent.models.itinerary import Itinerary, ItineraryActivity, ItineraryDay
 from travel_agent.models.place import Place, normalize_name
 from travel_agent.services.opening_hours import open_ranges
 from travel_agent.services.travel_times import TravelTimes
@@ -285,7 +285,9 @@ def _update(activity: ItineraryActivity, op: dict) -> None:
 	if op.get("locked") is not None:
 		activity.locked = op["locked"]
 	if "price_min" in op or "price_max" in op:
-		activity.price_min, activity.price_max = sanitize_price(op.get("price_min"), op.get("price_max"))
+		prices = op.get("price_min"), op.get("price_max")
+		if prices != (activity.price_min, activity.price_max):
+			activity.set_price(*prices, own=not op.get("price_guessed"))
 	if op.get("start_time") is not None:
 		stay, had_end = _stay(activity), activity.end_time is not None
 		activity.start_time = _new_time(op["start_time"])

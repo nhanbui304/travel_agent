@@ -30,8 +30,9 @@ def price_rule(country: Country) -> str:
 	return (
 		f"Ước tính price_min, price_max ({country.currency}/người, số nguyên) theo giá thực tế hiện nay ở {country.name}: "
 		"quán ăn/cà phê là 1 bữa thông thường, điểm tham quan (visit) là vé vào cổng người lớn; "
-		"đặt 0/0 cho nơi miễn phí (bãi biển, công viên công cộng, hầu hết chùa/miếu), để null nếu không chắc chắn; "
-		"không tự bịa giá vé cho nơi miễn phí."
+		"chỉ đặt 0/0 cho nơi chắc chắn miễn phí (bãi biển, quảng trường, công viên công cộng); "
+		"không chắc thì để null, nhất là bảo tàng, di tích, khu du lịch; quán ăn/cà phê không bao giờ là 0; "
+		"không tự bịa giá."
 	)
 
 

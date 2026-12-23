@@ -1,4 +1,5 @@
-from travel_agent.models.itinerary import ItineraryActivity
+from travel_agent.models.itinerary import Itinerary, ItineraryActivity, ItineraryDay
+from travel_agent.services.trip_codec import itinerary_from_dict, itinerary_to_dict
 
 
 def test_format_price_and_day_total_helpers():
@@ -80,3 +81,38 @@ def test_format_price_in_another_currency():
 	assert format_price(5, 8, "food", "SGD") == "~5–8 SGD/người"
 	assert format_price(1200, 1200, "sight", "JPY") == "Vé ~1.200 JPY"
 	assert format_price(0, 0, "food", "SGD") == "Miễn phí"
+
+
+def _stop(name, price=0, **fields):
+	return ItineraryActivity(1, f"Ghé {name}", location=name, price_min=price, price_max=price, **fields)
+
+
+def test_a_guess_of_zero_is_not_known_to_be_free():
+	for stop in (
+		_stop("Bảo tàng Phú Yên", category="sight"),
+		_stop("Tháp Nhạn", category="sight"),
+		_stop("Quán Ăn Bình Dân Thảo", category="food"),
+		_stop("Chợ Đêm Quán", category="cafe"),
+		_stop("Bãi Xép Quán", is_meal=True),
+		_stop("Công viên nước Đầm Sen", category="sight"),
+		_stop("Hồ bơi Phú Thọ", category="sight"),
+		_stop("Bãi đá cổ Sa Pa", category="sight"),
+	):
+		assert (stop.price_min, stop.price_max) == (None, None), stop.location
+
+
+def test_places_open_to_everybody_stay_free():
+	for name in ("Quảng trường 1/4", "Bãi biển Mỹ Khê", "Công viên 30/4", "Chợ đêm Tuy Hòa", "Hồ Xuân Hương", "Kè chắn sóng Xóm Rớ"):
+		assert _stop(name, category="sight").price_max == 0, name
+
+
+def test_a_zero_that_the_traveller_typed_stays():
+	stop = _stop("Bảo tàng Phú Yên", category="sight", price_own=True)
+	assert (stop.price_min, stop.price_max) == (0, 0)
+	kept = itinerary_from_dict(itinerary_to_dict(Itinerary(days=[ItineraryDay(1, activities=[stop])])))
+	assert kept.days[0].activities[0].price_max == 0
+
+
+def test_saved_trips_lose_their_guessed_zeros():
+	old = {"days": [{"day_number": 1, "activities": [{"title": "Khám phá", "location": "Bảo tàng Phú Yên", "price_min": 0, "price_max": 0}]}]}
+	assert "price_min" not in itinerary_to_dict(itinerary_from_dict(old))["days"][0]["activities"][0]
