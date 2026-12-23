@@ -13,7 +13,7 @@ import uuid
 
 from travel_agent.models.itinerary import Itinerary, ItineraryActivity, ItineraryDay
 from travel_agent.models.place import Place, normalize_name
-from travel_agent.services.opening_hours import open_ranges
+from travel_agent.services.opening_hours import night_start, open_ranges
 from travel_agent.services.travel_times import TravelTimes
 from travel_agent.services.trip_editor import is_real_meal_slot, parse_hhmm
 
@@ -160,6 +160,10 @@ def _fix_times(day: ItineraryDay, placed: str | None, pinned: str | None, day_st
 			_set_start(activity, earliest)
 
 
+def _night_start(activity: ItineraryActivity) -> int | None:
+	return night_start(activity.location or activity.title)
+
+
 def _place(day: ItineraryDay, index: int, earliest: int | None, day_start: int) -> None:
 	"""Give the dropped stop its time: right after the one before it."""
 	activity = day.activities[index]
@@ -171,7 +175,9 @@ def _place(day: ItineraryDay, index: int, earliest: int | None, day_start: int) 
 		leaves = own + _stay(activity) + (leg.minutes if leg else 0)
 		if following is None or following.start_time is None or leaves <= _minutes(following.start_time):
 			return
-	if index == 0:
+	if (opens := _night_start(activity)) is not None:
+		_set_start(activity, max(opens, earliest or 0))
+	elif index == 0:
 		_set_start(activity, day_start)
 	elif earliest is not None:
 		_set_start(activity, earliest)
@@ -193,11 +199,16 @@ def _meal_problem(activity: ItineraryActivity, meal_times) -> str | None:
 	return f"{label} lúc {_text(start)} lệch xa giờ ăn thường ngày"
 
 
-def _hours_problem(activity: ItineraryActivity, hours: dict | None, weekday: int) -> str | None:
-	ranges = open_ranges(hours, weekday)
-	if ranges is None or activity.start_time is None:
+def _hours_problem(activity: ItineraryActivity, hours: dict | None, weekday: int | None) -> str | None:
+	if activity.start_time is None:
 		return None
 	start = _minutes(activity.start_time)
+	ranges = open_ranges(hours, weekday) if weekday is not None else None
+	if ranges is None:
+		opens = _night_start(activity)
+		if opens is None or start >= opens:
+			return None
+		return f"{activity.location or activity.title} lúc {_text(start)} còn sớm, chợ đêm thường từ {_text(opens)} mới đông"
 	if not ranges:
 		return f"{activity.location or activity.title} đóng cửa ngày này"
 	current = next(((opens, closes) for opens, closes in ranges if opens <= start < closes), None)
@@ -233,10 +244,9 @@ def _problems(
 			meal = _meal_problem(activity, context.meal_times) if meals else None
 			if meal:
 				found[("meal", activity.id)] = meal
-			if weekday is not None:
-				closed = _hours_problem(activity, context.hours.get(activity.place_id or ""), weekday)
-				if closed:
-					found[("closed", activity.id)] = closed
+			closed = _hours_problem(activity, context.hours.get(activity.place_id or ""), weekday)
+			if closed:
+				found[("closed", activity.id)] = closed
 		if end > LATE_END_MINUTES:
 			when = f"lúc {_text(end)}" if end < 1440 else "sau nửa đêm"
 			found[("day_end", number)] = f"Ngày {number} kết thúc {when}, khá muộn"
@@ -566,7 +576,8 @@ def _cost(before: Itinerary, after: _Outcome) -> int:
 		if a.id in old
 	)
 	new = after.subject
-	dark = new.category == "sight" and new.start_time and _minutes(new.start_time) >= DARK_MINUTES
+	late = new.start_time and _minutes(new.start_time) >= DARK_MINUTES
+	dark = new.category == "sight" and late and _night_start(new) is None
 	return after.minutes + pushed + (DARK_COST if dark else 0)
 
 

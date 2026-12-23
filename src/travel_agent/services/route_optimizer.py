@@ -11,6 +11,7 @@ from travel_agent.models.itinerary import (
 	Leg,
 	RouteSuggestion,
 )
+from travel_agent.services.opening_hours import night_start
 
 MIN_SAVING_MINUTES = 10
 MAX_SEGMENT_SIZE = 7
@@ -25,7 +26,7 @@ def _has_coords(activity: ItineraryActivity) -> bool:
 
 
 def _is_anchor(activity: ItineraryActivity) -> bool:
-	return activity.is_meal or not _has_coords(activity)
+	return activity.is_meal or not _has_coords(activity) or night_start(activity.location) is not None
 
 
 def _segment_cost(

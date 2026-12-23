@@ -1,6 +1,7 @@
 """Read the opening hours saved from Google Maps."""
 
 import re
+import unicodedata
 
 _DAY_KEYS = (
 	("thứ hai", "monday"),
@@ -13,6 +14,19 @@ _DAY_KEYS = (
 )
 _RANGE_RE = re.compile(r"(\d{1,2}):(\d{2})\s*[–—-]\s*(\d{1,2}):(\d{2})")
 _NOTE_RE = re.compile(r"\([^)]*\)")
+# At the start of the name or in brackets: "Khách sạn Chợ Đêm" is no market.
+_NIGHT_RE = re.compile(
+	r"(?:^|\()\s*(?:(?:dạo|đi|ghé|chơi|tham quan|khám phá)\s+)*(?:khu\s+|phố\s+)?(?:chợ|phố)\s+đêm\b"
+	r"|\bnight\s+(?:market|bazaar|safari)\b(?!\s+(?:hotel|hostel|homestay|inn|cafe|coffee|restaurant))"
+	r"|夜市"
+)
+NIGHT_START_MINUTES = 18 * 60
+
+
+def night_start(name: str | None) -> int | None:
+	"""The minute from which a night market is worth a visit. None for a place that is not one."""
+	text = unicodedata.normalize("NFC", name or "").lower()
+	return NIGHT_START_MINUTES if _NIGHT_RE.search(text) else None
 
 
 def open_ranges(hours: dict | None, weekday: int) -> list[tuple[int, int]] | None:

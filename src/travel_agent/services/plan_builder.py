@@ -21,11 +21,15 @@ from travel_agent.prompts.planner_prompts import (
 	MAX_CANDIDATES_PER_CATEGORY,
 )
 from travel_agent.services.maps_search_service import haversine_km
+from travel_agent.services.opening_hours import night_start
 
 FAR_KM = 15
 MAX_OPTION_KM = 60
 ZONE_LINK_KM = 3.0
 MAX_OPTIONS = 8
+# From one stop of the evening to the next, and the latest start of one.
+EVENING_STEP_MINUTES = 90
+LAST_EVENING_START = 22 * 60
 _ZONE_TITLE_PREFIX_RE = re.compile(r"^\s*khu\s+[a-zA-Z]\s*[-–—:]\s*", re.IGNORECASE)
 
 
@@ -483,8 +487,16 @@ def _collect_used_refs(days: list[PlannedDay]) -> set[str]:
 	}
 
 
+def _too_early(meal: str, name: str | None) -> bool:
+	return meal in ("breakfast", "lunch") and night_start(name) is not None
+
+
 def _best_tagged(candidates: list[Candidate], meal: str, used_refs: set[str]) -> Candidate | None:
-	tagged = [cand for cand in candidates if cand.ref not in used_refs and meal in cand.meals]
+	tagged = [
+		cand
+		for cand in candidates
+		if cand.ref not in used_refs and meal in cand.meals and not _too_early(meal, cand.name)
+	]
 	if not tagged:
 		return None
 	tagged.sort(key=_cand_rank)
@@ -500,7 +512,7 @@ def _best_meal_candidate(
 	untagged = [
 		cand
 		for cand in candidates
-		if cand.ref not in used_refs and cand.kind == "food" and not cand.meals
+		if cand.ref not in used_refs and cand.kind == "food" and not cand.meals and not _too_early(meal, cand.name)
 	]
 	if not untagged:
 		return None
@@ -513,6 +525,30 @@ def _meal_title(meal: str, cand: Candidate) -> str:
 	if cand.dish:
 		return f"{prefix} {cand.dish}"
 	return f"{prefix} tại {cand.name}"
+
+
+def _wait_for_evening(day: PlannedDay, by_ref: dict[str, Candidate], day_end: int) -> None:
+	def start(act: PlannedActivity) -> int:
+		parsed = _parse_draft_time(act.time)
+		return parsed.hour * 60 + parsed.minute if parsed else -1
+
+	early: dict[int, int] = {}
+	for act in day.activities:
+		name = by_ref[act.place_ref].name if act.place_ref else act.place_name
+		opens = night_start(name) if act.kind == "visit" else None
+		if opens is not None and start(act) < opens:
+			early[id(act)] = opens
+	free = max((start(act) + EVENING_STEP_MINUTES for act in day.activities if id(act) not in early), default=0)
+	kept = []
+	for act in day.activities:
+		if id(act) in early:
+			begins = max(free, early[id(act)])
+			if begins > min(LAST_EVENING_START, day_end - 1):
+				continue
+			act.time = f"{begins // 60:02d}:{begins % 60:02d}"
+			free = begins + EVENING_STEP_MINUTES
+		kept.append(act)
+	day.activities = kept
 
 
 def fix_draft(
@@ -622,7 +658,7 @@ def fix_draft(
 			if ref is None:
 				kept.append(act)
 				continue
-			if ref not in seen_refs:
+			if ref not in seen_refs and not _too_early(act.kind, by_ref[ref].name):
 				seen_refs.add(ref)
 				kept.append(act)
 				continue
@@ -660,7 +696,11 @@ def fix_draft(
 			kept.append(act)
 		day.activities = kept
 
-	# 6. Normalize times and sort, keeping untimed activities after their predecessor.
+	# 6. A night market waits for the evening, after dinner. Without an evening there is none.
+	for day in days:
+		_wait_for_evening(day, by_ref, preferences.day_window(day.day)[1])
+
+	# 7. Normalize times and sort, keeping untimed activities after their predecessor.
 	for day in days:
 		keyed: list[tuple[int, int, PlannedActivity]] = []
 		last_minutes = -1
