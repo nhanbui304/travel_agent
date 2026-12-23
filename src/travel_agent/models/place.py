@@ -30,8 +30,8 @@ class Place:
 	name: str
 	category: str
 	city: str
-	lat: float
-	lon: float
+	lat: float | None
+	lon: float | None
 	address: str = ""
 	rating: float | None = None
 	reviews: int | None = None
@@ -40,3 +40,5 @@ class Place:
 	thumbnail: str | None = None
 	mentions: int = 0
 	meals: list[str] = field(default_factory=list)
+	# The article that names it, for a place found on the web. Its position is only roughly right, and it has no place_id.
+	source_url: str = ""

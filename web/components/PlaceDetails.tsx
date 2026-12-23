@@ -13,6 +13,10 @@ export function mapsLink(activity: Pick<Activity, "title" | "location" | "place_
   return `https://www.google.com/maps/search/?${params}`;
 }
 
+/** Where the position is not exact, Google Maps knows better from the name and the address. */
+export const searchLink = (name: string, address = "") =>
+  `https://www.google.com/maps/search/?${new URLSearchParams({ api: "1", query: [name, address].filter(Boolean).join(", ") })}`;
+
 const LONG_REVIEW = 220;
 
 function ReviewText({ text }: { text: string }) {

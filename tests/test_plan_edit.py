@@ -207,6 +207,9 @@ def test_add_from_catalog_and_custom():
 	added = result.itinerary.days[0].activities[1]
 	assert (added.title, added.place_id, added.start_time) == ("Hải đăng", "p1", time(8, 50))
 	assert added.id and added.id != "a"
+	web = {"title": "Cô Mai", "category": "food", "address": "54 Hoa Sứ, Tuy Hòa"}
+	added = apply_edit(it, {"type": "add", "day": 1, "index": 1, **web}, context()).itinerary.days[0].activities[1]
+	assert (added.title, added.category, added.note, added.lat) == ("Cô Mai", "food", "54 Hoa Sứ, Tuy Hòa.", None)
 	result = apply_edit(it, {"type": "add", "day": 1, "index": 1, "title": "Nhà bạn", "start_time": "15:00"}, context())
 	assert times(result)[1][1] == "15:00"
 

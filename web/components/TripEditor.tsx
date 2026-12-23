@@ -38,7 +38,7 @@ import {
 } from "@/lib/trip";
 import { readLoved, useFavourites, type SavedPlace } from "@/lib/favourites";
 import { besideTrip, type Nearby } from "@/lib/nearby";
-import { isNear, isOf, kindOf, KINDS, spotKey, spotsOf, type Kind, type Spot } from "@/lib/spots";
+import { isKind, isNear, isOf, kindOf, KINDS, spotKey, spotsOf, type Kind, type Spot } from "@/lib/spots";
 import type { StayFound } from "@/lib/travelSearch";
 import { useChat } from "@/lib/useChat";
 import { useExtras } from "@/lib/useExtras";
@@ -458,13 +458,14 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
       setExtrasOpen(false);
       setChatOpen(false);
     }
-    const { name, place_id, lat, lon } = option;
+    const { name, place_id, lat, lon, address, category, source_url } = option;
     const end = trip.days.find((candidate) => candidate.day_number === day)?.activities.length ?? 0;
     edit({
       type: "add",
       day,
       ...(automatic ? {} : { index: end }),
       ...(place_id ? { place_id } : { title: name, ...(lat !== undefined && lon !== undefined && { lat, lon }) }),
+      ...(source_url && { address, ...(isKind(category) && { category }) }),
     });
   };
 

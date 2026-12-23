@@ -42,6 +42,9 @@ export type PlaceOption = {
   rating?: number;
   reviews?: number;
   distance_km?: number;
+  address?: string;
+  /** The article that names it, for a place found on the web: its position is only roughly right. */
+  source_url?: string;
 };
 
 export type Trip = {

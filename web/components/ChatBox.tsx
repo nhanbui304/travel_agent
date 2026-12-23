@@ -5,11 +5,11 @@ import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "rea
 import type { Answer } from "@/lib/api";
 import { dismissChange, type Change, type ChatMessage } from "@/lib/chat";
 import { isKind, KINDS, kindOf } from "@/lib/spots";
-import { formatKm, formatRating, inPlan, nearestStop, photoUrl, type PlaceOption, type Trip } from "@/lib/trip";
+import { formatKm, formatRating, httpsUrl, inPlan, nearestStop, photoUrl, type PlaceOption, type Trip } from "@/lib/trip";
 import type { Chat } from "@/lib/useChat";
 import { Close, Icon, Star } from "./icons";
 import Photo from "./Photo";
-import { mapsLink } from "./PlaceDetails";
+import { mapsLink, searchLink } from "./PlaceDetails";
 
 const EXAMPLES = ["Tìm quán gà nướng", "Ngày 2 nhẹ nhàng hơn", "Thay bữa tối ngày 1 bằng quán hải sản", "Thêm một quán cà phê vào chiều ngày 1"];
 const STATUS = { applied: "Đã áp dụng", dismissed: "Đã bỏ qua" };
@@ -81,7 +81,8 @@ function Found({ places, trip, busy, onAdd, onLook }: {
       {places.map((place) => {
         const near = nearestStop(trip, place);
         const planned = inPlan(trip, place);
-        const link = mapsLink({ ...place, title: place.name });
+        const link = place.source_url ? searchLink(place.name, place.address) : mapsLink({ ...place, title: place.name });
+        const article = httpsUrl(place.source_url);
         return (
           <li key={place.place_id ?? place.name} className="option">
             <span className="option-photo">
@@ -99,6 +100,9 @@ function Found({ places, trip, busy, onAdd, onLook }: {
                 )}
               </p>
               {place.address && <p className="place-muted">{place.address}</p>}
+              {place.source_url && (
+                <p className="place-muted">{place.lat === undefined ? "Chưa có vị trí trên bản đồ" : "Vị trí trên bản đồ gần đúng"}</p>
+              )}
               {!planned && near && <p className="place-muted">{`Cách ${near.name} (ngày ${near.day}) ${formatKm(near.km)}`}</p>}
             </div>
             <div className="chat-place-actions">
@@ -123,6 +127,11 @@ function Found({ places, trip, busy, onAdd, onLook }: {
               {link && (
                 <a href={link} target="_blank" rel="noreferrer">
                   Ảnh, đánh giá trên Google Maps
+                </a>
+              )}
+              {article && (
+                <a href={article} target="_blank" rel="noreferrer">
+                  Bài viết nhắc tới
                 </a>
               )}
             </div>

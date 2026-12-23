@@ -63,7 +63,7 @@ def public_change(payload: dict | None) -> dict | None:
 
 def new_place_ids(payload: dict) -> list[str]:
 	"""The places a proposal would bring into the trip."""
-	found = [op["place"]["place_id"] for op in payload["ops"] if op.get("place")]
+	found = [op["place"]["place_id"] for op in payload["ops"] if op.get("place") and op["place"]["place_id"]]
 	planned = [stop for op in payload["ops"] if op.get("planned_day") for stop in op["planned_day"]["activities"]]
 	return found + [stop["place_id"] for stop in planned if stop.get("place_id")]
 

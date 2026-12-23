@@ -21,6 +21,7 @@ DEFAULT_STAY_MINUTES = 45
 DAY_START_MINUTES = 9 * 60
 LAST_MINUTE = 23 * 60 + 55
 LATE_END_MINUTES = 23 * 60
+ROUGHLY = "Vị trí trên bản đồ là gần đúng."
 # Most sights are for daylight, so one after this hour counts like this much extra travel.
 DARK_MINUTES = 18 * 60
 DARK_COST = 45
@@ -254,6 +255,11 @@ def _problems(
 	return found
 
 
+def web_note(address: str, on_map: bool) -> str:
+	"""For a place found on the web: nothing else in the trip keeps its address."""
+	return " ".join([*([f"{address.rstrip('.')}."] if address else []), *([ROUGHLY] if on_map else [])])
+
+
 def _place_stop(place: Place, old: ItineraryActivity | None = None) -> ItineraryActivity:
 	title = place.name
 	if old and old.is_meal and place.category == "food":
@@ -268,13 +274,13 @@ def _place_stop(place: Place, old: ItineraryActivity | None = None) -> Itinerary
 		is_meal=bool(old and old.is_meal and place.category == "food"),
 		lat=place.lat,
 		lon=place.lon,
-		place_id=place.place_id,
+		place_id=place.place_id or None,
 		rating=place.rating,
 		reviews=place.reviews,
 		thumbnail=place.thumbnail,
 		category=place.category,
 		id=old.id if old else new_stop_id(),
-		note=old.note if old else "",
+		note=(old.note if old else "") or (web_note(place.address, place.lat is not None) if place.source_url else ""),
 		locked=old.locked if old else False,
 	)
 
@@ -328,7 +334,13 @@ def _run(original: Itinerary, op: dict, context: EditContext) -> _Outcome:
 			if not title:
 				raise EditError("Hãy nhập tên điểm.")
 			subject = ItineraryActivity(
-				day_number=day.day_number, title=title, id=new_stop_id(), lat=op.get("lat"), lon=op.get("lon")
+				day_number=day.day_number,
+				title=title,
+				id=new_stop_id(),
+				lat=op.get("lat"),
+				lon=op.get("lon"),
+				category=op.get("category"),
+				note=web_note(op["address"], op.get("lat") is not None) if op.get("address") else "",
 			)
 		subject.day_number = day.day_number
 		day.activities.insert(max(0, op["index"]), subject)

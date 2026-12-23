@@ -16,7 +16,7 @@ export type ChatMessage = {
   mine: boolean;
   change: Change | null;
   /** Places to choose from. */
-  places?: (PlaceOption & { address?: string })[];
+  places?: PlaceOption[];
 };
 
 const path = (trip: string, rest = "") => `/api/trips/${encodeURIComponent(trip)}/messages${rest}`;

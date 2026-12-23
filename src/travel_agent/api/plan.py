@@ -77,6 +77,9 @@ class AddOp(_Op):
 	index: Index | None = None
 	place_id: Name | None = None
 	title: Name | None = None
+	# Of a place that was found on the web.
+	category: Literal["food", "cafe", "sight"] | None = None
+	address: Annotated[str, Field(max_length=300)] | None = None
 	start_time: Clock | None = None
 	lat: Annotated[float, Field(ge=-90, le=90)] | None = None
 	lon: Annotated[float, Field(ge=-180, le=180)] | None = None

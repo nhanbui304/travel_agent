@@ -160,6 +160,7 @@ def test_place_question_with_trip_returns_advice_and_payload():
 			"thumbnail": None,
 			"mentions": 0,
 			"meals": [],
+			"source_url": "",
 		},
 		"day": 1,
 		"action": "replace",
@@ -208,7 +209,7 @@ def test_place_question_not_found():
 		[ChatIntent(kind="place_question", place=PlaceAsk(name="Quán Ma", city="Hà Nội", category="food"))]
 	)
 	res = _service(llm, FakeMaps({})).handle("Quán Ma Hà Nội", None, ChatContext(None, None, []))
-	assert res.reply == "Không tìm thấy “Quán Ma” trên Google Maps."
+	assert res.reply == "Mình không tìm thấy “Quán Ma” ở Hà Nội."
 	assert res.payload is None
 
 

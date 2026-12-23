@@ -1,3 +1,4 @@
+import type { Kind } from "./spots";
 import { indexByTime, parseTrip, placeName, type Activity, type Day, type Leg, type TripData } from "./trip";
 
 export type EditOp =
@@ -13,6 +14,9 @@ export type EditOp =
       index?: number;
       place_id?: string;
       title?: string;
+      /** These two only for a place found on the web. */
+      category?: Kind;
+      address?: string;
       start_time?: string;
       lat?: number;
       lon?: number;

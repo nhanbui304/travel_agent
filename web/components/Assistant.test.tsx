@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { TripData } from "@/lib/trip";
 import { readKeys, saveKeys } from "@/lib/ownKeys";
@@ -255,6 +255,37 @@ it("offers places to choose from, and adds the chosen one to the plan", async ()
   await screen.findByText("Đã có trong lịch");
   expect(sentTo("POST /api/trips/t1/edit")[0].body).toMatchObject({ op: { type: "add", day: 2, place_id: "g1" } });
   expect(screen.queryByLabelText("Thêm Gà nướng Cô Ba vào lịch")).toBeNull();
+});
+
+it("says that a place of an article is only roughly on the map, and keeps its address when it is added", async () => {
+  const river = { name: "Gà Ven Sông", category: "food", address: "159 Nguyễn Công Trứ, Tuy Hòa", source_url: "https://bao.vn/ga", lat: 10.349, lon: 107.09 };
+  const lost = { name: "Gà Nẫu", category: "food", source_url: "javascript:alert(1)" };
+  answers["POST /api/trips/t1/messages"] = [
+    { body: { messages: [said("1", "user", "tìm gà nướng"), { ...said("2", "assistant", "Mình tìm được 2 chỗ."), places: [river, lost] }] } },
+  ];
+  answers["POST /api/trips/t1/edit"] = [{ body: trip(2, ["a", "b", "c"]) }];
+  render(<TripEditor original={trip(1, ["a", "b"])} />);
+  open();
+  type("tìm gà nướng");
+  const card = (await screen.findByText("Gà Ven Sông")).closest("li")!;
+  expect(within(card).getByText("Vị trí trên bản đồ gần đúng")).toBeTruthy();
+  expect(within(card).getByText<HTMLAnchorElement>("Bài viết nhắc tới").href).toBe("https://bao.vn/ga");
+  // By name: the position would open some house in the same street.
+  expect(new URL(within(card).getByText<HTMLAnchorElement>("Ảnh, đánh giá trên Google Maps").href).searchParams.get("query")).toBe(
+    "Gà Ven Sông, 159 Nguyễn Công Trứ, Tuy Hòa",
+  );
+  const other = screen.getByText("Gà Nẫu").closest("li")!;
+  expect(within(other).getByText("Chưa có vị trí trên bản đồ")).toBeTruthy();
+  expect(within(other).queryByText("Bài viết nhắc tới")).toBeNull();
+  expect(within(other).queryByText("Xem trên bản đồ")).toBeNull();
+  fireEvent.click(screen.getByLabelText("Xem Gà Ven Sông trên bản đồ"));
+  expect(map.props.look).toMatchObject({ lat: 10.349 });
+  fireEvent.click(screen.getByLabelText("Thêm Gà Ven Sông vào lịch"));
+  fireEvent.click(screen.getByText("Tự sắp cho hợp"));
+  await waitFor(() => expect(sentTo("POST /api/trips/t1/edit")).toHaveLength(1));
+  const { op } = sentTo("POST /api/trips/t1/edit")[0].body as { op: object };
+  expect(op).toMatchObject({ type: "add", title: "Gà Ven Sông", category: "food", address: river.address, lat: 10.349 });
+  expect(op).not.toHaveProperty("place_id");
 });
 
 const empty = () => trip(1, []);

@@ -24,12 +24,13 @@ from travel_agent.services.countries import get_country
 from travel_agent.services.maps_search_service import MapsSearchService, haversine_km
 from travel_agent.services.itinerary_service import match_place
 from travel_agent.services.place_finder import find_places, shown_place
-from travel_agent.services.place_search import load_catalog_places
+from travel_agent.services.place_search import infer_search_category, load_catalog_places, search_destination_places
 from travel_agent.services.places_store import PlacesStore
 from travel_agent.services.routing_service import RoutingService
 from travel_agent.services.tour_import import resolve_stops, route_days, sniff_image_format
 from travel_agent.services.trip_editor import build_itinerary_from_stops, parse_hhmm
-from travel_agent.services.trip_edits import prepare_edit_preview
+from travel_agent.services.trip_edits import core_tokens, prepare_edit_preview
+from travel_agent.services.web_places import WebPlaceSearch
 from travel_agent.models.trip_request import TripRequest
 
 logger = logging.getLogger(__name__)
@@ -109,6 +110,12 @@ def _search_anchor(city: str, ctx: "ChatContext") -> tuple[float, float] | None:
 	return _trip_center(ctx.itinerary) if _same_city(city, ctx) else None
 
 
+def _fits(query: str, name: str) -> bool:
+	"""Whether one has all the words of the other that say something: an article may shorten a name."""
+	asked, named = normalize_name(query).split(), normalize_name(name).split()
+	return set(core_tokens(query) or asked) <= set(named) or set(core_tokens(name) or named) <= set(asked)
+
+
 def _format_rating(place: Place) -> str:
 	if place.rating is None:
 		return ""
@@ -141,6 +148,7 @@ class ChatService:
 		self.places_store = places_store
 		self.routing_factory = routing_factory
 		self.config = config
+		self.web = WebPlaceSearch(config.tavily_api_key, llm) if config.tavily_api_key else None
 
 	def handle(
 		self,
@@ -239,7 +247,35 @@ class ChatService:
 			logger.warning("chat lookup_place failed: %s", type(exc).__name__)
 			return None
 
+	def _search_for_edit(self, ctx: ChatContext) -> Callable | None:
+		"""How a place that is not saved yet is found for a change to the plan. None: on Google Maps only."""
+		if self.web is None:
+			return None
+		country, center = get_country(ctx.request.country), _trip_center(ctx.itinerary)
+
+		def search(query: str, city: str, category: str | None, anchor: tuple[float, float] | None) -> list[Place]:
+			read = self.web.search(query, city, category or infer_search_category(query), near=center or anchor, country=country)
+			placed = [place for place in read if place.lat is not None]
+			fitting = [place for place in read if _fits(query, place.name)]
+			# One the map does not know can be in the plan as well, but only when it is what was asked for.
+			found = [place for place in fitting if place in placed] or fitting or placed
+			if found:
+				return found
+			maps = self.maps if self._maps_ready() else None
+			return search_destination_places(query, city, maps, self.places_store, center=center).places
+
+		return search
+
+	def _web_lookup(self, name: str, city: str, category: str, near: tuple[float, float] | None, ctx: ChatContext) -> Place | None:
+		if self.web is None:
+			return None
+		country = get_country(ctx.request.country if ctx.request else "VN")
+		found = self.web.search(name, city, category, near=near, country=country, limit=3)
+		return next((place for place in found if _fits(name, place.name)), None)
+
 	def _safe_save_places(self, places: list[Place], source: str) -> None:
+		# One found on the web has no id to keep it under.
+		places = [place for place in places if place.place_id]
 		if not places or self.places_store is None:
 			return
 		try:
@@ -280,6 +316,7 @@ class ChatService:
 			places_store=self.places_store,
 			llm=self.llm,
 			config=self.config,
+			search_fn=self._search_for_edit(ctx),
 		)
 		if error or payload is None:
 			return ChatResult(reply=error or "Chưa chuẩn bị được bản xem trước thay đổi.")
@@ -305,13 +342,15 @@ class ChatService:
 
 		near = _search_anchor(city, ctx)
 		# Saved places first, because each Google Maps lookup costs a credit.
-		place = match_place(name, load_catalog_places(self.places_store, city), destination=city) or self._safe_lookup(
-			name, city, intent.place.category, near
+		place = (
+			match_place(name, load_catalog_places(self.places_store, city), destination=city)
+			or self._web_lookup(name, city, intent.place.category, near, ctx)
+			or self._safe_lookup(name, city, intent.place.category, near)
 		)
 		if place is None:
-			if not self._maps_ready():
+			if not self._maps_ready() and self.web is None:
 				return ChatResult(reply=_MAPS_UNAVAILABLE_REPLY)
-			return ChatResult(reply=f"Không tìm thấy “{name}” trên Google Maps.")
+			return ChatResult(reply=f"Mình không tìm thấy “{name}” ở {city}.")
 
 		return self._advise_on_place(place, ctx, summary, city=city)
 
@@ -459,13 +498,16 @@ class ChatService:
 			self.places_store,
 			area,
 			intent.find.anything,
+			self.web,
+			get_country(ctx.request.country if ctx.request else "VN"),
 		)
 		if not places:
 			if area:
 				return ChatResult(f"Mình chỉ tìm được quanh {city}, điểm đến của chuyến này. Ở {area} thì chưa thêm vào lịch này được.")
 			return ChatResult(problem or f"Mình không tìm thấy chỗ nào mới cho “{query}” quanh {city}.")
+		roughly = " Chỗ nào tìm từ bài viết trên web thì vị trí trên bản đồ chỉ gần đúng." if any(p.source_url for p in places) else ""
 		return ChatResult(
-			f"Mình tìm được {len(places)} chỗ cho “{query}” quanh {city}:",
+			f"Mình tìm được {len(places)} chỗ cho “{query}” quanh {city}.{roughly}",
 			{"type": "places", "places": [shown_place(place) for place in places]},
 		)
 

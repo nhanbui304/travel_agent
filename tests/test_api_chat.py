@@ -340,6 +340,94 @@ def test_places_to_choose_from_come_from_google_maps_and_are_kept(api):
 	assert "Gà nướng số 2" in api.llm.prompts[-1]
 
 
+class FakeWeb:
+	def __init__(self, *found):
+		self.found, self.asked = list(found), []
+
+	def search(self, query, city, category, **more):
+		self.asked.append((query, city, category, more["near"]))
+		return self.found
+
+
+def _on_the_web(name, lat=10.35, lon=107.09):
+	return Place(
+		"", name, "food", "Vũng Tàu", lat, lon if lat else None, address="1 Lê Lợi, Vũng Tàu", source_url="https://bao.vn/a"
+	)
+
+
+def _with_web(api, web, maps=None):
+	def service():
+		made = WebChatService(api.llm, maps, api.places, lambda: None, Settings(serpapi_api_key="k"))
+		made.web = web
+		return made
+
+	return service
+
+
+def _find_on_web(api, web, maps, **find):
+	api.service = _with_web(api, web, maps)
+	return api.ask(ChatIntent(kind="find_places", find=PlaceFind(query="quán gà nướng", category="food", **find))).json()["messages"][-1]
+
+
+def test_the_web_is_searched_before_google_maps(api):
+	api.places.upsert([_grill(1)])
+	maps, web = FakeMaps(_grill(2)), FakeWeb(_on_the_web("Gà Ven Sông"), _on_the_web("gà nướng số 1"), _on_the_web("Gà Nẫu", None))
+	message = _find_on_web(api, web, maps)
+	assert maps.asked == [] and web.asked == [("quán gà nướng", "Vũng Tàu", "food", (10.34, 107.09))]
+	# The saved one knows more than the article about the same place.
+	assert [(place["name"], place.get("place_id"), "lat" in place) for place in message["places"]] == [
+		("Gà nướng số 1", "g1", True), ("Gà Ven Sông", None, True), ("Gà Nẫu", None, False),
+	]
+	assert message["places"][1]["source_url"] == "https://bao.vn/a" and "gần đúng" in message["content"]
+
+
+def test_google_maps_helps_when_the_web_finds_nothing(api):
+	nothing = _find_on_web(api, FakeWeb(), FakeMaps(fails=True))
+	assert nothing["places"] == [] and "gà nướng" in nothing["content"]
+	assert [place["place_id"] for place in _find_on_web(api, FakeWeb(), FakeMaps(_grill(2)))["places"]] == ["g2"]
+
+
+def test_a_place_in_another_city_needs_a_position_to_be_offered(api):
+	web = FakeWeb(_on_the_web("Gà Đà Lạt", None))
+	assert _find_on_web(api, web, FakeMaps(), city="Đà Lạt")["places"] == []
+	assert web.asked[0][1] == "Đà Lạt"
+
+
+def test_a_place_of_the_web_is_added_with_its_address(api):
+	maps, web = FakeMaps(_grill(2)), FakeWeb(_on_the_web("Gà Nẫu", None), _on_the_web("Gà Xa", 10.4), _on_the_web("Quán Ven Sông"))
+	api.service = _with_web(api, web, maps)
+	op = TripEditOp(op="add", day=1, query="quán Ven Sông", category="food", time="19:00")
+	message = api.ask(ChatIntent(kind="edit_trip", ops=[op])).json()["messages"][-1]
+	assert "Quán Ven Sông" in message["change"]["items"][0]["label"] and maps.asked == []
+	assert api.call("POST", f"/{message['id']}/apply").status_code == 200
+	stop = api.store.load(api.trip).itinerary.days[0].activities[-1]
+	assert (stop.location, stop.place_id, stop.lat, stop.category) == ("Quán Ven Sông", None, 10.35, "food")
+	assert stop.note == "1 Lê Lợi, Vũng Tàu. Vị trí trên bản đồ là gần đúng."
+	assert api.places.get_many([""]) == {}
+
+
+@pytest.mark.parametrize("clock", ["19:00", ""])
+def test_a_place_that_is_not_on_the_map_can_be_added_by_name(api, clock):
+	api.service = _with_web(api, FakeWeb(_on_the_web("Quán khác"), _on_the_web("Thanh Tâm", None)))
+	op = TripEditOp(op="add", day=1, query="bánh canh hẹ Thanh Tâm", category="food", time=clock)
+	message = api.ask(ChatIntent(kind="edit_trip", ops=[op])).json()["messages"][-1]
+	assert message["change"], message["content"]
+	assert api.call("POST", f"/{message['id']}/apply").status_code == 200
+	[stop] = [stop for stop in api.store.load(api.trip).itinerary.days[0].activities if stop.location == "Thanh Tâm"]
+	assert (stop.lat, stop.note) == (None, "1 Lê Lợi, Vũng Tàu.")
+
+
+def test_a_question_about_a_place_is_answered_from_the_web(api):
+	web = FakeWeb(_on_the_web("Quán khác"), _on_the_web("Ven Sông"))
+	maps = FakeMaps()
+	api.service = _with_web(api, web, maps)
+	asked = ChatIntent(kind="place_question", place=PlaceAsk(name="Gà nướng Ven Sông", category="food"))
+	advice = PlaceAdvice(fit="good", reason="Gần Bãi Sau", day=1, action="insert", time="18:00")
+	message = api.ask(asked, advice).json()["messages"][-1]
+	assert message["content"].startswith("Ven Sông") and maps.asked == [] and message["change"]
+	assert api.places.get_many([""]) == {}
+
+
 def test_enough_known_places_need_no_search(api):
 	api.places.upsert([_grill(n) for n in range(6)] + [_grill(7, "Phở gà"), _grill(8, "Gà nướng tiệm", category="cafe")])
 	maps = FakeMaps()
