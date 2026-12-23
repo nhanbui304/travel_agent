@@ -107,11 +107,13 @@ it("goes on while minimised and says when the answer is there", async () => {
   open();
   await screen.findByText(/Lịch chỉ đổi khi/);
   type("chào");
-  expect(await screen.findByText(/Đang trả lời/)).toBeTruthy();
+  const typing = (await screen.findByText("Trợ lý đang trả lời…")).closest(".bubble")!;
+  expect(typing.querySelectorAll(".dots i")).toHaveLength(3);
   fireEvent.keyDown(box(), { key: "Escape" });
-  expect(screen.getByText("Trợ lý đang trả lời…")).toBeTruthy();
+  expect(screen.getByText("Trợ lý đang trả lời…").closest("button")).toBeTruthy();
   await act(async () => reply({ body: { messages: [said("1", "user", "chào"), said("2", "assistant", "Chào bạn")] } }));
   fireEvent.click(await screen.findByText("Trợ lý đã trả lời"));
+  expect(document.querySelector(".dots")).toBeNull();
   expect(screen.getByText("Chào bạn")).toBeTruthy();
 });
 
@@ -299,7 +301,7 @@ it("invites to fill an empty day, but only those who may", () => {
   expect(screen.getByText("Ngày này chưa có điểm nào.")).toBeTruthy();
 });
 
-it("says how many free questions are left once there are few", async () => {
+it("always says how many free questions are left", async () => {
   answers["GET /api/trips/t1/messages"] = [{ body: { messages: [], left: 4 } }];
   answers["POST /api/trips/t1/messages"] = [
     { status: 201, body: { messages: [said("1", "user", "chào")], left: 3 } },
@@ -307,10 +309,9 @@ it("says how many free questions are left once there are few", async () => {
   ];
   render(<TripEditor original={trip(1, ["a"])} />);
   open();
-  await screen.findByText(/Hỏi về một địa điểm/);
-  expect(screen.queryByText(/còn hỏi miễn phí/)).toBeNull();
+  await screen.findByText(/Còn 4 lượt hỏi miễn phí hôm nay/);
   type("chào");
-  await screen.findByText(/Hôm nay còn hỏi miễn phí được 3 lần/);
+  await screen.findByText(/Còn 3 lượt hỏi miễn phí hôm nay/);
   type("nữa");
   await screen.findByText(/mai hỏi tiếp được/);
   expect(box().value).toBe("nữa");

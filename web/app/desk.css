@@ -201,7 +201,8 @@
 .pack-undo { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 10px 14px; border-radius: 9px; background: #E0EAF2; font-size: .9375rem; }
 
 /* Free questions that are left */
-.chat-left { flex: none; padding: 8px 14px; border-top: 1px solid var(--line); color: var(--soft); font-size: .875rem; }
+.chat-left { display: flex; flex: none; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; padding: 8px 14px; border-top: 1px solid var(--line); color: var(--soft); font-size: .875rem; }
+.chat-left + .chat-form { padding-top: 0; border-top: 0; }
 
 /* Rooms on the map. White, because the coloured signs are the stops. */
 .pin-side { position: relative; display: flex; flex-direction: column; align-items: center; padding: 0 0 7px; border: 0; background: none; color: var(--ink); filter: drop-shadow(0 2px 3px rgb(20 32 43 / .4)); }

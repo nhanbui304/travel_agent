@@ -298,6 +298,17 @@
 .bubble { align-self: flex-start; max-width: 88%; padding: 9px 13px; border-radius: 12px; background: #E8EEF2; overflow-wrap: anywhere; white-space: pre-line; }
 .bubble.is-user { align-self: flex-end; background: var(--sign); color: #fff; }
 .bubble.is-user .place-muted { color: #DCE8F5; }
+.bubble.is-typing { display: flex; align-items: center; min-height: 42px; animation: chat-in .18s ease-out; transform-origin: 0 100%; }
+.dots { display: inline-flex; gap: 5px; }
+.dots i { width: 8px; height: 8px; border-radius: 50%; background: currentColor; opacity: .45; animation: dot-jump 1.2s ease-in-out infinite; }
+.dots i:nth-child(2) { animation-delay: .15s; }
+.dots i:nth-child(3) { animation-delay: .3s; }
+@keyframes dot-jump { 30% { opacity: 1; transform: translateY(-5px); } 60% { transform: none; } }
+.chat-open .dots { margin-right: 9px; }
+.chat-open .dots i { width: 6px; height: 6px; }
+/* Only for an answer that takes long. */
+.chat-slow { animation: chat-slow 9s steps(1, end); }
+@keyframes chat-slow { from { visibility: hidden; } to { visibility: hidden; } }
 .bubble.has-places { align-self: stretch; max-width: none; }
 .chat-places { display: grid; gap: 8px; margin: 8px -5px 0; white-space: normal; }
 .chat-places h3 { padding-right: 0; }

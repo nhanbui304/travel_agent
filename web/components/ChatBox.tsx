@@ -114,8 +114,14 @@ function Found({ places, trip, busy, onAdd }: {
   );
 }
 
-/** From here on the box says how many free questions are left today. */
-const FEW_LEFT = 3;
+/** Three dots that jump one after another while the assistant writes. */
+const Dots = () => (
+  <span className="dots" aria-hidden="true">
+    <i />
+    <i />
+    <i />
+  </span>
+);
 
 /** The assistant floats over the bottom right corner and never moves the page. */
 export default function ChatBox({ tripId, trip, chat, open, onOpen, closed, busy, onApply, onAdd }: Props) {
@@ -160,6 +166,7 @@ export default function ChatBox({ tripId, trip, chat, open, onOpen, closed, busy
         className="chat-open"
         onClick={() => onOpen(true)}
       >
+        {asking !== null && <Dots />}
         {asking !== null ? "Trợ lý đang trả lời…" : unread ? "Trợ lý đã trả lời" : "Hỏi trợ lý"}
       </button>
     );
@@ -226,7 +233,11 @@ export default function ChatBox({ tripId, trip, chat, open, onOpen, closed, busy
                 <div className="bubble is-user">
                   <p>{asking}</p>
                 </div>
-                <p className="place-muted">Đang trả lời… Làm lại cả ngày có thể mất một phút.</p>
+                <div className="bubble is-typing">
+                  <Dots />
+                  <span className="sr-only">Trợ lý đang trả lời…</span>
+                </div>
+                <p className="chat-slow place-muted">Vẫn đang làm. Làm lại cả ngày có thể mất một phút.</p>
               </>
             )}
             {problem && (
@@ -235,9 +246,9 @@ export default function ChatBox({ tripId, trip, chat, open, onOpen, closed, busy
               </p>
             )}
           </div>
-          {left !== undefined && left <= FEW_LEFT && (
+          {left !== undefined && (
             <p className="chat-left">
-              {left ? `Hôm nay còn hỏi miễn phí được ${left} lần.` : "Hôm nay hết lượt hỏi miễn phí, mai hỏi tiếp được."}{" "}
+              <span>{left ? `Còn ${left} lượt hỏi miễn phí hôm nay` : "Hôm nay hết lượt hỏi miễn phí, mai hỏi tiếp được"}</span>
               <Link href="/keys">Dùng key riêng</Link>
             </p>
           )}
