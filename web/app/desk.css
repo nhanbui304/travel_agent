@@ -101,6 +101,12 @@
 .stay { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 12px; padding: 10px; transition: box-shadow .2s; }
 .stay.is-hot { box-shadow: 0 0 0 2.5px var(--sign); }
 .stay h3 { font: 700 1.125rem/1.2 var(--sign-font); overflow-wrap: anywhere }
+.stay.is-plain { display: block; padding: 12px; }
+.stay h4 { margin: 0; font: 700 1.125rem/1.2 var(--sign-font); overflow-wrap: anywhere }
+.stay-phone { align-self: center; color: var(--sign); font-weight: 600; white-space: nowrap; }
+.open-stays { display: grid; gap: 12px; }
+.open-stays h3 { font: 700 1.375rem/1.2 var(--sign-font) }
+.open-stays > .quiet { justify-self: start; }
 .stay .found-price { margin-top: 4px; }
 .stay .form-actions { margin-top: 8px; }
 .photo-stay { width: 104px; height: 128px; }
@@ -205,7 +211,8 @@
 .chat-left + .chat-form { padding-top: 0; border-top: 0; }
 
 /* Rooms on the map. White, because the coloured signs are the stops. */
-.pin-side { position: relative; display: flex; flex-direction: column; align-items: center; padding: 0 0 7px; border: 0; background: none; color: var(--ink); filter: drop-shadow(0 2px 3px rgb(20 32 43 / .4)); }
+/* Not relative: that takes the place of the map's own "absolute", and each sign then stands lower than the one before. */
+.pin-side { position: absolute; display: flex; flex-direction: column; align-items: center; padding: 0 0 7px; border: 0; background: none; color: var(--ink); filter: drop-shadow(0 2px 3px rgb(20 32 43 / .4)); }
 .pin-side::after { content: ""; position: absolute; bottom: 1px; left: 50%; width: 12px; height: 7px; background: #fff; clip-path: polygon(0 0, 100% 0, 50% 100%); transform: translateX(-50%); }
 .pin-side span { display: grid; place-items: center; min-width: 32px; min-height: 28px; padding: 3px 8px; border-radius: 7px; background: #fff; font: 700 1.125rem/1 var(--sign-font); white-space: nowrap; }
 .pin-side b { position: absolute; bottom: calc(100% + 4px); width: max-content; max-width: 190px; padding: 5px 9px; border-radius: 7px; background: var(--ink); color: #fff; font: 600 1rem/1.15 var(--sign-font); opacity: 0; visibility: hidden; pointer-events: none; }

@@ -20,7 +20,21 @@ export type StayFound = {
   thumbnail?: string;
   link?: string;
   amenities: string[];
+  address?: string;
 };
+export const STAY_KINDS = {
+  hotel: "Khách sạn",
+  homestay: "Homestay",
+  resort: "Resort",
+  villa: "Villa",
+  guesthouse: "Nhà nghỉ",
+  hostel: "Hostel",
+  apartment: "Căn hộ",
+  camping: "Cắm trại",
+};
+export type StayKind = keyof typeof STAY_KINDS;
+/** From open data: where it is and what it is called, without prices, photos or ratings. */
+export type OpenStay = { name: string; kind: StayKind; lat: number; lon: number; address: string; phone: string };
 export type FlightFound = {
   numbers: string[];
   airlines: string[];
@@ -55,12 +69,14 @@ async function look<T extends object>(url: string, body: object): Promise<Answer
 
 const path = (trip: string, what: string) => `/api/trips/${encodeURIComponent(trip)}/${what}`;
 export const findStays = (trip: string, query: StayQuery) => look<{ stays: StayFound[] }>(path(trip, "stays"), query);
+/** The nearest to the stops first. Costs nothing, so it is asked again whenever the stops may have changed. */
+export const openStays = (trip: string) => call<{ stays: OpenStay[] }>("GET", path(trip, "open-stays"));
 /** With the token of a flight there, the flights back that go with it. */
 export const findFlights = (trip: string, query: FlightQuery, token = "") =>
   look<{ flights: FlightFound[] }>(path(trip, "flights"), { ...query, token });
 
 /** How far a stay is from the stops of the trip, on average, in a straight line. */
-export function kmToStops(trip: Trip, stay: StayFound): number | undefined {
+export function kmToStops(trip: Trip, stay: { lat?: number; lon?: number }): number | undefined {
   if (stay.lat === undefined || stay.lon === undefined) return undefined;
   const from = { lat: stay.lat, lon: stay.lon };
   const stops = trip.days
@@ -102,6 +118,7 @@ export const stayDraft = (stay: StayFound, { check_in, check_out }: Pick<StayQue
   defined({
     kind: "stay",
     title: stay.name.slice(0, 200),
+    address: stay.address?.slice(0, 200),
     lat: stay.lat,
     lon: stay.lon,
     start_date: check_in,
@@ -113,6 +130,12 @@ export const stayDraft = (stay: StayFound, { check_in, check_out }: Pick<StayQue
     link: stayLink(stay),
     pending: true,
   });
+
+/** "+842633822222" as it is written here: "0263 3822 222". */
+export const formatPhone = (phone: string) => phone.replace(/^\+84/, "0").replace(/^(02[48]|\d{4})(\d{3,4})(\d{3,4})$/, "$1 $2 $3");
+
+export const openStayDraft = ({ phone, ...stay }: OpenStay, dates: Pick<StayQuery, "check_in" | "check_out">): Draft =>
+  defined({ ...stayDraft({ ...stay, currency: "VND", amenities: [] }, dates), note: phone && `Điện thoại: ${formatPhone(phone)}` });
 
 /** One booking for each way. The price is for both, so the way back says where it went. */
 export function flightDrafts(there: FlightFound, back?: FlightFound): Draft[] {

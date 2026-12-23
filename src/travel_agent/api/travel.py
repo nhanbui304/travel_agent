@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from travel_agent.api.deps import get_limits, get_own_keys, get_settings
 from travel_agent.api.trips import SignedIn, Store, _editable
 from travel_agent.config.settings import OwnKeys, Settings
+from travel_agent.services.open_places import stays_near
 from travel_agent.services.quota_service import VN_TZ
 from travel_agent.services.travel_search_service import TravelSearchError, TravelSearchService
 from travel_agent.services.usage_service import DailyLimits
@@ -100,6 +101,16 @@ def find_stays(trip_id: str, body: StaySearch, store: Store, google: Google, use
 		raise HTTPException(422, f"Ngày trả phòng phải sau ngày nhận phòng, tối đa {MAX_NIGHTS} đêm.")
 	where = f"{body.area} {trip.request.destination}".strip()
 	return {"stays": google(lambda search: search.search_hotels(where, body.check_in, body.check_out, body.people))}
+
+
+@router.get("/open-stays")
+def open_stays(trip_id: str, store: Store, user: SignedIn) -> dict:
+	"""From open data that comes with the app, so it costs nothing."""
+	trip = _editable(store, trip_id, user)
+	stops = [
+		(stop.lat, stop.lon) for day in trip.itinerary.days for stop in day.activities if stop.lat is not None and stop.lon is not None
+	]
+	return {"stays": stays_near(trip.request.destination, stops)}
 
 
 @router.post("/flights")

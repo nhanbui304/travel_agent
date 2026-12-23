@@ -40,7 +40,7 @@ import {
 import { readLoved, useFavourites, type SavedPlace } from "@/lib/favourites";
 import { besideTrip, type Nearby } from "@/lib/nearby";
 import { isKind, isNear, isOf, kindOf, KINDS, spotKey, spotsOf, type Kind, type Spot } from "@/lib/spots";
-import type { StayFound } from "@/lib/travelSearch";
+import type { OpenStay, StayFound } from "@/lib/travelSearch";
 import { useChat } from "@/lib/useChat";
 import { useExtras } from "@/lib/useExtras";
 import { reducedMotion } from "@/lib/useFlash";
@@ -128,7 +128,7 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
   const chat = useChat(original.id);
   const [part, setPart] = useState<Part>("plan");
   const [desk, setDesk] = useState<Desk>({ at: "list" });
-  const [found, setFound] = useState<StayFound[]>([]);
+  const [found, setFound] = useState<(StayFound | OpenStay)[]>([]);
   const [hotSide, setHotSide] = useState<string | null>(null);
   const favourites = useFavourites();
   const [loved, setLoved] = useState<SavedPlace[]>([]);
@@ -192,7 +192,8 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
       place.lat !== undefined && place.lon !== undefined ? [{ ...pin(place), lat: place.lat, lon: place.lon }] : [];
     if (finding) {
       const price = (stay: StayFound) => (stay.total === undefined ? "?" : compactDong(stay.total));
-      return found.flatMap((stay) => at(stay, () => ({ key: stay.name, name: stay.name, icon: "stay" as const, price: price(stay) })));
+      const pin = (stay: StayFound | OpenStay) => ({ key: stay.name, name: stay.name, icon: "stay" as const, found: true, price: "kind" in stay ? undefined : price(stay) });
+      return found.flatMap((stay) => at(stay, () => pin(stay)));
     }
     const rooms = ready ? extras.items.filter((item) => item.kind === "stay") : [];
     // The other places only when somebody looks for them, or the map would be full of signs.

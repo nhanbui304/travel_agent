@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { exactPrice, type Draft } from "@/lib/extras";
-import { findStays, kmToStops, sortStays, stayDates, stayDraft, stayLink, stayPages, type StayFound, type StayOrder, type StayQuery } from "@/lib/travelSearch";
+import { findStays, kmToStops, sortStays, stayDates, stayDraft, stayLink, stayPages, type OpenStay, type StayFound, type StayOrder, type StayQuery } from "@/lib/travelSearch";
 import { formatKm, formatRating, photoUrl, type Trip } from "@/lib/trip";
+import { useHotCard } from "@/lib/useHotCard";
 import { useResultsInView } from "@/lib/useResultsInView";
 import { Star } from "./icons";
+import OpenStays from "./OpenStays";
 import Photo from "./Photo";
 
 const ORDERS: Record<StayOrder, string> = { near: "Gần các điểm", price: "Rẻ nhất", rating: "Đánh giá cao" };
@@ -17,7 +19,7 @@ type Props = {
   /** To write down by hand what was booked elsewhere. */
   onWrite: (start: Draft) => void;
   onBack: () => void;
-  onFound: (stays: StayFound[]) => void;
+  onFound: (stays: (StayFound | OpenStay)[]) => void;
   /** The one pointed at, here or on the map. */
   hot: string | null;
   onHot: (name: string | null) => void;
@@ -32,15 +34,10 @@ export default function StayFinder({ trip, people, onKeep, onWrite, onBack, onFo
   const [keeping, setKeeping] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const results = useResultsInView<HTMLDivElement>(found);
-  const list = useRef<HTMLUListElement>(null);
+  const list = useHotCard(hot);
 
   const tell = useEffectEvent(onFound);
   useEffect(() => () => tell([]), []);
-  // Pointed at on the map.
-  useEffect(() => {
-    const card = [...(list.current?.children ?? [])].find((other) => (other as HTMLElement).dataset.stay === hot);
-    if (card && !card.matches(":hover, :focus-within")) card.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
-  }, [hot]);
 
   const change = (more: Partial<StayQuery>) => setQuery((old) => ({ ...old, ...more }));
   const search = async () => {
@@ -50,7 +47,7 @@ export default function StayFinder({ trip, people, onKeep, onWrite, onBack, onFo
     setBusy(false);
     if (!answer.ok) return setProblem(answer.message);
     setFound({ query, stays: answer.body.stays });
-    onFound(answer.body.stays);
+    if (answer.body.stays.length) onFound(answer.body.stays);
   };
 
   const stays = found && sortStays(trip, found.stays, order);
@@ -118,8 +115,11 @@ export default function StayFinder({ trip, people, onKeep, onWrite, onBack, onFo
           {problem}
         </p>
       )}
-      {found && stays && stays.length > 0 && (
+      {found && stays && stays.length > 0 ? (
         <>
+          <button type="button" className="link" onClick={() => setFound(null)}>
+            Về danh sách gần lịch, chưa có giá
+          </button>
           <div className="choices" role="group" aria-label="Xếp theo">
             {(Object.keys(ORDERS) as StayOrder[]).map((key) => (
               <button key={key} type="button" aria-pressed={order === key} onClick={() => setOrder(key)}>
@@ -186,6 +186,8 @@ export default function StayFinder({ trip, people, onKeep, onWrite, onBack, onFo
           </ul>
           <p className="place-muted">Giá từ Google Hotels, có thể đổi khi bạn đặt. App chỉ ghi lại, bạn đặt phòng trên trang của họ.</p>
         </>
+      ) : (
+        <OpenStays trip={trip} dates={query} onKeep={onKeep} onShow={onFound} hot={hot} onHot={onHot} />
       )}
     </div>
   );

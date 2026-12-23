@@ -11,7 +11,7 @@ from travel_agent.models.llm_schemas import ResearchPlace, ResearchFindings
 from travel_agent.models.place import Place, haversine_km
 from travel_agent.services import open_places
 from travel_agent.services.maps_search_service import MapsSearchService
-from travel_agent.services.open_places import find_open_place, search_open_places
+from travel_agent.services.open_places import find_open_place, search_open_places, stays_near
 from travel_agent.services.places_store import InMemoryPlacesStore
 from travel_agent.services.plan_builder import Candidate, build_candidates, build_options
 
@@ -163,3 +163,40 @@ def test_the_files_in_the_app_are_whole(monkeypatch):
 		place = find_open_place(name, city, "sight")
 		assert place is None or haversine_km((place.lat, place.lon), where) < 3, (name, place)
 	assert find_open_place("Chợ Bến Thành", "Sài Gòn", "sight")
+
+
+_STAYS = [
+	["Khách Sạn Gần", "hotel", 11.941, 108.441, "1 Yersin", "+842633822222"],
+	["Khách Sạn Xa", "hotel", 11.97, 108.47, "", ""],
+	["Khách Sạn Giữa", "hotel", 11.95, 108.45, "", ""],
+	["Nhà Lá", "homestay", 11.99, 108.49, "", "+84912345678"],
+	["Khách Sạn Gần", "hotel", 11.96, 108.46, "9 Yersin", ""],
+]
+
+
+def test_stays_are_the_nearest_of_each_kind(open_data):
+	(open_data / "da-lat.stays.json.gz").write_bytes(gzip.compress(json.dumps(_STAYS).encode()))
+	open_places._stays.cache_clear()
+	found = stays_near("Đà Lạt, Lâm Đồng", [(11.94, 108.44), (11.942, 108.442)], per_kind=2)
+	# A name stands for one place in the list, so of two with the same name it is the nearer one.
+	assert [(stay["name"], stay["kind"]) for stay in found] == [
+		("Khách Sạn Gần", "hotel"), ("Khách Sạn Giữa", "hotel"), ("Nhà Lá", "homestay"),
+	]
+	assert found[0] == {
+		"name": "Khách Sạn Gần", "kind": "hotel", "lat": 11.941, "lon": 108.441, "address": "1 Yersin", "phone": "+842633822222",
+	}
+	# Without any stop yet: around the middle of the town.
+	assert stays_near("Đà Lạt", [])[0]["address"] == "9 Yersin"
+	assert stays_near("Tokyo", [(35.6, 139.7)]) == [] == stays_near("Huế", [])
+
+
+def test_the_saved_stays_can_be_used():
+	folder = Path(open_places.__file__).parents[1] / "data" / "open_places"
+	files = list(folder.glob("*.stays.json.gz"))
+	assert len(files) == 34
+	rows = [row for path in files for row in json.loads(gzip.decompress(path.read_bytes()))]
+	assert len(rows) > 10_000
+	kinds = {"hotel", "homestay", "resort", "villa", "hostel", "guesthouse", "apartment", "camping"}
+	assert {kind for _, kind, *_ in rows} == kinds
+	assert all(name and 8 < lat < 23.5 and 102 < lon < 110 for name, _, lat, lon, *_ in rows)
+	assert not [phone for *_, phone in rows if phone and not (phone.startswith("+84") and len(phone) in (12, 13))]

@@ -238,6 +238,63 @@ it("finds a room, shows it on the map and keeps it as not booked yet", async () 
   ]);
 });
 
+it("lists stays near the stops for free, on the map too, and keeps one", async () => {
+  const stay = (name: string, km: number, more = {}) => ({ name, kind: "hotel", lat: 10.33 + km / 111, lon: 107.07, address: "", phone: "", ...more });
+  answers["GET /open-stays"] = [{ body: { stays: [
+    ...Array.from({ length: 11 }, (_, i) => stay(`Hotel ${i + 2}`, i + 2)),
+    stay("Nhà Lá", 1, { kind: "homestay", address: "2 Hạ Long", phone: "+84912345678" }),
+  ] } }];
+  render(<TripEditor original={trip()} />);
+  await screen.findByRole("button", { name: /Dự kiến/ });
+  tab("Đặt chỗ");
+  tab("Tìm chỗ ở");
+  await screen.findByRole("heading", { name: "Chỗ ở gần các điểm trong lịch" });
+  const names = () => [...document.querySelectorAll(".stay h4")].map((heading) => heading.textContent);
+  expect(names()).toEqual(["Nhà Lá", ...Array.from({ length: 9 }, (_, i) => `Hotel ${i + 2}`)]);
+  expect(document.querySelector(".stay")!.textContent).toContain("HomestayCách các điểm 1 km2 Hạ Long");
+  expect(screen.getByText("0912 345 678").getAttribute("href")).toBe("tel:+84912345678");
+  const photos = screen.getByRole<HTMLAnchorElement>("link", { name: "Xem ảnh và giá của Nhà Lá trên Google Maps" });
+  expect(new URL(photos.href).searchParams.get("query")).toBe("Nhà Lá, 2 Hạ Long, Vũng Tàu");
+  // Only those in the list are on the map, and without a price.
+  await waitFor(() => expect(map.props.sides.map(({ key }) => key)).toEqual(names()));
+  expect(map.props.sides[0]).toMatchObject({ found: true, price: undefined });
+
+  tab("Xem thêm 2 chỗ");
+  expect(map.props.sides).toHaveLength(12);
+  tab("Homestay");
+  expect(names()).toEqual(["Nhà Lá"]);
+  expect(map.props.sides.map(({ key }) => key)).toEqual(["Nhà Lá"]);
+  act(() => map.props.onSide("Nhà Lá"));
+  expect(document.querySelector(".stay.is-hot h4")!.textContent).toBe("Nhà Lá");
+
+  // With prices for a while, then back to this list.
+  answers["POST /stays"] = [{ body: { stays: [{ name: "Có giá", lat: 10.3, lon: 107, total: 900000, currency: "VND", amenities: [] }] } }];
+  tab("Xem giá ngay trong app");
+  await screen.findByRole("heading", { name: "Có giá" });
+  expect([names(), map.props.sides.map(({ price }) => price)]).toEqual([[], ["900k"]]);
+  tab("Về danh sách gần lịch, chưa có giá");
+  await screen.findByRole("heading", { name: "Nhà Lá" });
+  await waitFor(() => expect(map.props.sides).toHaveLength(10));
+
+  answers["POST /extras"] = [{ status: 201, body: { items: [{ id: "n", kind: "stay", title: "Nhà Lá", pending: true, start_date: "2027-01-05" }] } }];
+  tab("Đưa Nhà Lá vào chuyến");
+  expect(await screen.findByText("Chưa đặt")).toBeTruthy();
+  expect(sentTo("POST /extras")[0].body.items).toEqual([expect.objectContaining({
+    title: "Nhà Lá", address: "2 Hạ Long", start_date: "2027-01-05", end_date: "2027-01-06", note: "Điện thoại: 0912 345 678", pending: true,
+  })]);
+  expect(sentTo("POST /stays")).toHaveLength(1);
+});
+
+it("shows no list where the open data has nothing", async () => {
+  answers["GET /open-stays"] = [{ body: { stays: [] } }];
+  render(<TripEditor original={trip()} />);
+  await screen.findByRole("button", { name: /Dự kiến/ });
+  tab("Đặt chỗ");
+  tab("Tìm chỗ ở");
+  await waitFor(() => expect(sentTo("GET /open-stays")).toHaveLength(1));
+  expect(screen.queryByText(/Overture Maps|Chưa tải được/)).toBeNull();
+});
+
 it("picks a flight there, then one back, and keeps both", async () => {
   const flight = (number: string, more = {}) => ({
     numbers: [number], airlines: ["Vietnam Airlines"], from_place: "HAN", to_place: "SGN", start_date: "2027-01-05", start_time: "07:00",

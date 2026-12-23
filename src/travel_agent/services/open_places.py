@@ -190,3 +190,30 @@ def search_open_places(city: str, query: str, limit: int = 8) -> list[Place]:
 		if len(found) >= limit:
 			break
 	return list(found.values())
+
+
+@lru_cache(maxsize=8)
+def _stays(slug: str) -> list[list]:
+	path = _FOLDER / f"{slug}.stays.json.gz"
+	return json.loads(gzip.decompress(path.read_bytes())) if path.exists() else []
+
+
+def stays_near(city: str, stops: list[tuple[float, float]], per_kind: int = 30) -> list[dict]:
+	"""Hotels, homestays and so on, the nearest to all the stops first, and so many of each kind. No prices or ratings.
+
+	scripts/open_stays.py makes the files.
+	"""
+	slug = _town(city)
+	rows = _stays(slug) if slug else []
+	if not rows:
+		return []
+	around = stops or [(median(row[2] for row in rows), median(row[3] for row in rows))]
+	names: set[str] = set()
+	count: dict[str, int] = defaultdict(int)
+	found = []
+	for name, kind, lat, lon, address, phone in sorted(rows, key=lambda row: sum(haversine_km((row[2], row[3]), stop) for stop in around)):
+		if count[kind] < per_kind and name not in names:
+			names.add(name)
+			count[kind] += 1
+			found.append({"name": name, "kind": kind, "lat": lat, "lon": lon, "address": address, "phone": phone})
+	return found

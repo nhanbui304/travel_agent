@@ -31,7 +31,7 @@ import { reducedMotion } from "@/lib/useFlash";
 import { isPhone } from "@/lib/useSheet";
 
 /** A place that is no stop: a room that was found, with its price, one that is kept with the trip, or somewhere to go. */
-export type SidePin = { key: string; name: string; lat: number; lon: number; icon: Shape; price?: string; /** A round sign. */ spot?: boolean };
+export type SidePin = { key: string; name: string; lat: number; lon: number; icon: Shape; price?: string; /** A round sign. */ spot?: boolean; /** Just looked for, so the map goes to it. */ found?: boolean };
 
 export type Point = { lat: number; lon: number };
 
@@ -565,7 +565,7 @@ export default function TripMap(props: Props) {
       made.set(side.key, element);
       return new loaded.Marker({ element, anchor: "bottom" }).setLngLat([side.lon, side.lat]).addTo(loaded.map);
     });
-    if (sides.some(({ price }) => price)) lookAtStays(loaded.map);
+    if (sides.some(({ found }) => found)) lookAtStays(loaded.map);
     return () => {
       for (const marker of markers) marker.remove();
       made.clear();

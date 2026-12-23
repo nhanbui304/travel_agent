@@ -1,6 +1,8 @@
 """Hotels and flights from Google, with answers in the shape of SerpAPI's documentation."""
 
 from datetime import date, timedelta
+import gzip
+import json
 
 from fastapi.testclient import TestClient
 import pytest
@@ -9,7 +11,7 @@ from travel_agent.api import deps
 from travel_agent.api.app import app
 from travel_agent.api.auth import User
 from travel_agent.config.settings import Settings
-from travel_agent.models.itinerary import Itinerary, ItineraryDay
+from travel_agent.models.itinerary import Itinerary, ItineraryActivity, ItineraryDay
 from travel_agent.models.trip_request import TripRequest
 from travel_agent.services import travel_search_service
 from travel_agent.services.trip_store import InMemoryTripStore
@@ -191,3 +193,27 @@ def test_own_key_and_no_key(api, google):
 	app.dependency_overrides[deps.get_settings] = Settings
 	assert api("stays", STAY).status_code == 503
 	assert len(google.asked) == 1
+
+
+def test_stays_from_open_data_cost_nothing(google, open_data):
+	rows = [["Xa Hotel", "hotel", 12.0, 108.5, "", ""], ["Gần Homestay", "homestay", 11.94, 108.44, "2 Yersin", "+84912345678"]]
+	(open_data / "da-lat.osm.json.gz").write_bytes(gzip.compress(b"[]"))
+	(open_data / "da-lat.stays.json.gz").write_bytes(gzip.compress(json.dumps(rows).encode()))
+	trips, who = InMemoryTripStore(), {"email": OWNER}
+	app.dependency_overrides |= {
+		deps.get_trip_store: lambda: trips,
+		deps.optional_user: lambda: User("id", who["email"]) if who["email"] else None,
+		deps.get_settings: Settings,
+	}
+	stops = [ItineraryActivity(1, title="Chợ", lat=11.943, lon=108.437), ItineraryActivity(1, title="Nghỉ")]
+	trip = trips.create(TripRequest("Đà Lạt", 1, SOON), Itinerary(days=[ItineraryDay(day_number=1, activities=stops)]), "web", OWNER)
+	trips.set_sharing(trip, "view", {VIEWER: "view"})
+	try:
+		http = TestClient(app)
+		found = http.get(f"/api/trips/{trip}/open-stays")
+		assert [stay["name"] for stay in found.json()["stays"]] == ["Gần Homestay", "Xa Hotel"]
+		assert google.asked == []
+		for who["email"], status in ((VIEWER, 403), (None, 401)):
+			assert http.get(f"/api/trips/{trip}/open-stays").status_code == status
+	finally:
+		app.dependency_overrides.clear()

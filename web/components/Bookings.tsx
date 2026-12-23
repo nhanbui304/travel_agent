@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { BOOKING_KINDS, exactPrice, groupBookings, isJourney, shortDate, type BookingKind, type BookingsBy, type Draft, type Extra } from "@/lib/extras";
-import { type StayFound } from "@/lib/travelSearch";
+import type { OpenStay, StayFound } from "@/lib/travelSearch";
 import type { Trip } from "@/lib/trip";
 import type { Extras } from "@/lib/useExtras";
 import BookingForm from "./BookingForm";
@@ -23,7 +23,7 @@ type Props = {
   desk: Desk;
   onDesk: (desk: Desk) => void;
   /** Stays found, for the map; and the one pointed at. */
-  onStays: (stays: StayFound[]) => void;
+  onStays: (stays: (StayFound | OpenStay)[]) => void;
   hotStay: string | null;
   onHotStay: (name: string | null) => void;
   onGoToStop: (id: string) => void;

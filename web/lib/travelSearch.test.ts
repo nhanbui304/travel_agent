@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { airportNear, AIRPORTS, middleOf } from "./airports";
 import { parseTrip } from "./trip";
-import { flightDrafts, flightPages, formatMinutes, kmToStops, sortStays, stayDates, stayDraft, stayLink, stayPages, type FlightFound, type StayFound } from "./travelSearch";
+import { flightDrafts, flightPages, formatMinutes, formatPhone, kmToStops, openStayDraft, sortStays, stayDates, stayDraft, stayLink, stayPages, type FlightFound, type StayFound } from "./travelSearch";
 
 const trip = (destination: string, ...days: object[][]) =>
   parseTrip({
@@ -68,6 +68,19 @@ it("turns what was found into bookings that are not booked yet", () => {
     [5_200_000, undefined, "Giá khứ hồi."],
     [0, "2027-01-06", "Giá đã tính ở chuyến đi."],
   ]);
+});
+
+it("keeps a stay from open data with its address and phone, and no price", () => {
+  const dates = { check_in: "2027-01-05", check_out: "2027-01-07" };
+  const found = { name: "Nhà Lá", kind: "homestay" as const, lat: 1, lon: 2, address: "2 Yersin", phone: "+84912345678" };
+  expect(openStayDraft(found, dates)).toEqual({
+    kind: "stay", title: "Nhà Lá", address: "2 Yersin", lat: 1, lon: 2, start_date: "2027-01-05", end_date: "2027-01-07",
+    note: "Điện thoại: 0912 345 678", pending: true,
+  });
+  expect(openStayDraft({ ...found, address: "", phone: "" }, dates)).toEqual({
+    kind: "stay", title: "Nhà Lá", lat: 1, lon: 2, start_date: "2027-01-05", end_date: "2027-01-07", pending: true,
+  });
+  expect(["+842633822222", "+842439845986"].map(formatPhone)).toEqual(["0263 3822 222", "024 3984 5986"]);
 });
 
 it("opens the pages for rooms at the place and the dates", () => {
