@@ -222,8 +222,12 @@
 .day-end { position: relative; padding: 10px 0 4px 40px }
 .arrange { flex: 1 1 100%; padding: 14px; border-radius: 12px; background: #fff; font-size: .9375rem; }
 .day-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.arrange h3 { margin-top: 12px; font: 700 1.125rem/1.25 var(--sign-font) }
+.arrange em { color: var(--soft); font-style: normal }
+.trip-order { display: flex; padding: 0 0 12px 40px }
 .arrange ol { display: grid; gap: 4px; margin: 8px 0; }
-.arrange li span { display: inline-block; min-width: 48px; font: 600 1.125rem/1.2 var(--sign-font); }
+.arrange li { padding-left: 54px; text-indent: -54px }
+.arrange li span { display: inline-block; width: 54px; text-indent: 0; font: 600 1.125rem/1.2 var(--sign-font); }
 .add { padding: 14px; border-radius: 12px; background: #fff; }
 .weather-source { margin-top: 18px; color: var(--soft); font-size: .8125rem }
 

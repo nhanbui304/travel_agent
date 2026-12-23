@@ -1,3 +1,4 @@
+import copy
 import json
 import os
 import subprocess
@@ -317,6 +318,37 @@ def test_an_order_for_other_stops_is_refused(client, order):
 
 def test_arranging_a_missing_day_is_refused(client):
 	assert client.post("/api/plan/arrange", json={**far_apart(), "day": 9}).status_code == 422
+
+
+def two_areas():
+	"""Two days that both go to and fro between two places."""
+	sent = far_apart()
+	first = sent["itinerary"]["days"][0]
+	for n, stop in enumerate(first["activities"]):
+		stop["lon"] = 107 + (n % 2) / 5
+	second = copy.deepcopy(first) | {"day_number": 2}
+	for stop in second["activities"]:
+		stop |= {"id": f"t{stop['id']}", "day_number": 2, "place_id": None}
+	sent["itinerary"]["days"].append(second)
+	return sent
+
+
+def test_arranging_the_whole_trip_is_shown_first_and_then_applied_as_an_edit(client):
+	sent = two_areas()
+	found = client.post("/api/plan/arrange-trip", json=sent).json()["arrangement"]
+	assert found["saved_minutes"] >= 10 and found["saved_km"] > 10 and found["estimated"]
+	assert [[stop["id"] for stop in day["stops"]] for day in found["days"]] == found["order"]
+	op = {"type": "arrange_trip", "days": found["order"]}
+	done = client.post("/api/plan/edit", json={**sent, "op": op}).json()
+	assert [[stop["id"] for stop in day["activities"]] for day in done["itinerary"]["days"]] == found["order"]
+	assert client.post("/api/plan/arrange-trip", json={**sent, "itinerary": done["itinerary"]}).json() == {"arrangement": None}
+
+
+def test_booked_stops_are_kept_when_the_whole_trip_is_arranged(client):
+	sent = two_areas()
+	every = [stop["id"] for day in sent["itinerary"]["days"] for stop in day["activities"]]
+	assert client.post("/api/plan/arrange-trip", json={**sent, "keep": every}).json() == {"arrangement": None}
+	assert client.post("/api/plan/edit", json={**sent, "op": {"type": "arrange_trip", "days": [every]}}).status_code == 422
 
 
 def test_calendar_file(client):

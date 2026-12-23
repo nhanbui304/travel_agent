@@ -11,6 +11,7 @@ from travel_agent.config.settings import Settings, settings
 from travel_agent.models.itinerary import Itinerary
 from travel_agent.models.llm_schemas import PlanDraft, ResearchFindings
 from travel_agent.models.place import Place, normalize_name
+from travel_agent.models.travel_preferences import TravelPreferences
 from travel_agent.models.workflow_state import TravelWorkflowState
 from travel_agent.prompts.planner_prompts import (
 	PLANNER_DESCRIPTION,
@@ -25,6 +26,7 @@ from travel_agent.services.maps_search_service import MapsSearchService
 from travel_agent.services.place_search import median_coords, stock_catalog
 from travel_agent.services.places_store import InMemoryPlacesStore, PlacesStore
 from travel_agent.services.plan_builder import (
+	Candidate,
 	assign_zones,
 	build_candidates,
 	build_options,
@@ -33,11 +35,15 @@ from travel_agent.services.plan_builder import (
 	fix_draft,
 	format_candidates,
 	format_zones,
+	refresh_texts,
 	split_candidates_by_distance,
 )
+from travel_agent.services.plan_edit import EditContext
 from travel_agent.services.research_service import extract_findings, search_sources
 from travel_agent.services.routing_service import RoutingService
 from travel_agent.services.travel_search_service import TravelSearchService
+from travel_agent.services.travel_times import TravelTimes
+from travel_agent.services.trip_order import put_in_order
 
 logger = logging.getLogger(__name__)
 
@@ -350,14 +356,34 @@ class TravelGraph:
 			[cand.place for cand in zoned_all if cand.place is not None],
 			preferences.country,
 		)
-		itinerary.options = build_options(itinerary, zoned_all)
 		itinerary.start_date = preferences.start_date
+		itinerary = self._put_in_order(itinerary, schedulable, preferences)
+		itinerary.options = build_options(itinerary, zoned_all)
 		itinerary.flight_results = state.get("flight_results", [])
 		itinerary.hotel_results = state.get("hotel_results", [])
 		itinerary.notices.extend(state.get("notices") or [])
 		if self.llm.used_fallback:
 			itinerary.notices.append(FALLBACK_NOTICE)
 		return {"itinerary": itinerary}
+
+	def _put_in_order(
+		self, itinerary: Itinerary, candidates: list[Candidate], preferences: TravelPreferences
+	) -> Itinerary:
+		routing = RoutingService(self.config.ors_api_key, preferences.country)
+		context = EditContext(
+			travel=TravelTimes(routing),
+			transport=preferences.transport,
+			meal_times=(preferences.breakfast_time, preferences.lunch_time, preferences.dinner_time),
+			hours={cand.place.place_id: cand.place.hours for cand in candidates if cand.place and cand.place.hours},
+		)
+		try:
+			itinerary = put_in_order(itinerary, candidates, context)
+		except Exception as exc:
+			# The plan is fine without it, only with more travel.
+			logger.warning("putting the trip in order failed: %s", type(exc).__name__)
+			return itinerary
+		refresh_texts(itinerary)
+		return itinerary
 
 	def _optimize_routes(self, state: TravelWorkflowState) -> dict:
 		itinerary = state.get("itinerary")

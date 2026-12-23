@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { TripData } from "@/lib/trip";
+import type { Day, TripData } from "@/lib/trip";
 import { readKeys, saveKeys } from "@/lib/ownKeys";
 import KeysForm from "./KeysForm";
 import PlanForm from "./PlanForm";
@@ -176,6 +176,29 @@ it("shows a better order for a day before applying it", async () => {
     op: { type: "arrange", day: 1, order: ["b", "a", "c"] },
   });
   expect(screen.queryByText("Bớt 25 phút đi đường")).toBeNull();
+});
+
+it("shows a better order for the whole trip, and which stops come from another day", async () => {
+  const stop = (id: string) => ({ id, title: `Điểm ${id}`, start_time: "08:00" });
+  const order = [["a", "d"], ["c", "b"]];
+  const found = { order, saved_minutes: 35, saved_km: 32.9, total_minutes: 137, estimated: false };
+  const days = order.map((ids, index) => ({ day: index + 1, title: `Khu ${index + 1}`, stops: ids.map(stop) }));
+  answers["POST /api/plan/arrange-trip"] = [{ body: { arrangement: { ...found, days } } }];
+  const original = trip(4, ["a", "b"]);
+  const [first] = original.itinerary.days as Day[];
+  const second = { ...first, day_number: 2, activities: first.activities.map((old, n) => ({ ...old, id: "cd"[n] })) };
+  original.itinerary = { ...original.itinerary, days: [first, second] };
+  answers["POST /api/trips/t1/edit"] = [{ body: { ...original, version: 5, advice: null } }];
+  render(<TripEditor original={original} />);
+  fireEvent.click(screen.getByText("Sắp lại cả chuyến"));
+  await screen.findByText("Bớt 35 phút đi đường");
+  expect(screen.getByText("Đường ngắn hơn 32,9 km.")).toBeTruthy();
+  expect(screen.getByText("(từ ngày 2)")).toBeTruthy();
+  expect(screen.getByText("(từ ngày 1)")).toBeTruthy();
+  expect(sentTo("POST /api/trips/t1/edit")).toHaveLength(0);
+  fireEvent.click(screen.getByText("Đổi cả chuyến"));
+  await screen.findByText("Đã sắp lại cả chuyến");
+  expect(sentTo("POST /api/trips/t1/edit")[0].body).toEqual({ version: 4, op: { type: "arrange_trip", days: order } });
 });
 
 it("says so when a day is already in a good order", async () => {

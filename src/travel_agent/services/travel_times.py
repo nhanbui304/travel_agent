@@ -9,6 +9,8 @@ from travel_agent.services.transit import estimate_transit, road_km
 Point = tuple[float, float]
 
 _MAX_REMEMBERED = 20_000
+# OpenRouteService answers for up to 3500 pairs at once.
+MAX_POINTS = 50
 _KM_PER_HOUR = {"walk": 4.5, "motorbike": 25.0, "car": 25.0, "taxi": 25.0}
 
 
@@ -18,7 +20,7 @@ def _point(activity: ItineraryActivity) -> Point | None:
 	return round(activity.lat, 5), round(activity.lon, 5)
 
 
-def _estimate(a: Point, b: Point, transport: str) -> Leg:
+def estimate(a: Point, b: Point, transport: str) -> Leg:
 	if transport == "transit":
 		return estimate_transit(a, b)
 	km = road_km(a, b)
@@ -69,7 +71,7 @@ class TravelTimes:
 			else:
 				leg = self._known.get((transport, a, b))
 				if leg is None:
-					leg = _estimate(a, b, transport)
+					leg = estimate(a, b, transport)
 					estimated = True
 				legs.append(leg)
 		return legs, estimated

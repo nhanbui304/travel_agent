@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from travel_agent.api.deps import get_places_store, get_travel_times
-from travel_agent.models.itinerary import Itinerary
+from travel_agent.models.itinerary import Itinerary, ItineraryActivity
 from travel_agent.models.place import Place
 from travel_agent.models.trip_request import TripRequest
 from travel_agent.services.places_store import PlacesStore
@@ -23,6 +23,7 @@ from travel_agent.services.plan_edit import (
 )
 from travel_agent.services.travel_times import TravelTimes
 from travel_agent.services.trip_codec import itinerary_from_dict, itinerary_to_dict, request_from_dict
+from travel_agent.services.trip_order import arrange_trip
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/plan")
@@ -97,7 +98,14 @@ class ArrangeOp(_Op):
 	order: Annotated[list[StopId], Field(max_length=MAX_STOPS_PER_DAY)]
 
 
-Op = Annotated[MoveOp | RemoveOp | UpdateOp | AddOp | ReplaceOp | ArrangeOp, Field(discriminator="type")]
+class ArrangeTripOp(_Op):
+	type: Literal["arrange_trip"]
+	days: Annotated[list[Annotated[list[StopId], Field(max_length=MAX_STOPS_PER_DAY)]], Field(max_length=MAX_DAYS)]
+
+
+Op = Annotated[
+	MoveOp | RemoveOp | UpdateOp | AddOp | ReplaceOp | ArrangeOp | ArrangeTripOp, Field(discriminator="type")
+]
 Places = Annotated[PlacesStore, Depends(get_places_store)]
 Travel = Annotated[TravelTimes, Depends(get_travel_times)]
 
@@ -113,6 +121,11 @@ class EditBody(TripBody):
 
 class ArrangeBody(TripBody):
 	day: int
+
+
+class ArrangeTripBody(TripBody):
+	# Stops that are booked, so they stay where they are.
+	keep: Annotated[list[StopId], Field(max_length=MAX_DAYS * MAX_STOPS_PER_DAY)] = []
 
 
 def public_itinerary(itinerary: Itinerary) -> dict:
@@ -161,6 +174,14 @@ def edit_plan(body: EditBody, places: Places, travel: Travel) -> dict:
 	return {"itinerary": public_itinerary(result.itinerary), "advice": public_advice(result.advice)}
 
 
+def _brief(stop: ItineraryActivity) -> dict:
+	return {
+		"id": stop.id,
+		"title": stop.title,
+		"start_time": stop.start_time.strftime("%H:%M") if stop.start_time else None,
+	}
+
+
 @router.post("/arrange")
 def arrange_plan(body: ArrangeBody, places: Places, travel: Travel) -> dict:
 	"""A better order for one day, to look at first. Applying it is an "arrange" edit."""
@@ -180,13 +201,34 @@ def arrange_plan(body: ArrangeBody, places: Places, travel: Travel) -> dict:
 			"saved_minutes": found.saved_minutes,
 			"total_minutes": found.total_minutes,
 			"estimated": found.estimated,
-			"stops": [
-				{
-					"id": stop.id,
-					"title": stop.title,
-					"start_time": stop.start_time.strftime("%H:%M") if stop.start_time else None,
-				}
-				for stop in found.stops
+			"stops": [_brief(stop) for stop in found.stops],
+		}
+	}
+
+
+@router.post("/arrange-trip")
+def arrange_whole_trip(body: ArrangeTripBody, places: Places, travel: Travel) -> dict:
+	"""A better order for the whole trip, to look at first. Applying it is an "arrange_trip" edit."""
+	request, itinerary = parse_trip(body.request, body.itinerary)
+	context = edit_context(request, known_places(places, itinerary), travel)
+	try:
+		found = arrange_trip(itinerary, context, frozenset(body.keep))
+	except EditError as error:
+		raise HTTPException(422, str(error)) from error
+	except (ValueError, TypeError, AttributeError, OverflowError) as error:
+		logger.warning("arrange trip failed on trip data: %s", type(error).__name__)
+		raise HTTPException(422, BAD_TRIP) from error
+	return {
+		"arrangement": found
+		and {
+			"order": found.order,
+			"saved_minutes": found.saved_minutes,
+			"saved_km": found.saved_km,
+			"total_minutes": found.total_minutes,
+			"estimated": found.estimated,
+			"days": [
+				{"day": day.day_number, "title": day.title, "stops": [_brief(stop) for stop in day.activities]}
+				for day in found.itinerary.days
 			],
 		}
 	}

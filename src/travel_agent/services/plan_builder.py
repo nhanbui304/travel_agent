@@ -496,36 +496,34 @@ def _too_early(meal: str, name: str | None) -> bool:
 	return meal in ("breakfast", "lunch") and night_start(name) is not None
 
 
-def _best_tagged(candidates: list[Candidate], meal: str, used_refs: set[str]) -> Candidate | None:
-	tagged = [
+def _tagged(candidates: list[Candidate], meal: str, used_refs: set[str]) -> list[Candidate]:
+	return [
 		cand
 		for cand in candidates
 		if cand.ref not in used_refs and meal in cand.meals and not _too_early(meal, cand.name)
 	]
-	if not tagged:
-		return None
-	tagged.sort(key=_cand_rank)
-	return tagged[0]
+
+
+def meal_candidates(candidates: list[Candidate], meal: str, used_refs: set[str]) -> list[Candidate]:
+	"""The restaurants known for this meal, or those that nothing is known about when there are none."""
+	return _tagged(candidates, meal, used_refs) or [
+		cand
+		for cand in candidates
+		if cand.ref not in used_refs and cand.kind == "food" and not cand.meals and not _too_early(meal, cand.name)
+	]
+
+
+def _best_tagged(candidates: list[Candidate], meal: str, used_refs: set[str]) -> Candidate | None:
+	return min(_tagged(candidates, meal, used_refs), key=_cand_rank, default=None)
 
 
 def _best_meal_candidate(
 	candidates: list[Candidate], meal: str, used_refs: set[str]
 ) -> Candidate | None:
-	tagged = _best_tagged(candidates, meal, used_refs)
-	if tagged is not None:
-		return tagged
-	untagged = [
-		cand
-		for cand in candidates
-		if cand.ref not in used_refs and cand.kind == "food" and not cand.meals and not _too_early(meal, cand.name)
-	]
-	if not untagged:
-		return None
-	untagged.sort(key=_cand_rank)
-	return untagged[0]
+	return min(meal_candidates(candidates, meal, used_refs), key=_cand_rank, default=None)
 
 
-def _meal_title(meal: str, cand: Candidate) -> str:
+def meal_title(meal: str, cand: Candidate) -> str:
 	prefix = _MEAL_TITLES[meal]
 	if cand.dish:
 		return f"{prefix} {cand.dish}"
@@ -665,7 +663,7 @@ def fix_draft(
 					PlannedActivity(
 						time=meal_time_map[meal],
 						kind=meal,
-						title=_meal_title(meal, cand),
+						title=meal_title(meal, cand),
 						place_ref=cand.ref,
 						dish=cand.dish or None,
 					)
@@ -693,7 +691,7 @@ def fix_draft(
 			if best is not None:
 				act.place_ref = best.ref
 				act.place_name = None
-				act.title = _meal_title("breakfast", best)
+				act.title = meal_title("breakfast", best)
 				act.dish = best.dish or None
 				act.price_min = None
 				act.price_max = None
@@ -719,7 +717,7 @@ def fix_draft(
 			if replacement is not None:
 				act.place_ref = replacement.ref
 				act.place_name = None
-				act.title = _meal_title(act.kind, replacement)
+				act.title = meal_title(act.kind, replacement)
 				act.dish = replacement.dish or None
 				act.price_min = None
 				act.price_max = None
@@ -788,6 +786,19 @@ def render_raw_text(itinerary: Itinerary) -> str:
 	return "\n\n".join(blocks)
 
 
+def _describe(start: time | None, title: str, location: str | None) -> str:
+	line = f"{start.strftime('%H:%M')} {title}" if start else title
+	return f"{line.strip()} | {location}" if location else line.strip()
+
+
+def refresh_texts(itinerary: Itinerary) -> None:
+	"""Write the lines about each stop again, after stops got other hours or places."""
+	for day in itinerary.days:
+		for act in day.activities:
+			act.description = _describe(act.start_time, act.title, act.location)
+	itinerary.raw_text = render_raw_text(itinerary)
+
+
 def draft_to_itinerary(draft: PlanDraft, candidates: list[Candidate]) -> Itinerary:
 	by_ref = {cand.ref: cand for cand in candidates}
 	days: list[ItineraryDay] = []
@@ -798,14 +809,11 @@ def draft_to_itinerary(draft: PlanDraft, candidates: list[Candidate]) -> Itinera
 			start_time = _parse_draft_time(act.time)
 			location = cand.name if cand is not None else (act.place_name or None)
 			place = cand.place if cand is not None else None
-			time_prefix = f"{start_time.strftime('%H:%M')} " if start_time else ""
-			base_desc = f"{time_prefix}{act.title}".strip()
-			description = f"{base_desc} | {location}" if location else base_desc
 			activities.append(
 				ItineraryActivity(
 					day_number=day.day,
 					title=act.title,
-					description=description,
+					description=_describe(start_time, act.title, location),
 					start_time=start_time,
 					location=location,
 					is_meal=act.kind != "visit",

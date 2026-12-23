@@ -189,11 +189,11 @@ def test_apply_order_rewrites_time_in_description():
 def test_retime_description_handles_unpadded_and_missing_times():
 	from datetime import time as _time
 
-	from travel_agent.services.route_optimizer import _retime_description
+	from travel_agent.services.route_optimizer import retime_description
 
-	assert _retime_description("8:30 Tham quan", _time(8, 30), _time(10, 0)) == "10:00 Tham quan"
-	assert _retime_description("Tham quan", _time(8, 30), _time(10, 0)) == "Tham quan"
-	assert _retime_description("09:000 x", _time(9, 0), _time(10, 0)) == "09:000 x"
+	assert retime_description("8:30 Tham quan", _time(8, 30), _time(10, 0)) == "10:00 Tham quan"
+	assert retime_description("Tham quan", _time(8, 30), _time(10, 0)) == "Tham quan"
+	assert retime_description("09:000 x", _time(9, 0), _time(10, 0)) == "09:000 x"
 
 
 def test_timing_check_no_change_when_enough_time():

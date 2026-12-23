@@ -8,13 +8,29 @@ export type Arrangement = {
   total_minutes: number;
   /** Worked out from distances, because real routes could not be loaded. */
   estimated: boolean;
-  stops: { id: string; title: string; start_time: string | null }[];
+  stops: BriefStop[];
+};
+
+type BriefStop = { id: string; title: string; start_time: string | null };
+
+/** The same for the whole trip, in which stops may go to another day. */
+export type TripArrangement = Omit<Arrangement, "order" | "stops"> & {
+  order: string[][];
+  saved_km: number;
+  days: { day: number; title: string; stops: BriefStop[] }[];
 };
 
 export const arrangeDay = (
   { request, itinerary }: TripData,
   day: number,
 ): Promise<Answer<{ arrangement: Arrangement | null }>> => call("POST", "/api/plan/arrange", { request, itinerary, day });
+
+/** `keep`: ids of booked stops, which stay where they are. */
+export const arrangeTrip = (
+  { request, itinerary }: TripData,
+  keep: string[],
+): Promise<Answer<{ arrangement: TripArrangement | null }>> =>
+  call("POST", "/api/plan/arrange-trip", { request, itinerary, keep });
 
 /** "vung-tau" from "Vũng Tàu". */
 export const fileName = (text: string) =>

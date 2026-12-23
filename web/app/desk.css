@@ -28,7 +28,7 @@
 .trip-list > [hidden] { display: none; }
 .trip-list:has(> .trip-total) { padding-bottom: 0; }
 .trip-total { position: sticky; bottom: 0; z-index: 3; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 46px; margin: auto -14px 0; padding: 5px 16px; border: 0; background: #fff; box-shadow: 0 -1px var(--line); font-size: .875rem; font-weight: 500; text-align: left }
-.trip-list > .days:has(+ .trip-total) { padding-bottom: 32px; }
+.trip-list > :is(.days, .trip-order):has(+ .trip-total) { padding-bottom: 32px; }
 .trip-total:hover { background: var(--hover); }
 .trip-total b { font: 700 1.3125rem/1.1 var(--sign-font) }
 

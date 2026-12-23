@@ -14,7 +14,8 @@ import uuid
 from travel_agent.models.itinerary import Itinerary, ItineraryActivity, ItineraryDay
 from travel_agent.models.place import Place, normalize_name
 from travel_agent.services.opening_hours import night_start, open_ranges
-from travel_agent.services.travel_times import TravelTimes
+from travel_agent.services.route_optimizer import retime_description
+from travel_agent.services.travel_times import MAX_POINTS, TravelTimes
 from travel_agent.services.trip_editor import is_real_meal_slot, parse_hhmm
 
 DEFAULT_STAY_MINUTES = 45
@@ -114,6 +115,23 @@ def _stay(activity: ItineraryActivity) -> int:
 	if activity.start_time and activity.end_time and activity.end_time > activity.start_time:
 		return _minutes(activity.end_time) - _minutes(activity.start_time)
 	return DEFAULT_STAY_MINUTES
+
+
+def meal_label(title: str) -> str | None:
+	return next((meal for meal in _MEALS if title.lower().startswith(meal.lower())), None)
+
+
+def weekday_of(itinerary: Itinerary, number: int) -> int | None:
+	return (itinerary.start_date + timedelta(days=number - 1)).weekday() if itinerary.start_date else None
+
+
+def load_days(days: list[list[ItineraryActivity]], context: EditContext) -> None:
+	"""Fetch the travel times of a whole trip at once, or day by day when that is too much for one request."""
+	stops = [stop for day in days for stop in day]
+	if len({(stop.lat, stop.lon) for stop in stops if stop.lat is not None}) <= MAX_POINTS:
+		days = [stops]
+	for day in days:
+		context.travel.load(day, context.transport)
 
 
 def _set_start(activity: ItineraryActivity, minutes: int) -> None:
@@ -230,9 +248,7 @@ def _problems(
 	found: dict[tuple, str] = {}
 	for number in days:
 		day = _get_day(itinerary, number)
-		weekday = (
-			(itinerary.start_date + timedelta(days=number - 1)).weekday() if itinerary.start_date else None
-		)
+		weekday = weekday_of(itinerary, number)
 		end = 0
 		for activity, earliest in _arrivals(day):
 			if activity.start_time is None:
@@ -263,7 +279,7 @@ def web_note(address: str, on_map: bool) -> str:
 def _place_stop(place: Place, old: ItineraryActivity | None = None) -> ItineraryActivity:
 	title = place.name
 	if old and old.is_meal and place.category == "food":
-		label = next((m for m in _MEALS if old.title.lower().startswith(m.lower())), None)
+		label = meal_label(old.title)
 		title = f"{label} tại {place.name}" if label else place.name
 	return ItineraryActivity(
 		day_number=old.day_number if old else 1,
@@ -354,6 +370,10 @@ def _run(original: Itinerary, op: dict, context: EditContext) -> _Outcome:
 		day, subject = _get_day(itinerary, op["day"]), None
 		_arrange(day, op["order"])
 		days = [day.day_number]
+	elif kind == "arrange_trip":
+		subject = None
+		_arrange_trip(itinerary, op["days"])
+		days = [day.day_number for day in itinerary.days]
 	else:
 		day, index = _find(itinerary, op["id"])
 		subject = day.activities[index]
@@ -418,15 +438,40 @@ def _arrange(day: ItineraryDay, order: list[str]) -> None:
 	stops = {activity.id: activity for activity in day.activities}
 	if sorted(order) != sorted(stops):
 		raise EditError("Ngày này vừa thay đổi, hãy bấm Sắp lại ngày lần nữa.")
-	starts = [activity.start_time for activity in day.activities]
-	day.activities = [stops[stop_id] for stop_id in order]
-	for activity, start in zip(day.activities, starts):
+	_refill(day, [stops[stop_id] for stop_id in order])
+
+
+def _refill(day: ItineraryDay, stops: list[ItineraryActivity], starts: list[time | None] | None = None) -> None:
+	"""Give the day these stops, at the hours it has now."""
+	starts = starts or [activity.start_time for activity in day.activities]
+	day.activities = stops
+	for activity, start in zip(stops, starts):
+		activity.day_number = day.day_number
 		if activity.start_time == start:
 			continue
 		stay = _stay(activity)
 		if activity.end_time is not None:
 			activity.end_time = _clock(_minutes(start) + stay) if start else None
+		activity.description = retime_description(activity.description, activity.start_time, start)
 		activity.start_time = start
+
+
+def _arrange_trip(itinerary: Itinerary, order: list[list[str]]) -> None:
+	"""Put all stops of the trip in this order. Every day keeps its hours, and so how many stops it has."""
+	stops = {activity.id: activity for day in itinerary.days for activity in day.activities}
+	if [len(ids) for ids in order] != [len(day.activities) for day in itinerary.days] or sorted(
+		stop_id for ids in order for stop_id in ids
+	) != sorted(stops):
+		raise EditError("Lịch vừa thay đổi, hãy bấm Sắp lại cả chuyến lần nữa.")
+	starts = [[activity.start_time for activity in day.activities] for day in itinerary.days]
+	for day, ids, hours in zip(itinerary.days, order, starts):
+		had = {activity.id for activity in day.activities if not activity.is_meal}
+		_refill(day, [stops[stop_id] for stop_id in ids], hours)
+		if had - set(ids):
+			# Its old name may be about a place that is on another day now.
+			seen = [stop for stop in day.activities if not stop.is_meal]
+			seen.sort(key=lambda stop: stop.category != "sight")
+			day.title = " và ".join(stop.location or stop.title for stop in seen[:2])
 
 
 def set_day(
@@ -626,6 +671,11 @@ def apply_edit(itinerary: Itinerary, op: dict, context: EditContext) -> EditResu
 		return EditResult(before, None)
 
 	numbers = {op["day"]} if "day" in op else set()
+	if op["type"] == "arrange_trip":
+		numbers = {day.day_number for day in before.days}
+		stops = {stop.id: stop for day in before.days for stop in day.activities}
+		load_days([day.activities for day in before.days], context)
+		load_days([[stops[stop_id] for stop_id in ids if stop_id in stops] for ids in op["days"]], context)
 	if "id" in op:
 		numbers.add(_find(before, op["id"])[0].day_number)
 	involved = [a for number in numbers for a in _get_day(before, number).activities]
@@ -633,7 +683,8 @@ def apply_edit(itinerary: Itinerary, op: dict, context: EditContext) -> EditResu
 		involved.append(_place_stop(place))
 	elif op.get("lat") is not None and op.get("lon") is not None:
 		involved.append(ItineraryActivity(day_number=1, title="", lat=op["lat"], lon=op["lon"]))
-	context.travel.load(involved, context.transport)
+	if op["type"] != "arrange_trip":
+		context.travel.load(involved, context.transport)
 
 	# Measured the same way as the result, so old rounding or estimates do not look like a change.
 	measured = copy.deepcopy(before)
@@ -671,7 +722,7 @@ def apply_edit(itinerary: Itinerary, op: dict, context: EditContext) -> EditResu
 		reasons = ["Thời gian di chuyển không đổi"]
 	reasons += [text for key, text in result.problems.items() if key not in old_problems]
 	# After arranging, most times are different; the list itself shows them.
-	shifted = None if op["type"] == "arrange" else _moved_times(before, result)
+	shifted = None if op["type"] in ("arrange", "arrange_trip") else _moved_times(before, result)
 	if shifted:
 		reasons.append(shifted)
 	subject = result.subject

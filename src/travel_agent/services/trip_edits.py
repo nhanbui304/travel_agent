@@ -50,7 +50,7 @@ from travel_agent.services.plan_builder import (
 	format_zones,
 	split_candidates_by_distance,
 )
-from travel_agent.services.route_optimizer import _retime_description, apply_timing_check
+from travel_agent.services.route_optimizer import retime_description, apply_timing_check
 from travel_agent.services.routing_service import RoutingService
 from travel_agent.services.trip_codec import itinerary_from_dict, itinerary_to_dict
 from travel_agent.services.trip_editor import (
@@ -837,7 +837,7 @@ def prepare_edit_preview(
 					if parsed is None:
 						raise EditOpError(f"Giờ “{raw_time}” không hợp lệ (dùng HH:MM).")
 					op["time"] = parsed.strftime("%H:%M")
-					act.description = _retime_description(act.description, act.start_time, parsed)
+					act.description = retime_description(act.description, act.start_time, parsed)
 					act.start_time = parsed
 				elif act.start_time is None:
 					slot = pick_insertion_slot(to_day, act.lat, act.lon)
@@ -867,7 +867,7 @@ def prepare_edit_preview(
 				op["expected_title"] = act.title
 				op["old_time"] = act.start_time.strftime("%H:%M") if act.start_time else "--:--"
 				op["time"] = parsed.strftime("%H:%M")
-				act.description = _retime_description(act.description, act.start_time, parsed)
+				act.description = retime_description(act.description, act.start_time, parsed)
 				act.start_time = parsed
 				day.activities = _sort_activities_preserving_untimed(day.activities)
 
@@ -1100,7 +1100,7 @@ def apply_edit_ops(
 					parsed = parse_hhmm(raw_time)
 					if parsed is None:
 						raise EditOpError(f"Giờ “{raw_time}” không hợp lệ (dùng HH:MM).")
-					act.description = _retime_description(act.description, act.start_time, parsed)
+					act.description = retime_description(act.description, act.start_time, parsed)
 					act.start_time = parsed
 				elif act.start_time is None:
 					act.start_time = pick_insertion_slot(to_day, act.lat, act.lon)
@@ -1128,7 +1128,7 @@ def apply_edit_ops(
 					raise EditOpError(f"Giờ “{raw_time}” không hợp lệ (dùng HH:MM).")
 				applied_labels.append(format_op_label(op, act))
 				order_before = [id(a) for a in day.activities]
-				act.description = _retime_description(act.description, act.start_time, parsed)
+				act.description = retime_description(act.description, act.start_time, parsed)
 				act.start_time = parsed
 				day.activities = _sort_activities_preserving_untimed(day.activities)
 				if [id(a) for a in day.activities] != order_before:

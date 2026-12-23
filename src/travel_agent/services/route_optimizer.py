@@ -160,7 +160,7 @@ def _reindex_matrix(
 _LEADING_TIME = re.compile(r"^(\s*)\d{1,2}[:hH]\d{2}(?!\d)")
 
 
-def _retime_description(description: str, old_start, new_start) -> str:
+def retime_description(description: str, old_start, new_start) -> str:
 	"""The description is the planner's line, which starts with the old time; keep it in sync."""
 	if not old_start or not new_start or old_start == new_start:
 		return description
@@ -179,7 +179,7 @@ def apply_order(day: ItineraryDay, order: Sequence[int]) -> ItineraryDay:
 			old_activities[old_idx],
 			start_time=old_slots[new_pos][0],
 			end_time=old_slots[new_pos][1],
-			description=_retime_description(
+			description=retime_description(
 				old_activities[old_idx].description,
 				old_activities[old_idx].start_time,
 				old_slots[new_pos][0],
@@ -265,7 +265,7 @@ def apply_timing_check(day: ItineraryDay, start_index: int = 0) -> list[str]:
 						old_start = act.start_time
 						new_start = time(pushed_min // 60, pushed_min % 60)
 						act.start_time = new_start
-						act.description = _retime_description(act.description, old_start, new_start)
+						act.description = retime_description(act.description, old_start, new_start)
 						cur_min = pushed_min
 						warnings.append(
 							f"Đã lùi {_activity_push_label(act)} sang {new_start.strftime('%H:%M')} để kịp đường đi"

@@ -52,7 +52,7 @@ import { useWeather } from "@/lib/weather";
 import AddOption from "./AddOption";
 import AddStop from "./AddStop";
 import AdviceCard from "./AdviceCard";
-import ArrangeDay from "./ArrangeDay";
+import { ArrangeDay, ArrangeTrip } from "./Arrange";
 import Bookings, { type Desk } from "./Bookings";
 import ChatBox from "./ChatBox";
 import Costs from "./Costs";
@@ -808,6 +808,16 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
                 }
               />
             </div>
+            {part === "plan" && !readOnly && trip.days.length > 1 && (
+              <div className="trip-order">
+                <ArrangeTrip
+                  data={data}
+                  busy={busy}
+                  keep={extras.items.flatMap((item) => item.stop_id ?? [])}
+                  onEdit={edit}
+                />
+              </div>
+            )}
             {part === "plan" && cost?.known && (
               <button type="button" className="trip-total" onClick={() => showPart("costs")}>
                 Dự kiến <b>{shortTotal(cost.total, trip.money)}</b>

@@ -13,6 +13,7 @@ from travel_agent.models.llm_schemas import (
 from travel_agent.models.place import Place
 from travel_agent.models.travel_preferences import TravelPreferences
 from travel_agent.services.places_store import InMemoryPlacesStore
+from travel_agent.services.plan_builder import Candidate
 from travel_agent.services.research_service import SourceSnippet
 from travel_agent.workflows import travel_graph
 from travel_agent.workflows.travel_graph import TravelGraph
@@ -444,3 +445,28 @@ def test_plan_itinerary_far_candidate_named_in_notes_stays_schedulable(monkeypat
 	plan_call = next(c for c in llm.calls if c["step"] == "lập lịch")
 	assert "Hồ Đá Xanh" in plan_call["prompt"]
 	assert any(a.place_id == "p-far" for a in itinerary.days[0].activities)
+
+
+def test_a_new_trip_has_near_places_on_one_day():
+	near, far = 107.08, 107.16
+	places = [
+		_make_place(f"p{n}", f"Điểm {n}", "sight", lon=lon + n / 1000)
+		for n, lon in enumerate((near, far, near, far, near, far, near, far))
+	]
+	candidates = [Candidate(p.place_id, p.name, "sight", place=p) for p in places]
+	clocks = ("09:00", "10:30", "14:00", "16:00")
+	draft = PlanDraft(days=[
+		PlannedDay(day=day, title="Cả hai nơi", activities=[
+			PlannedActivity(time=clock, kind="visit", title=f"Thăm {(day - 1) * 4 + n}", place_ref=f"p{(day - 1) * 4 + n}")
+			for n, clock in enumerate(clocks)
+		])
+		for day in (1, 2)
+	])
+	graph = _make_graph(ScriptedLLM([draft]))
+	prefs = TravelPreferences(destination="Vũng Tàu", num_days=2, start_date=date(2026, 12, 21))
+	itinerary = graph._plan_itinerary({"preferences": prefs, "research": ResearchFindings(), "candidates": candidates})["itinerary"]
+	for day in itinerary.days:
+		seen = [stop for stop in day.activities if not stop.is_meal]
+		assert len({round(stop.lon, 1) for stop in seen}) == 1
+		assert all(stop.description.startswith(stop.start_time.strftime("%H:%M")) for stop in seen)
+		assert day.title in itinerary.raw_text and day.title != "Cả hai nơi"
