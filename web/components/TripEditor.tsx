@@ -192,6 +192,8 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
     const rooms = ready ? extras.items.filter((item) => item.kind === "stay") : [];
     // The other places only when somebody looks for them, or the map would be full of signs.
     const spots = options.filter((spot) => isOf(spot, chosen) || (looked && spotKey(spot) === spotKey(looked)));
+    // One that the assistant found is in no list.
+    if (looked && !spots.some((spot) => spotKey(spot) === spotKey(looked))) spots.push(looked);
     return [
       ...rooms.flatMap((item) => at(item, () => ({ key: item.id, name: item.title, icon: "stay" as const }))),
       ...spots.flatMap((spot) => at(spot, () => ({ key: spotKey(spot), name: spot.name, icon: kindOf(spot), spot: true }))),
@@ -870,11 +872,12 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
           } else if (finding) {
             setHotSide(key);
             if (sheet.stop === 2) sheet.setStop(1);
-          } else openBooking(key);
+          } else if (looked && spotKey(looked) === key) openChat(true);
+          else openBooking(key);
         }}
         near={nearKinds}
         onNear={setNear}
-        look={looked && { key: spotKey(looked), lat: looked.lat, lon: looked.lon }}
+        look={looked && { key: spotKey(looked), lat: looked.lat, lon: looked.lon, beside: chatOpen && !isPhone() }}
       >
         <WeatherPanel trip={trip} weather={weather} selected={selected} onSelect={selectDay} />
       </TripMap>
@@ -920,6 +923,14 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
         tripId={data.id}
         trip={trip}
         onAdd={askToAdd}
+        onLook={(place) => {
+          setPart("plan");
+          setLooked({ ...place, from: "trip" });
+          // There the assistant lies over the map.
+          if (!isPhone()) return;
+          setChatOpen(false);
+          sheet.setStop(2);
+        }}
         open={chatOpen}
         onOpen={openChat}
         chat={chat}

@@ -6,7 +6,13 @@ import KeysForm from "./KeysForm";
 import PlanForm from "./PlanForm";
 import TripEditor from "./TripEditor";
 
-vi.mock("./TripMap", () => ({ default: () => null }));
+const map = vi.hoisted(() => ({ props: {} as { look: object | null; sides: object[] } }));
+vi.mock("./TripMap", () => ({
+  default: (props: typeof map.props) => {
+    map.props = props;
+    return null;
+  },
+}));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("@/lib/useTripLive", () => ({ useTripLive: () => [] }));
 vi.mock("@/lib/supabase/session", () => ({
@@ -235,6 +241,13 @@ it("offers places to choose from, and adds the chosen one to the plan", async ()
   await screen.findByText("Gà nướng Cô Ba");
   expect(screen.getByText("1 Trần Phú")).toBeTruthy();
   expect(screen.getByText("Cách Bãi Sau (ngày 2) 1 km")).toBeTruthy();
+  // It is small and on the map, and its photo lies in a frame of its own instead of over all of this.
+  const card = screen.getByText("Gà nướng Cô Ba").closest("li")!;
+  expect(card.querySelector(".option-photo")).toBeTruthy();
+  expect(card.querySelector("a")?.href).toContain("query_place_id=g1");
+  fireEvent.click(screen.getByLabelText("Xem Gà nướng Cô Ba trên bản đồ"));
+  expect(map.props.look).toMatchObject({ key: "spot:g1", lat: 10.349 });
+  expect(map.props.sides).toEqual([expect.objectContaining({ key: "spot:g1", icon: "food" })]);
   fireEvent.click(screen.getByLabelText("Thêm Gà nướng Cô Ba vào lịch"));
   // The day of the nearest stop is chosen already.
   expect(screen.getByLabelText<HTMLSelectElement>("Vào ngày").value).toBe("2");

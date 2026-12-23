@@ -5,7 +5,7 @@ import { knownPlace, loadPlace, loadPlaceDetails, type PlaceInfo } from "@/lib/a
 import { httpsUrl, placeName, type Activity } from "@/lib/trip";
 import { Star } from "./icons";
 
-function mapsLink(activity: Activity): string | null {
+export function mapsLink(activity: Pick<Activity, "title" | "location" | "place_id" | "lat" | "lon">): string | null {
   const point = activity.lat !== undefined && activity.lon !== undefined && `${activity.lat},${activity.lon}`;
   if (!activity.place_id && !point) return null;
   const params = new URLSearchParams({ api: "1", query: activity.place_id ? placeName(activity) : String(point) });

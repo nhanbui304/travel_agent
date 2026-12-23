@@ -59,7 +59,7 @@ type Props = {
   near: NearKind[];
   onNear: (found: Nearby) => void;
   /** The other place whose details are open. */
-  look: { key: string; lat?: number; lon?: number } | null;
+  look: { key: string; lat?: number; lon?: number; /** The assistant lies over the right of the map. */ beside?: boolean } | null;
   /** Lies on the map, between the panels. */
   children?: ReactNode;
 };
@@ -446,14 +446,16 @@ export default function TripMap(props: Props) {
   const goLook = useEffectEvent((map: MapLibreMap) => {
     if (look?.lat === undefined || look.lon === undefined || shownDay.current !== selected) return;
     const place = { lat: look.lat, lon: look.lon };
-    if (inSight(map, place)) return;
+    // What the assistant hides of the map: its width and the gap at its side.
+    const hidden = look.beside ? Math.max(0, (document.querySelector<HTMLElement>(".chat")?.offsetWidth ?? 0) + 20 - aside().right) : 0;
+    if (inSight(map, place) && map.project([place.lon, place.lat]).x < map.getContainer().clientWidth - aside().right - hidden - 30) return;
     cancelMove.current();
     cancelMove.current = () => {};
     map.easeTo({
       center: place,
       zoom: Math.max(map.getZoom(), 13),
       pitch: 0,
-      offset: [middle(), 40 - covered() / 2],
+      offset: [middle() - hidden / 2, 40 - covered() / 2],
       duration: reducedMotion() ? 0 : 700,
       essential: true,
     });

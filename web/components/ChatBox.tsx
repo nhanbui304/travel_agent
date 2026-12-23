@@ -4,11 +4,12 @@ import Link from "next/link";
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import type { Answer } from "@/lib/api";
 import { dismissChange, type Change, type ChatMessage } from "@/lib/chat";
-import { isKind, KINDS } from "@/lib/spots";
+import { isKind, KINDS, kindOf } from "@/lib/spots";
 import { formatKm, formatRating, inPlan, nearestStop, photoUrl, type PlaceOption, type Trip } from "@/lib/trip";
 import type { Chat } from "@/lib/useChat";
-import { Close, Star } from "./icons";
+import { Close, Icon, Star } from "./icons";
 import Photo from "./Photo";
+import { mapsLink } from "./PlaceDetails";
 
 const EXAMPLES = ["Tìm quán gà nướng", "Ngày 2 nhẹ nhàng hơn", "Thay bữa tối ngày 1 bằng quán hải sản", "Thêm một quán cà phê vào chiều ngày 1"];
 const STATUS = { applied: "Đã áp dụng", dismissed: "Đã bỏ qua" };
@@ -25,6 +26,8 @@ type Props = {
   busy: boolean;
   onApply: (message: ChatMessage) => Promise<Answer<{ message: ChatMessage }>>;
   onAdd: (place: PlaceOption, day?: number) => void;
+  /** Shows a place on the map. */
+  onLook: (place: PlaceOption) => void;
 };
 
 function Proposal({ change, busy, onApply, onDismiss }: {
@@ -66,19 +69,25 @@ function Proposal({ change, busy, onApply, onDismiss }: {
 }
 
 /** Places the assistant found. The person picks which of them go into the plan. */
-function Found({ places, trip, busy, onAdd }: {
+function Found({ places, trip, busy, onAdd, onLook }: {
   places: NonNullable<ChatMessage["places"]>;
   trip: Trip;
   busy: boolean;
   onAdd: Props["onAdd"];
+  onLook: Props["onLook"];
 }) {
   return (
     <ul className="chat-places">
       {places.map((place) => {
         const near = nearestStop(trip, place);
+        const planned = inPlan(trip, place);
+        const link = mapsLink({ ...place, title: place.name });
         return (
           <li key={place.place_id ?? place.name} className="option">
-            <Photo className="photo-option" src={photoUrl(place.thumbnail, 160, 160)} />
+            <span className="option-photo">
+              <Icon of={kindOf(place)} />
+              <Photo className="photo-option" src={photoUrl(place.thumbnail, 192, 192)} />
+            </span>
             <div>
               <h3>{place.name}</h3>
               <p className="option-facts">
@@ -90,21 +99,31 @@ function Found({ places, trip, busy, onAdd }: {
                 )}
               </p>
               {place.address && <p className="place-muted">{place.address}</p>}
-              {inPlan(trip, place) ? (
+              {!planned && near && <p className="place-muted">{`Cách ${near.name} (ngày ${near.day}) ${formatKm(near.km)}`}</p>}
+            </div>
+            <div className="chat-place-actions">
+              {planned ? (
                 <p className="chat-added">Đã có trong lịch</p>
               ) : (
-                <>
-                  {near && <p className="place-muted">{`Cách ${near.name} (ngày ${near.day}) ${formatKm(near.km)}`}</p>}
-                  <button
-                    type="button"
-                    className="quiet"
-                    aria-label={`Thêm ${place.name} vào lịch`}
-                    disabled={busy}
-                    onClick={() => onAdd(place, near?.day)}
-                  >
-                    Thêm vào lịch
-                  </button>
-                </>
+                <button
+                  type="button"
+                  className="quiet"
+                  aria-label={`Thêm ${place.name} vào lịch`}
+                  disabled={busy}
+                  onClick={() => onAdd(place, near?.day)}
+                >
+                  Thêm vào lịch
+                </button>
+              )}
+              {place.lat !== undefined && place.lon !== undefined && (
+                <button type="button" className="quiet" aria-label={`Xem ${place.name} trên bản đồ`} onClick={() => onLook(place)}>
+                  Xem trên bản đồ
+                </button>
+              )}
+              {link && (
+                <a href={link} target="_blank" rel="noreferrer">
+                  Ảnh, đánh giá trên Google Maps
+                </a>
               )}
             </div>
           </li>
@@ -124,7 +143,7 @@ const Dots = () => (
 );
 
 /** The assistant floats over the bottom right corner and never moves the page. */
-export default function ChatBox({ tripId, trip, chat, open, onOpen, closed, busy, onApply, onAdd }: Props) {
+export default function ChatBox({ tripId, trip, chat, open, onOpen, closed, busy, onApply, onAdd, onLook }: Props) {
   const usable = closed === undefined;
   const { messages, left, text, setText, asking, problem, load, ask, settle } = chat;
   // How many messages there were when the box was last open.
@@ -216,7 +235,7 @@ export default function ChatBox({ tripId, trip, chat, open, onOpen, closed, busy
                 {message.role === "user" && !message.mine && <p className="place-muted">Người cùng chuyến</p>}
                 <p>{message.content}</p>
                 {message.places && message.places.length > 0 && (
-                  <Found places={message.places} trip={trip} busy={busy} onAdd={onAdd} />
+                  <Found places={message.places} trip={trip} busy={busy} onAdd={onAdd} onLook={onLook} />
                 )}
                 {message.change && (
                   <Proposal
