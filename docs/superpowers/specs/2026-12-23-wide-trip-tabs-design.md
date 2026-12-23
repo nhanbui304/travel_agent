@@ -1,6 +1,6 @@
 # Wide pages for bookings, costs and packing
 
-Date: 2026-12-23. Status: waiting for approval.
+Date: 2026-12-23. Status: approved and built. Where it was built differently: bookings and packing groups stand in columns, a booking opens inside its column, the content is at most 1600px wide, and the side of Chi phí goes above the tables below about 1100px.
 
 Changes how three tabs from [bookings and costs](2026-12-23-bookings-costs-design.md) look. What they store and who may see them stays the same, except for one optional field.
 

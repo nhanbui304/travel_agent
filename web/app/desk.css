@@ -56,16 +56,16 @@
 
 .booking { border-radius: 12px; background: #fff; }
 .booking.is-open { box-shadow: 0 6px 20px rgb(20 32 43 / .12); }
-.booking-head { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 10px 12px; border: 0; border-radius: 12px; background: none; text-align: left; }
+.booking-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; width: 100%; min-height: 60px; padding: 10px 12px; border: 0; border-radius: 12px; background: none; text-align: left; }
 .booking-icon { display: grid; flex: none; place-items: center; width: 38px; height: 38px; border-radius: 8px; background: var(--sign); color: #fff; }
 .is-pending .booking-icon { background: none; box-shadow: inset 0 0 0 2px var(--field); color: var(--asphalt); }
-.booking-name { display: grid; flex: 1; min-width: 0; color: var(--soft); font-size: .9375rem; line-height: 1.35; overflow-wrap: anywhere; }
+.booking-name { display: grid; flex: 1 1 10.5rem; min-width: 0; color: var(--soft); font-size: .9375rem; line-height: 1.35; overflow-wrap: anywhere; }
 .booking-name strong { color: var(--ink); font: 700 1.125rem/1.2 var(--sign-font) }
 .booking-pending { color: var(--warn); font-weight: 600; }
 .booking-done { color: var(--good); font-weight: 600; }
 .booking-price { color: var(--ink); font-weight: 500; }
 /* A number plate, which is what a code is to read out at the desk. */
-.booking-code { flex: 0 1 auto; max-width: 42%; padding: 4px 8px 3px; border: 1.5px solid var(--ink); border-radius: 5px; background: #fff; font: 700 1.1875rem/1.1 var(--sign-font); letter-spacing: .04em; overflow-wrap: anywhere; }
+.booking-code { flex: 0 1 auto; max-width: 100%; padding: 4px 8px 3px; border: 1.5px solid var(--ink); border-radius: 5px; background: #fff; font: 700 1.1875rem/1.1 var(--sign-font); letter-spacing: .04em; overflow-wrap: anywhere; }
 .booking-more { display: grid; gap: 4px; padding: 0 12px 12px 62px; font-size: .9375rem; }
 .booking-more dl { display: grid; gap: 6px; margin: 0; }
 .booking-more dl:empty { display: none; }
@@ -146,8 +146,8 @@
 .cost-table :is(th, td) { padding: 4px 16px; font-weight: 400; text-align: left; }
 .cost-table tr > * { border-top: 1px solid var(--line); }
 .cost-table thead tr > * { padding-block: 9px 7px; border-top: 0; color: var(--soft); font-size: .875rem; font-weight: 500; }
-.cost-table .cost-kind { width: 150px; color: var(--soft); }
-.cost-table .cost-sum { width: 170px; text-align: right; white-space: nowrap; }
+.cost-table .cost-kind { width: 8rem; color: var(--soft); }
+.cost-table .cost-sum { width: 9.5rem; text-align: right; white-space: nowrap; }
 .cost-table tbody .cost-sum { font-weight: 600; }
 .cost-table tbody .is-group { font-weight: 400; }
 .cost-table tbody .is-unknown { color: var(--warn); font-weight: 500; }
@@ -155,26 +155,27 @@
 .cost-table tbody tr:has(.expense-form):hover { background: none; }
 .cost-table tfoot tr > * { padding-block: 11px; border-top: 2px solid var(--day); font-weight: 700; }
 .cost-table tfoot small { display: block; color: var(--warn); font-size: .875rem; font-weight: 500; }
-.cost-name { display: inline-flex; align-items: baseline; gap: 14px; min-height: 40px; max-width: 100%; padding: 8px 0; border: 0; border-radius: 6px; background: none; text-align: left; overflow-wrap: anywhere; }
+.cost-what { display: flex; align-items: center; gap: 0 10px; }
+.cost-name { display: inline-flex; min-width: 0; align-items: baseline; gap: 14px; min-height: 40px; max-width: 100%; padding: 8px 0; border: 0; border-radius: 6px; background: none; text-align: left; overflow-wrap: anywhere; }
 .cost-name:hover span { text-decoration: underline; text-underline-offset: 3px; }
 .cost-name time { flex: none; min-width: 2.9em; color: var(--soft); }
-.cost-booked { display: inline-block; margin-left: 10px; padding: 1px 8px; border-radius: 6px; background: var(--good); color: #fff; font-size: .8125rem; font-weight: 600; white-space: nowrap; }
+.cost-booked { flex: none; padding: 1px 8px; border-radius: 6px; background: var(--good); color: #fff; font-size: .8125rem; font-weight: 600; white-space: nowrap; }
 .cost-booked.is-pending { background: #fff; box-shadow: inset 0 0 0 1.5px var(--field); color: var(--ink); }
 /* Beside the days where there is room, above them where there is not. */
-@container (min-width: 900px) {
-  .costs-page { grid-template-columns: minmax(0, 1fr) minmax(250px, 300px); gap: 40px; }
-  .costs-side { position: sticky; top: 0; grid-column: 2; }
+@container (min-width: 66rem) {
+  .costs-page { grid-template-columns: minmax(0, 1fr) minmax(16rem, 19rem); gap: 40px; }
+  .costs-side { position: sticky; top: 0; grid-column: 2; align-self: start; }
   .cost-days { grid-row: 1; grid-column: 1; }
 }
-@container (min-width: 600px) and (max-width: 899px) {
+@container (min-width: 37.5rem) and (max-width: 65.99rem) {
   .costs-side { grid-template-columns: 1fr 1fr; column-gap: 40px; }
   .cost-kinds { grid-row: 1 / span 4; grid-column: 2; }
 }
-@container (max-width: 599px) {
+@container (max-width: 37.49rem) {
   .cost-table .cost-kind, .cost-table .is-group { display: none; }
   .cost-table :is(th, td) { padding-inline: 12px; }
   .cost-table .cost-sum { width: 1%; }
-  .cost-booked { margin-left: 0; }
+  .cost-what { flex-wrap: wrap; padding-bottom: 2px; }
 }
 .expense-form { padding: 14px; border-radius: 12px; background: #fff; }
 
@@ -238,8 +239,13 @@
   /* Still there, so the map is where it was afterwards. */
   .trip[data-wide] :is(.map, .map-view, .map-tools, .map-back, .kind-filter, .panel-edge, .extras, .extras-open, .feedback:not(:has(.is-problem))) { visibility: hidden; }
   .trip[data-wide] .trip-head > * { max-width: calc(var(--side) - var(--gap) - 32px); }
-  .trip[data-wide] .trip-list { padding: 18px 16px 84px; }
-  .trip[data-wide] .desk { width: 100%; max-width: 1400px; font-size: 1rem; }
+  .trip[data-wide] .part-tabs { max-width: none; }
+  .trip[data-wide] .trip-list { padding: 18px 16px 84px; background: #EDF1F4; }
+  .trip[data-wide] .chat-open { right: calc(var(--gap) + 18px); bottom: calc(var(--gap) + 16px); }
+  .trip[data-wide] .desk { width: 100%; max-width: 1600px; font-size: 1rem; }
+  /* What is over is shared out, but a lone card does not get as wide as the window. */
+  .trip[data-wide] .desk-columns { grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); }
+  .trip[data-wide] .desk-columns > section { max-width: 480px; }
   .trip[data-wide] :is(.finder, .booking-form) { max-width: 640px; }
   .trip[data-wide] .desk-ways { display: flex; flex-wrap: wrap; }
   .trip[data-wide] .desk-ways button { min-height: 46px; padding-inline: 18px; }

@@ -183,13 +183,14 @@ export default function Costs({ trip, extras, onGoToStop, onOpenBooking }: Props
             ) : (
               <tr key={row.id}>
                 <th scope="row">
-                  <button type="button" className="cost-name" onClick={() => open(row)}>
-                    {row.time && <time>{row.time}</time>}{" "}
-                    <span>{row.name}</span>
-                  </button>
-                  {row.item && row.item.kind !== "expense" && (
-                    <span className={`cost-booked${row.item.pending ? " is-pending" : ""}`}>{row.item.pending ? "Định đặt" : "Đã đặt"}</span>
-                  )}
+                  <div className="cost-what">
+                    <button type="button" className="cost-name" onClick={() => open(row)}>
+                      {row.time && <time>{row.time}</time>} <span>{row.name}</span>
+                    </button>
+                    {row.item && row.item.kind !== "expense" && (
+                      <span className={`cost-booked${row.item.pending ? " is-pending" : ""}`}>{row.item.pending ? "Định đặt" : "Đã đặt"}</span>
+                    )}
+                  </div>
                 </th>
                 <td className="cost-kind">{COST_KINDS[row.kind]}</td>
                 <td className={`cost-sum${row.sum ? "" : " is-unknown"}`}>{rowPrice(row, 1, money)}</td>

@@ -89,7 +89,7 @@ it("shows bookings in their day and what the trip will cost", async () => {
     "18:00 Bánh khọt|Ăn uống|~60.000đ|~120.000đ",
     "Tổng ngày 2||~60.000đ|~120.000đ",
     "Hoạt động|Loại|Mỗi người|Cả nhóm",
-    "14:00 Nhà bà TưĐã đặt|Chỗ ở|400.000đ|800.000đ",
+    " Nhà bà TưĐã đặt|Chỗ ở|400.000đ|800.000đ",
     "Tổng phần chung||~400.000đ|~800.000đ",
   ]);
   fireEvent.click(screen.getByRole("button", { name: "09:00 Hải đăng" }));

@@ -236,7 +236,9 @@ export function tripCost(trip: Trip, items: Extra[], people: number): Cost {
     }
     return { day: day.day_number, rows, sum: {}, missing: 0 };
   });
-  tables.push({ rows: loose.filter((item) => dayOf(item) === undefined).map(rowOf), sum: {}, missing: 0 });
+  // An hour says nothing without its day.
+  const whole = loose.filter((item) => dayOf(item) === undefined).map((item) => ({ ...rowOf(item), time: undefined }));
+  tables.push({ rows: whole, sum: {}, missing: 0 });
 
   const total: Sum = {};
   const byKind = new Map<CostKind, Sum>();
@@ -251,7 +253,7 @@ export function tripCost(trip: Trip, items: Extra[], people: number): Cost {
       }
       known = true;
       if (!byKind.has(kind)) byKind.set(kind, {});
-      for (const whole of [table.sum, total, byKind.get(kind)!]) add(whole, sum);
+      for (const part of [table.sum, total, byKind.get(kind)!]) add(part, sum);
     }
   }
   const kinds = (Object.keys(COST_KINDS) as CostKind[])
