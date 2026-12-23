@@ -2,7 +2,7 @@
 
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { exactPrice, type Draft } from "@/lib/extras";
-import { findStays, googleHotels, kmToStops, sortStays, stayDates, stayDraft, stayLink, type StayFound, type StayOrder, type StayQuery } from "@/lib/travelSearch";
+import { findStays, kmToStops, sortStays, stayDates, stayDraft, stayLink, stayPages, type StayFound, type StayOrder, type StayQuery } from "@/lib/travelSearch";
 import { formatKm, formatRating, photoUrl, type Trip } from "@/lib/trip";
 import { useResultsInView } from "@/lib/useResultsInView";
 import { Star } from "./icons";
@@ -14,6 +14,8 @@ type Props = {
   trip: Trip;
   people: number;
   onKeep: (draft: Draft) => Promise<string | null>;
+  /** To write down by hand what was booked elsewhere. */
+  onWrite: (start: Draft) => void;
   onBack: () => void;
   onFound: (stays: StayFound[]) => void;
   /** The one pointed at, here or on the map. */
@@ -21,7 +23,7 @@ type Props = {
   onHot: (name: string | null) => void;
 };
 
-export default function StayFinder({ trip, people, onKeep, onBack, onFound, hot, onHot }: Props) {
+export default function StayFinder({ trip, people, onKeep, onWrite, onBack, onFound, hot, onHot }: Props) {
   const [query, setQuery] = useState<StayQuery>(() => ({ ...stayDates(trip), people: Math.min(people, 9), area: "" }));
   // With the dates they were found for, which may be changed in the form since.
   const [found, setFound] = useState<{ query: StayQuery; stays: StayFound[] } | null>(null);
@@ -52,19 +54,14 @@ export default function StayFinder({ trip, people, onKeep, onBack, onFound, hot,
   };
 
   const stays = found && sortStays(trip, found.stays, order);
+  const pages = stayPages(trip.destination, query);
   return (
     <div className="desk finder">
       <button type="button" className="link" onClick={onBack}>
         Về danh sách đặt chỗ
       </button>
       <h2>Tìm chỗ ở tại {trip.destination}</h2>
-      <form
-        className="form"
-        onSubmit={(event) => {
-          event.preventDefault();
-          search();
-        }}
-      >
+      <form className="form" onSubmit={(event) => event.preventDefault()}>
         <label>
           Nhận phòng
           <input type="date" required value={query.check_in} onChange={(event) => change({ check_in: event.target.value })} />
@@ -82,12 +79,32 @@ export default function StayFinder({ trip, people, onKeep, onBack, onFound, hot,
           <input type="number" inputMode="numeric" required min={1} max={9} value={query.people || ""} onChange={(event) => change({ people: Number(event.target.value) })} />
         </label>
         <div className="form-actions wide">
-          <button type="submit" className="solid" disabled={busy}>
-            {busy ? "Đang tìm…" : "Tìm chỗ ở"}
-          </button>
-          <a className="quiet" href={googleHotels(trip.destination, query)} target="_blank" rel="noreferrer">
-            Mở Google Hotels
+          <a className="solid" href={pages.booking} target="_blank" rel="noreferrer">
+            Booking.com
           </a>
+          <a className="quiet" href={pages.airbnb} target="_blank" rel="noreferrer">
+            Airbnb
+          </a>
+          <a className="quiet" href={pages.google} target="_blank" rel="noreferrer">
+            Google Hotels
+          </a>
+        </div>
+        <p className="place-muted wide">
+          Mở sẵn {trip.destination} với ngày bạn chọn.
+          {query.area && " Booking.com không lọc được theo khu vực, bạn chọn lại ở đó."}
+          {query.people !== 2 && " Google Hotels luôn để 2 người, bạn sửa lại ở đó."}
+        </p>
+        <div className="form-actions wide">
+          <button
+            type="button"
+            className="quiet"
+            onClick={() => onWrite({ kind: "stay", title: "", start_date: query.check_in || undefined, end_date: query.check_out || undefined })}
+          >
+            Đặt xong, ghi vào chuyến
+          </button>
+          <button type="button" className="quiet" disabled={busy} onClick={(event) => event.currentTarget.form?.reportValidity() && search()}>
+            {busy ? "Đang tìm…" : "Xem giá ngay trong app"}
+          </button>
         </div>
       </form>
       <div role="status" ref={results}>

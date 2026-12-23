@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { airportNear, AIRPORTS, middleOf } from "./airports";
 import { parseTrip } from "./trip";
-import { flightDrafts, formatMinutes, kmToStops, sortStays, stayDates, stayDraft, stayLink, type FlightFound, type StayFound } from "./travelSearch";
+import { flightDrafts, flightPages, formatMinutes, kmToStops, sortStays, stayDates, stayDraft, stayLink, stayPages, type FlightFound, type StayFound } from "./travelSearch";
 
 const trip = (destination: string, ...days: object[][]) =>
   parseTrip({
@@ -68,6 +68,41 @@ it("turns what was found into bookings that are not booked yet", () => {
     [5_200_000, undefined, "Giá khứ hồi."],
     [0, "2027-01-06", "Giá đã tính ở chuyến đi."],
   ]);
+});
+
+it("opens the pages for rooms at the place and the dates", () => {
+  const query = { check_in: "2027-01-20", check_out: "2027-01-22", people: 4, area: "" };
+  const open = (destination: string, more = {}) => {
+    const { booking, airbnb, google } = stayPages(destination, { ...query, ...more });
+    return { booking: new URL(booking).searchParams, airbnb: new URL(airbnb), google: new URL(google).searchParams.get("q") };
+  };
+  const { booking, airbnb, google } = open("Phú Yên");
+  expect(Object.fromEntries(booking)).toMatchObject({ ss: "Phú Yên", checkin: "2027-01-20", checkout: "2027-01-22", group_adults: "4" });
+  expect(decodeURIComponent(airbnb.pathname)).toBe("/s/Phú Yên/homes");
+  expect(Object.fromEntries(airbnb.searchParams)).toEqual({ checkin: "2027-01-20", checkout: "2027-01-22", adults: "4" });
+  // In another language Google takes other dates.
+  expect(google).toBe("hotels in Phú Yên from January 20 2027 to January 22 2027");
+
+  // Booking takes "TP HCM" for a university there, and finds nothing with a part of the city.
+  const market = open("TP HCM", { area: "chợ Bến Thành" });
+  expect(market.booking.get("ss")).toBe("TP. Hồ Chí Minh");
+  expect(decodeURIComponent(market.airbnb.pathname)).toBe("/s/chợ Bến Thành, TP HCM/homes");
+  expect(market.google).toBe("hotels in chợ Bến Thành TP HCM from January 20 2027 to January 22 2027");
+
+  const undated = open("Huế", { check_in: "", check_out: "" });
+  expect([undated.booking.has("checkin"), undated.airbnb.searchParams.has("checkin"), undated.google]).toEqual([false, false, "hotels in Huế"]);
+});
+
+it("opens the pages for flights there and back, or one way", () => {
+  const query = { departure: "SGN", arrival: "TBB", leave: "2027-01-20", back: "2027-01-23", people: 2 };
+  const both = flightPages(query)!;
+  // Other words, such as how many people, leave the page empty or change the dates.
+  expect(new URL(both.google).searchParams.get("q")).toBe("Flights to TBB from SGN on 2027-01-20 through 2027-01-23");
+  expect(both.traveloka).toBe("https://www.traveloka.com/vi-vn/flight/fulltwosearch?ap=SGN.TBB&dt=20-1-2027.23-1-2027&ps=2.0.0&sc=ECONOMY");
+  const there = flightPages({ ...query, back: null })!;
+  expect(new URL(there.google).searchParams.get("q")).toBe("Flights to TBB from SGN on 2027-01-20 oneway");
+  expect(there.traveloka).toBe("https://www.traveloka.com/vi-vn/flight/fullsearch?ap=SGN.TBB&dt=20-1-2027.NA&ps=2.0.0&sc=ECONOMY");
+  for (const missing of [{ arrival: "" }, { leave: "" }, { back: "" }, { arrival: "SGN" }]) expect(flightPages({ ...query, ...missing })).toBeNull();
 });
 
 it("writes how long a flight takes", () => {

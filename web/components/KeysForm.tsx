@@ -70,8 +70,8 @@ export default function KeysForm() {
         <h1>Key riêng</h1>
         <p>
           Có key Gemini thì hỏi trợ lý không giới hạn. Thêm key Tavily thì AI lập lịch cũng không tính vào lượt miễn phí. Khi
-          đó app không dùng SerpAPI chung nữa: thiếu key SerpAPI thì lịch chỉ lấy địa điểm app đã lưu, và chưa tìm được phòng
-          với vé máy bay.
+          đó app không dùng SerpAPI chung nữa: thiếu key SerpAPI thì lịch chỉ lấy địa điểm app đã lưu, và chưa xem được
+          giá phòng, giá vé máy bay ngay trong app.
         </p>
         <p className="place-muted">
           Key chỉ lưu trong trình duyệt này. App dùng key khi bạn lập lịch, chat hoặc tải ảnh địa điểm, không lưu trên máy chủ.

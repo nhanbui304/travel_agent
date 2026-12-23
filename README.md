@@ -16,7 +16,7 @@ A web app that plans trips in Vietnam and abroad. Enter a city, or send the phot
 - **Add suggested places:** drag them from the panel on the right. The app finds a suitable time, or puts them at the end of the day.
 - **Assistant:** ask it to change the itinerary, tell you about a place, or find places ("grilled chicken near the beach") that you add with one click. Nothing changes until you accept.
 - **Bookings and tickets:** keep flights, trains, rooms, tables and tickets with their codes next to the plan. Only people who can edit the trip see them.
-- **Find rooms and flights:** search Google Hotels with prices on the trip map, or Google Flights there and back, and keep the one you choose.
+- **Find rooms and flights:** open Booking.com, Airbnb, Google Hotels, Google Flights or Traveloka with the place and dates filled in, then write down what you booked. Or look at the prices inside the app, with rooms on the trip map, and keep the one you choose.
 - **Expected cost:** stops, tickets, rooms and your own lines add up to an amount per person.
 - **Packing list:** starts from a list made for the destination, the weather and the way you travel. Tick things off as you pack.
 - **Filter the map:** show only sights, places to eat or cafes, including those that are not in the plan yet.
@@ -42,7 +42,7 @@ Sign in with Google to plan a trip. For free, each account gets:
 
 What fails because of the AI or Google doesn't count. The whole app also has a daily cap on plans and a monthly cap on Google searches; once that is reached, only places it has saved are used.
 
-For unlimited plans and questions, enter your own [Gemini](https://aistudio.google.com/apikey) and [Tavily](https://app.tavily.com/home) keys on the [keys page](https://didaydido.vercel.app/keys). Searching for rooms and flights with your own keys also needs a [SerpAPI](https://serpapi.com/manage-api-key) key. They stay in your browser and are sent with each request; the server doesn't store them.
+For unlimited plans and questions, enter your own [Gemini](https://aistudio.google.com/apikey) and [Tavily](https://app.tavily.com/home) keys on the [keys page](https://didaydido.vercel.app/keys). Seeing prices of rooms and flights inside the app with your own keys also needs a [SerpAPI](https://serpapi.com/manage-api-key) key. They stay in your browser and are sent with each request; the server doesn't store them.
 
 ## Workflow
 

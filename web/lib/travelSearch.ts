@@ -1,5 +1,6 @@
 import { call, type Answer } from "./api";
 import { middleOf, km } from "./airports";
+import { findCity } from "./cities";
 import { dateOfDay, type Draft } from "./extras";
 import { keyHeaders } from "./ownKeys";
 import type { Trip } from "./trip";
@@ -137,20 +138,52 @@ export function flightDrafts(there: FlightFound, back?: FlightFound): Draft[] {
   ];
 }
 
-export const googleHotels = (destination: string, { area, check_in, check_out }: Partial<StayQuery>) =>
-  `https://www.google.com/travel/search?${new URLSearchParams({
-    q: ["khách sạn", area, destination, check_in && check_out && `${check_in} đến ${check_out}`].filter(Boolean).join(" "),
-    hl: "vi",
-    gl: "vn",
-  })}`;
+const inWords = (day: string) => {
+  const date = new Date(day);
+  return `${date.toLocaleDateString("en-US", { month: "long", timeZone: "UTC" })} ${date.getUTCDate()} ${date.getUTCFullYear()}`;
+};
 
-export const googleFlights = ({ departure, arrival, leave, back, people }: FlightQuery) =>
-  `https://www.google.com/travel/flights?${new URLSearchParams({
-    q: `Flights from ${departure} to ${arrival} on ${leave}${back ? ` through ${back}` : " one way"} for ${people} adults`,
-    hl: "vi",
-    gl: "vn",
-    curr: "VND",
-  })}`;
+/**
+ * Pages of others with the place and dates filled in, tried in December 2026. Booking knows no part of a city, and
+ * Google Hotels takes the dates only in English words, without the number of people.
+ */
+export function stayPages(destination: string, { area, check_in, check_out, people }: StayQuery) {
+  const dated = Boolean(check_in && check_out);
+  const dates: Record<string, string> = dated ? { checkin: check_in, checkout: check_out } : {};
+  // "TP HCM" is a university there, and "Thành phố Hồ Chí Minh" a museum.
+  const city = findCity(destination)?.name === "TP HCM" ? "TP. Hồ Chí Minh" : destination;
+  const words = ["hotels in", area, destination, dated && `from ${inWords(check_in)} to ${inWords(check_out)}`];
+  return {
+    booking: `https://www.booking.com/searchresults.vi.html?${new URLSearchParams({
+      ss: city,
+      ...dates,
+      group_adults: String(people),
+      no_rooms: "1",
+      selected_currency: "VND",
+    })}`,
+    airbnb: `https://www.airbnb.com.vn/s/${encodeURIComponent([area, destination].filter(Boolean).join(", "))}/homes?${new URLSearchParams({
+      ...dates,
+      adults: String(people),
+    })}`,
+    google: `https://www.google.com/travel/search?${new URLSearchParams({ q: words.filter(Boolean).join(" "), hl: "vi", gl: "vn", curr: "VND" })}`,
+  };
+}
+
+/** The same for flights, or null when something is missing. Google shows an empty form when the words are any different. */
+export function flightPages({ departure, arrival, leave, back, people }: FlightQuery) {
+  if (!departure || !arrival || departure === arrival || !leave || back === "") return null;
+  const day = (date: string) => date.split("-").reverse().map(Number).join("-");
+  const words = `Flights to ${arrival} from ${departure} on ${leave} ${back ? `through ${back}` : "oneway"}`;
+  return {
+    google: `https://www.google.com/travel/flights?${new URLSearchParams({ q: words, hl: "vi", gl: "vn", curr: "VND" })}`,
+    traveloka: `https://www.traveloka.com/vi-vn/flight/${back ? "fulltwosearch" : "fullsearch"}?${new URLSearchParams({
+      ap: `${departure}.${arrival}`,
+      dt: `${day(leave)}.${back ? day(back) : "NA"}`,
+      ps: `${people}.0.0`,
+      sc: "ECONOMY",
+    })}`,
+  };
+}
 
 /** "2 giờ 5 phút" */
 export const formatMinutes = (minutes: number) =>

@@ -19,7 +19,7 @@ from travel_agent.api.places import _find
 from travel_agent.config.settings import OwnKeys, Settings
 from travel_agent.models.place import Place, normalize_name
 from travel_agent.services.maps_search_service import MapsSearchService
-from travel_agent.services.parking import MAX_QUOTES, ParkingFinder, car_parks_near, in_vietnam, judge
+from travel_agent.services.parking import MAX_QUOTES, ParkingFinder, car_parks_near, hard_to_park, in_vietnam, judge
 from travel_agent.services.place_details_store import PlaceDetailsStore
 from travel_agent.services.places_store import PlacesStore
 from travel_agent.services.usage_service import may_ask_google
@@ -66,13 +66,14 @@ def _known(place: Place, saved: PlaceDetailsStore, cfg: Settings, keys: OwnKeys)
 	except Exception as error:
 		logger.warning("parking read failed: %s", type(error).__name__)
 		remarks = None
+	hard = hard_to_park(place.lat, place.lon)
 	google = bool(cfg.google_places_api_key and place.place_id)
 	answer = None
 	# Asked before without finding anything: only Google could still know more.
-	if remarks or (remarks is not None and not google):
+	if remarks or (hard and remarks is not None and not google):
 		answer = {"level": judge(remarks), "google_lot": False, "google_link": "", "remarks": remarks[:MAX_QUOTES]}
 	config = cfg.with_keys(keys)
-	can_ask = google or (remarks is None and bool(config.tavily_api_key and config.llm_api_key))
+	can_ask = hard and (google or (remarks is None and bool(config.tavily_api_key and config.llm_api_key)))
 	return {
 		"car_parks": car_parks_near(place.lat, place.lon),
 		"answer": answer,
@@ -87,8 +88,8 @@ def _ask(place: Place, saved: PlaceDetailsStore, cfg: Settings, keys: OwnKeys, l
 
 	Google and SerpAPI need the id of the place.
 	"""
-	if not in_vietnam(place.lat, place.lon):
-		raise HTTPException(422, "App chỉ tìm chỗ đậu xe ở Việt Nam.")
+	if not hard_to_park(place.lat, place.lon):
+		raise HTTPException(422, "App chỉ hỏi chỗ đậu xe của từng quán ở TP.HCM và Hà Nội.")
 	try:
 		remarks = _saved(saved, place)
 		reviews = ((saved.get(place.place_id) if place.place_id else None) or {}).get("reviews") or []

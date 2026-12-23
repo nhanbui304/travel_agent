@@ -234,6 +234,22 @@ def test_nothing_is_offered_abroad(api):
 	assert api.get("/api/places/sg/parking").json() == {"car_parks": [], "answer": None, "can_ask": False, "at": None}
 
 
+def test_places_are_asked_about_only_where_parking_is_hard(api):
+	beach = {"name": "Quán Biển", "city": "Vũng Tàu", "lat": 10.3465, "lon": 107.0909}
+	assert api.post("/api/parking", params=beach).status_code == 422
+	key = "parking:quan bien:10.347,107.091"
+	now = datetime.now(timezone.utc).isoformat()
+	api.details.put(key, {"remarks": [], "asked_at": now})
+	found = api.get("/api/parking", params=beach).json()
+	# The car parks around it are still shown, and that nobody says anything is not worth a word.
+	assert found["car_parks"] and found["at"]
+	assert (found["answer"], found["can_ask"]) == (None, False)
+	api.details.put(key, {"remarks": [{"quote": LOT, "says": "own_lot"}], "asked_at": now})
+	assert api.get("/api/parking", params=beach).json()["answer"]["remarks"]
+	hanoi = {"name": "Phở", "city": "Hà Nội", "lat": 21.03, "lon": 105.85}
+	assert api.get("/api/parking", params=hanoi).json()["can_ask"] is True
+
+
 def test_asking_needs_a_sign_in_and_a_known_place(api):
 	assert api.get("/api/places/other/parking").status_code == 404
 	api.settings["signed_in"] = False

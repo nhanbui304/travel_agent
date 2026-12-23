@@ -190,6 +190,7 @@ export default function Bookings({ trip, extras, desk, onDesk, onStays, hotStay,
     return problem;
   };
   const back = () => onDesk({ at: "list" });
+  const write = (start: Draft) => onDesk({ at: "form", start });
 
   if (desk.at === "form") {
     const { id, start } = desk;
@@ -209,9 +210,9 @@ export default function Bookings({ trip, extras, desk, onDesk, onStays, hotStay,
     );
   }
   if (desk.at === "stays") {
-    return <StayFinder trip={trip} people={people} onKeep={(draft) => keep([draft])} onBack={back} onFound={onStays} hot={hotStay} onHot={onHotStay} />;
+    return <StayFinder trip={trip} people={people} onKeep={(draft) => keep([draft])} onWrite={write} onBack={back} onFound={onStays} hot={hotStay} onHot={onHotStay} />;
   }
-  if (desk.at === "flights") return <FlightFinder trip={trip} people={people} onKeep={keep} onBack={back} />;
+  if (desk.at === "flights") return <FlightFinder trip={trip} people={people} onKeep={keep} onWrite={write} onBack={back} />;
 
   const groups = groupBookings(trip, items, by);
   return (

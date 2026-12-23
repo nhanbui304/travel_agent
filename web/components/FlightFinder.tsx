@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { AIRPORTS, airportNear, COUNTRIES } from "@/lib/airports";
 import { dateOfDay, exactPrice, shortDate, type Draft } from "@/lib/extras";
-import { findFlights, flightDrafts, formatMinutes, googleFlights, type FlightFound, type FlightQuery } from "@/lib/travelSearch";
+import { findFlights, flightDrafts, flightPages, formatMinutes, type FlightFound, type FlightQuery } from "@/lib/travelSearch";
 import { httpsUrl, type Trip } from "@/lib/trip";
 import { useResultsInView } from "@/lib/useResultsInView";
 
@@ -86,9 +86,16 @@ function Flight({ flight, both, action, busy, onChoose }: {
   );
 }
 
-type Props = { trip: Trip; people: number; onKeep: (drafts: Draft[]) => Promise<string | null>; onBack: () => void };
+type Props = {
+  trip: Trip;
+  people: number;
+  onKeep: (drafts: Draft[]) => Promise<string | null>;
+  /** To write down by hand what was booked elsewhere. */
+  onWrite: (start: Draft) => void;
+  onBack: () => void;
+};
 
-export default function FlightFinder({ trip, people, onKeep, onBack }: Props) {
+export default function FlightFinder({ trip, people, onKeep, onWrite, onBack }: Props) {
   const [query, setQuery] = useState<FlightQuery>(() => {
     const arrival = airportNear(trip)?.code ?? "";
     const home = homeAirport();
@@ -125,6 +132,15 @@ export default function FlightFinder({ trip, people, onKeep, onBack }: Props) {
     return keep(flight);
   };
 
+  const rememberHome = () => {
+    try {
+      localStorage.setItem(HOME, query.departure);
+    } catch {
+      // Then it is only not remembered.
+    }
+  };
+
+  const pages = flightPages(query);
   const both = Boolean(found?.query.back);
   const choosingBack = Boolean(found?.there);
   return (
@@ -133,18 +149,7 @@ export default function FlightFinder({ trip, people, onKeep, onBack }: Props) {
         Về danh sách đặt chỗ
       </button>
       <h2>Tìm vé máy bay</h2>
-      <form
-        className="form"
-        onSubmit={(event) => {
-          event.preventDefault();
-          try {
-            localStorage.setItem(HOME, query.departure);
-          } catch {
-            // Then it is only not remembered.
-          }
-          search(query);
-        }}
-      >
+      <form className="form" onSubmit={(event) => event.preventDefault()}>
         <AirportSelect label="Bay từ" value={query.departure} onChange={(departure) => change({ departure })} />
         <AirportSelect label="Đến" value={query.arrival} onChange={(arrival) => change({ arrival })} />
         <label>
@@ -174,13 +179,42 @@ export default function FlightFinder({ trip, people, onKeep, onBack }: Props) {
           />
           Chỉ bay một chiều
         </label>
+        {pages && (
+          <div className="form-actions wide">
+            <a className="solid" href={pages.google} target="_blank" rel="noreferrer" onClick={rememberHome}>
+              Google Flights
+            </a>
+            <a className="quiet" href={pages.traveloka} target="_blank" rel="noreferrer" onClick={rememberHome}>
+              Traveloka
+            </a>
+          </div>
+        )}
+        <p className="place-muted wide">
+          {pages ? "Mở sẵn chặng bay với ngày bạn chọn." : "Chọn đủ hai sân bay và ngày để mở trang tìm vé."}
+          {pages && query.people !== 1 && " Google Flights luôn để 1 người, bạn sửa lại ở đó."}
+        </p>
         <div className="form-actions wide">
-          <button type="submit" className="solid" disabled={busy}>
-            {busy && !found ? "Đang tìm…" : "Tìm vé"}
+          <button
+            type="button"
+            className="quiet"
+            onClick={() =>
+              onWrite({ kind: "flight", title: "", from_place: query.departure, to_place: query.arrival, start_date: query.leave || undefined })
+            }
+          >
+            Đặt xong, ghi vào chuyến
           </button>
-          <a className="quiet" href={googleFlights(query)} target="_blank" rel="noreferrer">
-            Mở Google Flights
-          </a>
+          <button
+            type="button"
+            className="quiet"
+            disabled={busy}
+            onClick={(event) => {
+              if (!event.currentTarget.form?.reportValidity()) return;
+              rememberHome();
+              search(query);
+            }}
+          >
+            {busy && !found ? "Đang tìm…" : "Xem giá ngay trong app"}
+          </button>
         </div>
       </form>
       <div role="status" ref={results}>

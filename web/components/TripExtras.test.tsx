@@ -214,7 +214,7 @@ it("finds a room, shows it on the map and keeps it as not booked yet", async () 
     { name: "Xa", lat: 10.5, lon: 107.2, total: 900000, currency: "VND", amenities: [] },
     { name: "Gần", lat: 10.331, lon: 107.071, total: 1500000, per_night: 1500000, currency: "VND", amenities: [], link: "https://gan.example" },
   ] } }];
-  fireEvent.submit(screen.getByLabelText("Nhận phòng").closest("form")!);
+  tab("Xem giá ngay trong app");
   await screen.findByRole("heading", { name: "Gần" });
   expect(sentTo("POST /stays")[0].body).toEqual({ check_in: "2027-01-05", check_out: "2027-01-06", people: 2, area: "" });
   const names = () => [...document.querySelectorAll(".stay h3")].map((heading) => heading.textContent);
@@ -249,7 +249,7 @@ it("picks a flight there, then one back, and keeps both", async () => {
   tab("Tìm vé máy bay");
   expect(screen.getByLabelText<HTMLSelectElement>("Đến").value).toBe("SGN");
   answers["POST /flights"] = [{ body: { flights: [flight("VN 201", { token: "tok" })] } }, { body: { flights: [flight("VN 280")] } }];
-  fireEvent.submit(screen.getByLabelText("Ngày đi").closest("form")!);
+  tab("Xem giá ngay trong app");
   fireEvent.click(await screen.findByRole("button", { name: /^Chọn: VN 201/ }));
   await screen.findByText("Chọn chuyến về");
   expect(sentTo("POST /flights").map(({ body }) => body.token)).toEqual(["", "tok"]);
@@ -265,9 +265,35 @@ it("says when nothing could be asked and leaves the way to Google", async () => 
   tab("Đặt chỗ");
   tab("Tìm chỗ ở");
   answers["POST /stays"] = [{ status: 503, body: { detail: "Chưa tìm được lúc này." } }];
-  fireEvent.submit(screen.getByLabelText("Nhận phòng").closest("form")!);
+  tab("Xem giá ngay trong app");
   expect((await screen.findByRole("alert")).textContent).toBe("Chưa tìm được lúc này.");
-  expect(screen.getByText<HTMLAnchorElement>("Mở Google Hotels").href).toContain("google.com/travel");
+  expect(screen.getByText<HTMLAnchorElement>("Google Hotels").href).toContain("google.com/travel");
+});
+
+it("opens other sites for rooms and flights without asking anything itself", async () => {
+  render(<TripEditor original={trip()} />);
+  await screen.findByRole("button", { name: /Dự kiến/ });
+  tab("Đặt chỗ");
+  tab("Tìm chỗ ở");
+  expect(screen.getByText<HTMLAnchorElement>("Booking.com").href).toContain("checkin=2027-01-05&checkout=2027-01-06&group_adults=2");
+  type(/^Khu vực/, "Bãi Sau");
+  expect(decodeURIComponent(screen.getByText<HTMLAnchorElement>("Airbnb").href)).toContain("/s/Bãi Sau, Vũng Tàu/homes");
+  // Enter in a field must not cost a search.
+  fireEvent.submit(screen.getByLabelText("Nhận phòng").closest("form")!);
+
+  // What was booked there is written down with the dates looked for.
+  tab("Đặt xong, ghi vào chuyến");
+  type("Tên", "Nhà Lá");
+  answers["POST /extras"] = [{ status: 201, body: { items: [{ id: "n", kind: "stay", title: "Nhà Lá", start_date: "2027-01-05" }] } }];
+  fireEvent.click(screen.getByText("Lưu"));
+  await screen.findByText("Nhà Lá", { selector: ".booking strong" });
+  expect(sentTo("POST /extras")[0].body.items).toEqual([{ kind: "stay", title: "Nhà Lá", start_date: "2027-01-05", end_date: "2027-01-06" }]);
+
+  tab("Tìm vé máy bay");
+  expect(screen.getByText<HTMLAnchorElement>("Traveloka").href).toContain("ap=HAN.SGN&dt=5-1-2027.6-1-2027");
+  type("Đến", "");
+  expect(screen.queryByText("Traveloka")).toBeNull();
+  expect([...sentTo("POST /stays"), ...sentTo("POST /flights")]).toEqual([]);
 });
 
 it("keeps the plan working when bookings cannot be loaded", async () => {

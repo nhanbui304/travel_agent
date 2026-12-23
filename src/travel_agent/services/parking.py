@@ -103,6 +103,13 @@ def in_vietnam(lat: float | None, lon: float | None) -> bool:
 	return lat is not None and lon is not None and 8.3 < lat < 23.4 and 102.1 < lon < 109.6
 
 
+def hard_to_park(lat: float | None, lon: float | None) -> bool:
+	"""In or near TP HCM and Hà Nội. Elsewhere there is mostly room, so the places themselves are not asked about."""
+	if lat is None or lon is None:
+		return False
+	return any(haversine_km((lat, lon), middle) <= 20 for middle in ((10.7769, 106.7009), (21.0285, 105.8342)))
+
+
 def judge(remarks: list[dict], google_lot: bool = False) -> str:
 	"""yes, maybe, hard or unknown. When the sources disagree, the careful answer wins."""
 	says = {remark["says"] for remark in remarks}

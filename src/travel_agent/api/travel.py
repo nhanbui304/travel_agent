@@ -19,8 +19,8 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/trips/{trip_id}")
 
 MAX_NIGHTS = 30
-NOT_NOW = "Chưa tìm được lúc này. Bạn thử lại sau, hoặc mở thẳng Google bằng link bên dưới."
-NONE_LEFT = "Hôm nay bạn đã tìm phòng và vé hết lượt miễn phí. Mai tìm tiếp được, hoặc mở thẳng Google bằng link bên dưới."
+NOT_NOW = "Chưa tìm được lúc này. Bạn thử lại sau, hoặc mở các trang tìm phòng, tìm vé ở trên."
+NONE_LEFT = "Hôm nay bạn đã xem giá trong app hết lượt miễn phí. Mai xem tiếp được, hoặc mở các trang tìm phòng, tìm vé ở trên."
 
 Airport = Annotated[str, Field(pattern=r"^[A-Z]{3}$")]
 People = Annotated[int, Field(ge=1, le=9)]
