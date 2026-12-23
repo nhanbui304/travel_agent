@@ -14,6 +14,7 @@ IntentKind = Literal[
 	"find_places",
 	"edit_trip",
 	"other",
+	"off_topic",
 ]
 EditOpKind = Literal["remove", "move", "retime", "replace", "add", "replan_day"]
 
@@ -39,6 +40,14 @@ class PlaceFind(BaseModel):
 	)
 	city: str = Field(default="", description="Chỉ điền khi muốn tìm ở thành phố khác với thành phố của lịch đang mở.")
 	category: PlaceCategory = Field(default="food", description="Loại nơi cần tìm: food, cafe hoặc sight.")
+	anything: bool = Field(
+		default=False,
+		description=(
+			"true khi quán ăn, quán cà phê hoặc chỗ chơi nào cũng được, chỉ cần ngon, đẹp, nổi tiếng, bình dân, đặc sản, dân địa phương hay ghé... "
+			"(ví dụ 'đi đâu chơi', 'quán nào ngon', 'người ở đây hay ăn ở đâu'). "
+			"false khi nêu món, loại nơi hoặc khu vực cụ thể ('gà nướng', 'hải sản', 'chợ', 'chùa', 'gần Bãi Sau')."
+		),
+	)
 
 
 class TourStop(BaseModel):

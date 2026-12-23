@@ -42,6 +42,7 @@ _ALLOWED_IMAGE_FORMATS = {
 	".webp": "webp",
 }
 _INVALID_IMAGE_ERROR = "Chỉ nhận ảnh png, jpg, webp tối đa 5 MB."
+OFF_TOPIC = "Mình chỉ giúp chuyện chuyến đi thôi: tìm quán, tìm chỗ chơi, sửa lịch, hỏi về nơi bạn sắp đến. Bạn cần gì cho chuyến này?"
 _MAPS_UNAVAILABLE_REPLY = "Chưa tra được Google Maps lúc này."
 _PLAN_REQUEST_REPLY = "Mình đã điền sẵn form bên phải, bạn kiểm tra rồi bấm Lập kế hoạch nhé."
 _PLAN_REQUEST_TRIP_OPEN_REPLY = (
@@ -211,6 +212,8 @@ class ChatService:
 			result = self._handle_find_places(intent, ctx)
 		elif intent.kind == "place_list":
 			result = self._handle_place_list(intent, ctx)
+		elif intent.kind == "off_topic":
+			result = ChatResult(reply=OFF_TOPIC)
 		else:
 			reply = intent.reply.strip() or "Mình chưa hiểu rõ lắm, bạn nói cụ thể hơn giúp mình nhé."
 			result = ChatResult(reply=reply)
@@ -448,7 +451,14 @@ class ChatService:
 		if normalize_name(area) == normalize_name(city):
 			area = ""
 		places, problem = find_places(
-			query, intent.find.category, city, ctx.itinerary, self.maps if self._maps_ready() else None, self.places_store, area
+			query,
+			intent.find.category,
+			city,
+			ctx.itinerary,
+			self.maps if self._maps_ready() else None,
+			self.places_store,
+			area,
+			intent.find.anything,
 		)
 		if not places:
 			if area:
