@@ -622,6 +622,7 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
                 items={[
                   ...(edited ? [{ label: "Làm lại từ đầu", onSelect: reset, disabled: busy }] : []),
                   { label: "Chuyến của tôi", onSelect: () => router.push("/trips") },
+                  { label: "Địa điểm yêu thích", onSelect: () => router.push("/favourites") },
                   me
                     ? { label: "Đăng xuất", onSelect: () => signOut() }
                     : {

@@ -8,7 +8,6 @@ import { deleteTrip, listJobs, listTrips, tripNames, type Job, type TripSummary 
 import { useMe } from "@/lib/supabase/useMe";
 import { isNarrow } from "@/lib/useSheet";
 import CountryMap from "./CountryMap";
-import Favourites from "./Favourites";
 import { Mark } from "./icons";
 import Scene from "./Scene";
 import SignInButton from "./SignInButton";
@@ -234,7 +233,11 @@ export default function MyTrips() {
             </ul>
           </section>
         )}
-        {trips && <Favourites />}
+        {trips && (
+          <Link href="/favourites" className="to-loved">
+            Địa điểm yêu thích
+          </Link>
+        )}
       </div>
       {/* On a phone the list needs the room. */}
       {me && !isNarrow() && (

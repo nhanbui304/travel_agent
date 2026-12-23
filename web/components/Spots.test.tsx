@@ -131,8 +131,16 @@ it("asks people who are signed out to sign in first", async () => {
   expect(calls).not.toContain("GET /api/favourites");
 });
 
-it("keeps the saved places by city on the page with the trips", async () => {
+it("asks for an account on the page of the saved places", async () => {
+  session.me = null;
   render(<Favourites />);
+  expect(await screen.findByRole("heading", { level: 1, name: "Địa điểm yêu thích" })).toBeTruthy();
+  expect(screen.getByText("Đăng nhập")).toBeTruthy();
+});
+
+it("keeps the saved places by city on a page of their own", async () => {
+  render(<Favourites />);
+  expect(await screen.findByRole("heading", { level: 1, name: "Địa điểm yêu thích" })).toBeTruthy();
   expect(await screen.findByRole("heading", { name: "Đà Lạt" })).toBeTruthy();
   answers["DELETE /api/favourites/hue"] = { body: {} };
   fireEvent.click(screen.getByLabelText("Yêu thích Chỗ hue"));

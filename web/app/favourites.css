@@ -1,19 +1,17 @@
-/* The heart, and the places saved with it on the page with the trips. */
+/* The heart, and the places saved with it on a page of their own. */
 .quiet.heart { display: inline-flex; align-items: center; justify-content: center; gap: 7px; }
 .heart[aria-pressed="true"] { border-color: var(--line); background: #fff; }
 .heart[aria-pressed="true"] svg { fill: var(--wrong); color: var(--wrong); }
 
-.loved { margin-top: 36px; }
-.loved h2 + p { max-width: 46ch; margin-top: 6px; color: var(--soft); }
-.loved > .quiet { margin-top: 10px; }
-.loved h3 { margin: 18px 0 8px; font: 700 1.4375rem/1.2 var(--sign-font); }
-.loved ul { display: grid; gap: 8px; }
-.loved li { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 8px 12px 8px 8px; border-radius: 12px; background: #fff; }
+.loved { max-width: 1400px; margin-inline: auto; padding: 44px clamp(24px, 4vw, 56px) 72px; }
+.loved ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 12px; }
+.loved li { display: grid; grid-template-columns: 88px minmax(0, 1fr) auto; align-items: center; gap: 14px; padding: 10px 14px 10px 10px; border-radius: 12px; background: #fff; }
 .loved strong { font: 700 1.25rem/1.15 var(--sign-font); overflow-wrap: anywhere; }
 .loved li > div { grid-column: 2; min-width: 0; }
-.loved .photo-saved { width: 64px; height: 64px; }
+.loved .photo-saved { width: 88px; height: 88px; }
 .loved p.saved-facts { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-top: 3px; color: var(--soft); font-size: .9375rem; }
 
 @media (max-width: 820px) {
   .heart.square { width: 44px; }
+  .loved { padding: 28px 16px 40px; }
 }

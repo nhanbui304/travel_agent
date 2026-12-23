@@ -338,6 +338,9 @@ it("lists trips and deletes only after asking", async () => {
   answers["DELETE /api/trips/a"] = [{ status: 503, body: { detail: "Chưa lưu được." } }, { body: {} }];
   render(<MyTrips />);
   await screen.findByText("Nơi a");
+  // Saved places have a page of their own.
+  expect(screen.queryByRole("heading", { name: "Địa điểm yêu thích" })).toBeNull();
+  expect(screen.getByRole("link", { name: "Địa điểm yêu thích" }).getAttribute("href")).toBe("/favourites");
   expect(screen.getByText("ban@x.com mời bạn cùng sửa")).toBeTruthy();
   expect(await screen.findByText("Làm tiếp")).toBeTruthy();
   // Somebody else's trip cannot be deleted.

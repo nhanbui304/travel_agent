@@ -125,6 +125,13 @@ body:has(.trip, .trip-loading) > .top { display: none; }
 .auth [role="alert"] { position: absolute; z-index: 5; top: 100%; right: 0; width: max-content; padding: 8px 12px; border-radius: 8px; background: #fff; color: var(--wrong); font-weight: 500; }
 .top .auth-menu { display: none; }
 
+/* Without room for a third sign, the page with the trips leads to the saved places. */
+.to-loved { display: none; }
+@media (max-width: 1080px) {
+  .top .is-loved { display: none; }
+  .to-loved { display: inline-flex; align-items: center; min-height: 44px; margin-top: 20px; font-weight: 600; }
+}
+
 /* While a trip opens: the blue the country map starts from. */
 .trip-loading { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 14px; background: var(--land); color: #fff; font: 600 1.375rem/1.3 var(--sign-font); }
 .trip-loading .mark { --mark-line: var(--land); }
