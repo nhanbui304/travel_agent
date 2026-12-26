@@ -42,6 +42,12 @@ def test_plan_prompt_without_candidates_uses_place_name():
 	assert rules in prompt
 
 
+def test_the_plan_may_go_far_only_where_the_sights_are_far():
+	near, spread_out = (build_plan_prompt("Quảng Trị", 2, "", "P1 | A | sight", [], spread_out=far) for far in (False, True))
+	assert "Không tự ý đưa điểm xa" in near and "mỗi ngày chỉ đi một hướng" not in near
+	assert "Không tự ý đưa điểm xa" not in spread_out and "mỗi ngày chỉ đi một hướng" in spread_out
+
+
 def test_plan_prompt_includes_zones_and_area_rules():
 	rules = schedule_rules(_prefs())
 	zones_text = "khu A: Bãi Trước, Bạch Dinh — cách trung tâm ~2 km"

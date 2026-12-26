@@ -8,6 +8,7 @@ from statistics import median
 from travel_agent.models.itinerary import Itinerary
 from travel_agent.models.place import Place, normalize_name
 from travel_agent.services.maps_search_service import MapsSearchService, SearchesUsedUp, haversine_km
+from travel_agent.services.open_places import famous_places
 from travel_agent.services.plan_builder import MAX_OPTION_KM
 from travel_agent.services.places_store import MAX_AGE_DAYS, PlacesStore
 
@@ -94,12 +95,31 @@ def _in_the_area(fetched: list[Place], known: Sequence[Place] = ()) -> list[Plac
 	return [place for place in fetched if haversine_km(center, (place.lat, place.lon)) <= _MAX_SAVE_KM]
 
 
-def stock_catalog(
-	store: PlacesStore | None, maps: MapsSearchService | None, city: str, enough: int = _MIN_FRESH_PLACES
-) -> list[Place]:
-	"""The saved places of a city. Kinds with fewer than enough of them are searched on Google Maps first, and kept."""
+def _merge_famous(saved: Sequence[Place], famous: Sequence[Place]) -> list[Place]:
+	"""Join saved places with famous ones; the saved version wins when names match."""
+	seen = {normalize_name(place.name) for place in saved}
+	merged = list(saved)
+	for place in famous:
+		name = normalize_name(place.name)
+		if name and name not in seen:
+			seen.add(name)
+			merged.append(place)
+	return merged
 
-	def tried(step: str, category: str, call):
+
+def fetch_category(
+	store: PlacesStore | None,
+	maps: MapsSearchService | None,
+	city: str,
+	category: str,
+	known: Sequence[Place] = (),
+) -> list[Place]:
+	"""Search Google Maps once for a category, save what is in the area, and return the fresh batch."""
+	template = dict(_CATEGORY_QUERIES).get(category)
+	if not template or maps is None:
+		return []
+
+	def tried(step: str, call):
 		# The catalog is a cache: if Supabase fails, still use what SerpAPI returned.
 		try:
 			return call()
@@ -107,25 +127,50 @@ def stock_catalog(
 			logger.warning("stock_catalog %s %s failed: %s", step, category, type(exc).__name__)
 			return None
 
-	def save(fetched: list[Place], query: str, category: str) -> list[Place]:
+	def save(fetched: list[Place], query: str) -> list[Place]:
 		store.upsert(fetched)
 		store.add_mentions([place.place_id for place in fetched], "google_maps", source_url=query)
 		return store.fresh_places(city, category)
 
+	query = template.format(city=city)
+	fetched = tried("search", lambda: _in_the_area(maps.search_places(query, city, category), known))
+	if not fetched:
+		return []
+	return store and tried("save", lambda: save(fetched, query)) or fetched
+
+
+def stock_catalog(
+	store: PlacesStore | None,
+	maps: MapsSearchService | None,
+	city: str,
+	enough: int = _MIN_FRESH_PLACES,
+	*,
+	country: str | None = None,
+) -> list[Place]:
+	"""The saved places of a city. Kinds with fewer than enough of them are searched on Google Maps first, and kept."""
+	in_vietnam = (country or getattr(maps, "country", None) or "VN").upper() == "VN"
+
+	def fresh(category: str) -> list[Place]:
+		if store is None:
+			return []
+		try:
+			return store.fresh_places(city, category)
+		except Exception as exc:
+			logger.warning("stock_catalog fresh %s failed: %s", category, type(exc).__name__)
+			return []
+
 	found: dict[str, Place] = {}
-	for category, template in _CATEGORY_QUERIES:
-		places = store and tried("fresh", category, lambda: store.fresh_places(city, category)) or []
+	for category, _ in _CATEGORY_QUERIES:
+		places = fresh(category)
+		famous = famous_places(city) if in_vietnam and category == "sight" else []
+		if famous:
+			places = _merge_famous(places, famous)
 		if len(places) < enough and maps is not None:
-			query = template.format(city=city)
-			fetched = tried(
-				"search",
-				category,
-				lambda: _in_the_area(maps.search_places(query, city, category), list(found.values())),
-			)
+			fetched = fetch_category(store, maps, city, category, list(found.values()))
 			if fetched:
-				places = store and tried("save", category, lambda: save(fetched, query, category)) or fetched
+				places = _merge_famous(fetched, famous) if famous else fetched
 		for place in places:
-			found.setdefault(place.place_id, place)
+			found.setdefault(place.key, place)
 	return list(found.values())
 
 

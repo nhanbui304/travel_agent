@@ -11,7 +11,7 @@ from travel_agent.config.settings import Settings, settings
 from travel_agent.models.itinerary import Itinerary
 from travel_agent.models.llm_schemas import PlanDraft, ResearchFindings
 from travel_agent.models.place import Place, normalize_name
-from travel_agent.models.travel_preferences import TravelPreferences
+from travel_agent.models.travel_preferences import PACE_STOPS, TravelPreferences
 from travel_agent.models.workflow_state import TravelWorkflowState
 from travel_agent.prompts.planner_prompts import (
 	PLANNER_DESCRIPTION,
@@ -23,7 +23,8 @@ from travel_agent.services.day_routing import refresh_day_routes
 from travel_agent.services.countries import get_country
 from travel_agent.services.itinerary_service import match_place
 from travel_agent.services.maps_search_service import MapsSearchService
-from travel_agent.services.place_search import median_coords, stock_catalog
+from travel_agent.services.open_places import famous_places, find_open_place
+from travel_agent.services.place_search import _MIN_FRESH_PLACES, fetch_category, median_coords, stock_catalog
 from travel_agent.services.places_store import InMemoryPlacesStore, PlacesStore
 from travel_agent.services.plan_builder import (
 	Candidate,
@@ -32,6 +33,7 @@ from travel_agent.services.plan_builder import (
 	build_options,
 	draft_problems,
 	draft_to_itinerary,
+	famous_far_sights,
 	fix_draft,
 	format_candidates,
 	format_zones,
@@ -53,6 +55,26 @@ RESEARCH_SKIPPED_NOTICE = (
 
 FALLBACK_NOTICE = "Gemini Lite đã hết lượt, đang dùng Gemma (chậm hơn)"
 _CAFE_WORDS = ("ca phe", "cafe", "coffee", "tra sua", "tea")
+_COLLECT_CATEGORIES = ("sight", "food", "cafe")
+_MAX_VN_UNMATCHED_LOOKUPS = 3
+
+
+def _merge_category_places(catalog: list[Place], fetched: list[Place], category: str) -> list[Place]:
+	"""Put newly fetched Google places before unrated famous ones of the same kind, without duplicates."""
+	other = [place for place in catalog if place.category != category]
+	existing = [place for place in catalog if place.category == category]
+	seen_keys = {place.key for place in other}
+	seen_names: set[str] = set()
+	merged: list[Place] = []
+	for place in (*fetched, *existing):
+		name = normalize_name(place.name)
+		if place.key in seen_keys or (not place.place_id and name in seen_names):
+			continue
+		seen_keys.add(place.key)
+		if name:
+			seen_names.add(name)
+		merged.append(place)
+	return [*other, *merged]
 
 
 def _guess_category(activity) -> str:
@@ -180,11 +202,111 @@ class TravelGraph:
 			logger.warning("collect_places %s %s failed: %s", step, category, type(exc).__name__)
 			return None
 
+	def _record_web_mentions(self, findings: ResearchFindings, resolved: dict[str, Place]) -> None:
+		mentions_by_url: dict[str, list[Place]] = defaultdict(list)
+		seen_pairs: set[tuple[str, str]] = set()
+		for rp in findings.places:
+			place = resolved.get(rp.name)
+			url = rp.source_url.strip()
+			if place is None or not url:
+				continue
+			pair = (place.key, url)
+			if pair in seen_pairs:
+				continue
+			seen_pairs.add(pair)
+			mentions_by_url[url].append(place)
+
+		for source_url, named in mentions_by_url.items():
+			place_ids = [place.place_id for place in named if place.place_id]
+			ok = self._safe_store_call(
+				"research",
+				"mentions",
+				lambda pids=place_ids, url=source_url: self.places_store.add_mentions(pids, "web", source_url=url) or True,
+			)
+			if ok:
+				for place in named:
+					place.mentions += 1
+
 	def _collect_places(self, state: TravelWorkflowState) -> dict:
 		findings = state.get("research") or ResearchFindings()
 		city = state["preferences"].destination
-		maps_service = MapsSearchService(self.config.serpapi_api_key, state["preferences"].country)
-		catalog = stock_catalog(self.places_store, maps_service, city)
+		country = state["preferences"].country
+		maps_service = MapsSearchService(self.config.serpapi_api_key, country)
+		if country.upper() == "VN":
+			return self._collect_places_vn(city, findings, maps_service)
+		return self._collect_places_abroad(city, country, findings, maps_service)
+
+	def _collect_places_vn(
+		self, city: str, findings: ResearchFindings, maps_service: MapsSearchService
+	) -> dict:
+		# Free sources first: saved catalog, famous sights, and open data.
+		catalog = stock_catalog(self.places_store, None, city, country="VN")
+		resolved: dict[str, Place] = {}
+		near = median_coords(catalog)
+		for rp in findings.places:
+			name = rp.name.strip()
+			if not name:
+				continue
+			matched = match_place(name, catalog, destination=city)
+			if matched is None:
+				matched = find_open_place(name, city, rp.kind, near=near)
+			if matched is not None:
+				resolved[rp.name] = matched
+
+		def positioned_count(category: str) -> int:
+			keys = {
+				place.key
+				for place in catalog
+				if place.category == category and place.lat is not None and place.lon is not None
+			}
+			for rp in findings.places:
+				if rp.kind != category:
+					continue
+				place = resolved.get(rp.name)
+				if place is not None and place.lat is not None and place.lon is not None:
+					keys.add(place.key)
+			return len(keys)
+
+		fetched_any = False
+		for category in _COLLECT_CATEGORIES:
+			if positioned_count(category) >= _MIN_FRESH_PLACES:
+				continue
+			fetched = fetch_category(self.places_store, maps_service, city, category, catalog)
+			if not fetched:
+				continue
+			fetched_any = True
+			catalog = _merge_category_places(catalog, fetched, category)
+
+		if fetched_any:
+			for rp in findings.places:
+				name = rp.name.strip()
+				if not name:
+					continue
+				current = resolved.get(rp.name)
+				if current is not None and current.place_id:
+					continue
+				matched = match_place(name, catalog, destination=city)
+				if matched is not None and (current is None or matched.place_id):
+					resolved[rp.name] = matched
+
+		self._record_web_mentions(findings, resolved)
+		counts = {category: positioned_count(category) for category in _COLLECT_CATEGORIES}
+		kept_places = [
+			rp
+			for rp in findings.places
+			if (
+				(place := resolved.get(rp.name)) is not None
+				and place.lat is not None
+				and place.lon is not None
+			)
+			or counts.get(rp.kind, 0) < _MIN_FRESH_PLACES
+		]
+		return {"candidates": build_candidates(catalog, findings.model_copy(update={"places": kept_places}), resolved)}
+
+	def _collect_places_abroad(
+		self, city: str, country: str, findings: ResearchFindings, maps_service: MapsSearchService
+	) -> dict:
+		catalog = stock_catalog(self.places_store, maps_service, city, country=country)
 		resolved: dict[str, Place] = {}
 		unmatched: dict[str, str] = {}
 		for rp in findings.places:
@@ -215,30 +337,7 @@ class TravelGraph:
 				found_places = list({place.key: place for place in found.values()}.values())
 				self._safe_store_call("research", "save", lambda: self.places_store.upsert(found_places))
 
-		mentions_by_url: dict[str, list[Place]] = defaultdict(list)
-		seen_pairs: set[tuple[str, str]] = set()
-		for rp in findings.places:
-			place = resolved.get(rp.name)
-			url = rp.source_url.strip()
-			if place is None or not url:
-				continue
-			pair = (place.key, url)
-			if pair in seen_pairs:
-				continue
-			seen_pairs.add(pair)
-			mentions_by_url[url].append(place)
-
-		for source_url, named in mentions_by_url.items():
-			place_ids = [place.place_id for place in named if place.place_id]
-			ok = self._safe_store_call(
-				"research",
-				"mentions",
-				lambda pids=place_ids, url=source_url: self.places_store.add_mentions(pids, "web", source_url=url) or True,
-			)
-			if ok:
-				for place in named:
-					place.mentions += 1
-
+		self._record_web_mentions(findings, resolved)
 		return {"candidates": build_candidates(catalog, findings, resolved)}
 
 	def _resolve_unmatched_places(
@@ -246,8 +345,7 @@ class TravelGraph:
 	) -> None:
 		"""Look up places the planner picked outside the candidate list in open data and on Google Maps.
 
-		ORS/OSM geocoding often lands famous local eateries in the wrong district, so a
-		direct Google Maps lookup is preferred; found places also grow the catalog.
+		In Việt Nam open data is tried first, and Google Maps is asked for at most 3 remaining names.
 		"""
 		pending = [
 			activity
@@ -259,19 +357,36 @@ class TravelGraph:
 		if not pending:
 			return
 		near = median_coords(candidates)
-		maps_service = MapsSearchService(self.config.serpapi_api_key, country)
 		by_location = {activity.location: _guess_category(activity) for activity in pending}
+		found: dict[str, Place] = {}
+		if country.upper() == "VN":
+			remaining: list[tuple[str, str]] = []
+			for location, category in by_location.items():
+				known = find_open_place(location, city, category, near=near)
+				if known is not None:
+					found[location] = known
+				else:
+					remaining.append((location, category))
+			to_lookup = remaining[:_MAX_VN_UNMATCHED_LOOKUPS]
+		else:
+			to_lookup = list(by_location.items())
 
-		def lookup(item):
-			location, category = item
-			try:
-				return location, maps_service.lookup_place(location, city, category, near=near)
-			except Exception as exc:
-				logger.warning("lookup_place failed: %s", type(exc).__name__)
-				return location, None
+		if to_lookup and self.config.serpapi_api_key:
+			maps_service = MapsSearchService(self.config.serpapi_api_key, country)
 
-		with ThreadPoolExecutor(max_workers=5) as pool:
-			found = {loc: place for loc, place in pool.map(lookup, by_location.items()) if place}
+			def lookup(item):
+				location, category = item
+				try:
+					return location, maps_service.lookup_place(location, city, category, near=near)
+				except Exception as exc:
+					logger.warning("lookup_place failed: %s", type(exc).__name__)
+					return location, None
+
+			with ThreadPoolExecutor(max_workers=5) as pool:
+				for loc, place in pool.map(lookup, to_lookup):
+					if place is not None:
+						found[loc] = place
+
 		for activity in pending:
 			place = found.get(activity.location)
 			if place is None:
@@ -282,14 +397,14 @@ class TravelGraph:
 			activity.reviews = place.reviews
 			activity.thumbnail = place.thumbnail
 			activity.category = place.category
-		if found:
-			places = list(found.values())
-			self._safe_store_call("planned", "save", lambda: self.places_store.upsert(places))
+		saved = [place for place in found.values() if place.place_id]
+		if saved:
+			self._safe_store_call("planned", "save", lambda: self.places_store.upsert(saved))
 			self._safe_store_call(
 				"planned",
 				"mentions",
 				lambda: self.places_store.add_mentions(
-					[place.place_id for place in places], "web", source_url="planner"
+					[place.place_id for place in saved], "web", source_url="planner"
 				),
 			)
 
@@ -298,12 +413,19 @@ class TravelGraph:
 		findings = state.get("research") or ResearchFindings()
 		candidates = state.get("candidates") or []
 		zoned_all = assign_zones(candidates, preferences.num_days)
-		schedulable_raw, _ = split_candidates_by_distance(
+		schedulable_raw, far = split_candidates_by_distance(
 			zoned_all,
 			request_text=_request_text_from_state(state),
 		)
-		schedulable = assign_zones(
+		famous = famous_places(preferences.destination) if preferences.country.upper() == "VN" else []
+		out_of_town = famous_far_sights(
 			schedulable_raw,
+			far,
+			{normalize_name(place.name) for place in famous},
+			enough=preferences.num_days * PACE_STOPS[preferences.pace][0],
+		)
+		schedulable = assign_zones(
+			[*schedulable_raw, *out_of_town],
 			preferences.num_days,
 			keep_distance=True,
 		)
@@ -318,6 +440,7 @@ class TravelGraph:
 			tips=findings.tips,
 			zones_text=zones_text,
 			country=get_country(preferences.country),
+			spread_out=bool(out_of_town),
 		)
 		draft = self.llm.run(
 			prompt,

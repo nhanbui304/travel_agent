@@ -185,11 +185,20 @@ def test_invalid_draft_retried_once_then_error():
 def test_research_place_looked_up_and_mentioned(monkeypatch):
 	store = InMemoryPlacesStore()
 	lookup_calls = []
-	looked_up = _make_place("pid-new", "Quán Bánh Khọt Cô Ba", "food", lat=10.35, lon=107.09)
+	looked_up = Place(
+		place_id="pid-new",
+		name="Tian Tian Hainanese Chicken Rice",
+		category="food",
+		city="Singapore",
+		lat=1.2804,
+		lon=103.8448,
+		rating=4.5,
+		reviews=1200,
+	)
 
 	class FakeMaps:
 		def __init__(self, api_key, country="VN"):
-			pass
+			self.country = country
 
 		def search_places(self, query, city, category):
 			return []
@@ -200,14 +209,14 @@ def test_research_place_looked_up_and_mentioned(monkeypatch):
 
 	monkeypatch.setattr(travel_graph, "MapsSearchService", FakeMaps)
 	graph = _make_graph(ScriptedLLM([]), store=store)
-	prefs = TravelPreferences(destination="Vũng Tàu", num_days=1, start_date=date(2026, 9, 1))
+	prefs = TravelPreferences(destination="Singapore", num_days=1, start_date=date(2026, 9, 1), country="SG")
 	findings = ResearchFindings(
 		places=[
 			ResearchPlace(
-				name="Quán Bánh Khọt Cô Ba",
+				name="Tian Tian Hainanese Chicken Rice",
 				kind="food",
 				meals=["breakfast"],
-				source_url="https://blog.example.com/vt",
+				source_url="https://blog.example.com/sg",
 			)
 		]
 	)
@@ -215,10 +224,10 @@ def test_research_place_looked_up_and_mentioned(monkeypatch):
 	result = graph._collect_places({"preferences": prefs, "research": findings})
 
 	assert len(lookup_calls) == 1
-	assert lookup_calls[0][0] == "Quán Bánh Khọt Cô Ba"
+	assert lookup_calls[0][0] == "Tian Tian Hainanese Chicken Rice"
 	assert result["candidates"][0].place.place_id == "pid-new"
-	assert [p.place_id for p in store.fresh_places("Vũng Tàu", "food")] == ["pid-new"]
-	assert ("pid-new", "web", "https://blog.example.com/vt") in store._mentions
+	assert [p.place_id for p in store.fresh_places("Singapore", "food")] == ["pid-new"]
+	assert ("pid-new", "web", "https://blog.example.com/sg") in store._mentions
 
 
 def test_no_serpapi_no_tavily_still_plans(monkeypatch):

@@ -19,6 +19,21 @@ NIGHT_RULE = "Chợ đêm, phố đêm chỉ xếp từ 18:00 trở đi, tốt n
 
 FOOD_RULE = "Không dùng quán ăn làm điểm tham quan (visit); nếu ghé ăn vặt thì phải cách các bữa ăn và chỗ ăn khác ít nhất 2 tiếng."
 
+_NEAR_ONLY = (
+	"Không tự ý đưa điểm xa trung tâm (> 15 km) vào lịch trừ khi yêu cầu người dùng nêu rõ tên điểm đó; "
+	"nếu có đi điểm xa, bữa ăn cùng buổi phải chọn ở cùng khu hoặc khu gần nhất với điểm xa đó."
+)
+_SPREAD_OUT = (
+	"Ở đây các điểm hay nằm xa trung tâm (> 15 km), nên hãy xếp những điểm tham quan xa có trong danh sách, thay vì điền chỗ chung chung ở trung tâm. "
+	"Gom các điểm xa cùng khu hoặc cùng hướng vào một ngày, mỗi ngày chỉ đi một hướng, bữa trưa chọn chỗ gần đó nhất. "
+	"Không thêm điểm xa ngoài danh sách."
+)
+
+
+def far_rule(spread_out: bool) -> str:
+	return _SPREAD_OUT if spread_out else _NEAR_ONLY
+
+
 PLANNER_INSTRUCTIONS = [
 	"Viết tiêu đề hoạt động tự nhiên bằng tiếng Việt, không dùng tiếng Anh, không dùng AM/PM/SA/CH (chỉ giờ 24h HH:MM).",
 	"Tạo đúng số ngày yêu cầu, đánh số từ 1 đến hết.",
@@ -26,7 +41,6 @@ PLANNER_INSTRUCTIONS = [
 	"Ưu tiên chọn địa điểm bằng place_ref từ danh sách ứng viên; không lặp địa điểm trong toàn chuyến đi.",
 	"Nếu có ứng viên ghi bữa: sáng thì bữa sáng bắt buộc dùng ứng viên đó.",
 	"Mỗi ngày chỉ đi trong một khu hoặc hai khu liền kề nhau; đặt tiêu đề ngày (title) theo tên khu vực tự nhiên (ví dụ: \"Bãi Trước và Bạch Dinh\"), KHÔNG ghi mã \"Khu A\", \"Khu B\" vào tiêu đề.",
-	"Không tự ý thêm địa điểm xa trung tâm (> 15 km) trừ khi yêu cầu người dùng nêu rõ tên địa điểm đó; nếu đi điểm xa thì bữa ăn cùng buổi phải ở cùng khu hoặc khu gần nhất.",
 ]
 
 
@@ -77,6 +91,7 @@ def build_plan_prompt(
 	tips: list[str],
 	zones_text: str = "",
 	country: Country = VIETNAM,
+	spread_out: bool = False,
 ) -> str:
 	parts = [
 		f"Điểm đến: {destination}",
@@ -111,7 +126,7 @@ def build_plan_prompt(
 		"Viết tiêu đề hoạt động tự nhiên bằng tiếng Việt, không dùng tiếng Anh, không dùng AM/PM/SA/CH.",
 		"Mỗi ngày chỉ đi trong một khu hoặc hai khu liền kề nhau; không chạy qua chạy lại giữa các khu xa nhau.",
 		"Tiêu đề ngày (title) ghi tên khu vực tự nhiên của ngày đó (ví dụ: \"Núi Lớn + Bãi Dứa\"), KHÔNG ghi nhãn nội bộ như \"Khu A\", \"Khu B\".",
-		"Không tự ý đưa điểm xa trung tâm (> 15 km) vào lịch trừ khi yêu cầu người dùng nêu rõ tên điểm đó; nếu có đi điểm xa, bữa ăn cùng buổi phải chọn ở cùng khu hoặc khu gần nhất với điểm xa đó.",
+		far_rule(spread_out),
 		NIGHT_RULE,
 		FOOD_RULE,
 		price_rule(country),

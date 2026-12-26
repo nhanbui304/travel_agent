@@ -29,6 +29,7 @@ def open_data(tmp_path_factory, monkeypatch):
 	def clear():
 		open_places._towns.cache_clear()
 		open_places._load.cache_clear()
+		open_places._famous.cache_clear()
 		open_places._stays.cache_clear()
 
 	folder = tmp_path_factory.mktemp("open_places")

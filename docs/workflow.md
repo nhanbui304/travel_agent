@@ -40,8 +40,8 @@ flowchart LR
 | Step | What it does |
 |---|---|
 | `research` | Finds travel articles with Tavily, and the AI extracts places and tips. If the AI fails here, planning continues from the place catalogue |
-| `collect_places` | Takes sights, restaurants and cafes from the catalogue in Supabase. Calls SerpAPI only for categories that are short of places, then saves the results to the catalogue so the next trip doesn't need the call |
-| `plan_itinerary` | The AI picks places and arranges them by day, returning JSON in a fixed format. The app checks and fixes the draft before using it |
+| `collect_places` | In Việt Nam, starts from the saved catalogue, bundled famous sights (`data/open_places/*.famous.json.gz`), and open data to match researched names without Google. Only kinds still under 10 positioned places call SerpAPI once and save the batch for the next trip (normally 2 calls for a new town, 0 the next time). Abroad, keeps the category search plus per-name lookups |
+| `plan_itinerary` | The AI picks places and arranges them by day, returning JSON in a fixed format. The app checks and fixes the draft, then resolves any off-list stops (in Việt Nam: open data first, then Google for at most 3 remaining names). Places over 15 km out stay suggestions, but where fewer good sights are near than the days need, famous ones up to 40 km out are planned too, one direction a day |
 | `optimize_routes` | Gets distances and travel times from OpenRouteService, or estimates them from the distance when it isn't available |
 
 ## Planning from a tour schedule

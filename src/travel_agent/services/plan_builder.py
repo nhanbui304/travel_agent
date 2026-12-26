@@ -1,3 +1,4 @@
+from collections.abc import Collection
 from dataclasses import dataclass, field, replace
 from datetime import time
 import math
@@ -26,6 +27,8 @@ from travel_agent.services.opening_hours import night_start
 
 FAR_KM = 15
 MAX_OPTION_KM = 60
+# As far as a famous sight may be planned without being asked for, where there is too little near the middle.
+MAX_TRIP_KM = 40
 ZONE_LINK_KM = 3.0
 MAX_OPTIONS = 8
 # From one stop of the evening to the next, and the latest start of one.
@@ -239,6 +242,21 @@ def split_candidates_by_distance(
 		else:
 			schedulable.append(cand)
 	return schedulable, far
+
+
+def famous_far_sights(schedulable: list[Candidate], far: list[Candidate], famous: Collection[str], enough: int) -> list[Candidate]:
+	"""The famous sights out of town that a trip needs, as in Quảng Trị. None where there are enough good ones near.
+
+	famous has the names as normalize_name gives them.
+	"""
+
+	def is_famous(cand: Candidate) -> bool:
+		return cand.place is not None and bool({normalize_name(cand.name), normalize_name(cand.place.name)} & set(famous))
+
+	near = [cand for cand in schedulable if cand.kind == "sight" and (is_famous(cand) or cand.rating is not None)]
+	if len(near) >= enough:
+		return []
+	return [cand for cand in far if cand.kind == "sight" and cand.distance_km <= MAX_TRIP_KM and is_famous(cand)]
 
 
 def format_zones(candidates: list[Candidate], max_names: int = 4) -> str:

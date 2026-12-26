@@ -11,7 +11,7 @@ from travel_agent.models.llm_schemas import ResearchPlace, ResearchFindings
 from travel_agent.models.place import Place, haversine_km
 from travel_agent.services import open_places
 from travel_agent.services.maps_search_service import MapsSearchService
-from travel_agent.services.open_places import find_open_place, search_open_places, stays_near
+from travel_agent.services.open_places import famous_places, find_open_place, search_open_places, stays_near
 from travel_agent.services.places_store import InMemoryPlacesStore
 from travel_agent.services.plan_builder import Candidate, build_candidates, build_options
 
@@ -193,10 +193,103 @@ def test_stays_are_the_nearest_of_each_kind(open_data):
 def test_the_saved_stays_can_be_used():
 	folder = Path(open_places.__file__).parents[1] / "data" / "open_places"
 	files = list(folder.glob("*.stays.json.gz"))
-	assert len(files) == 34
+	assert len(files) == 92
 	rows = [row for path in files for row in json.loads(gzip.decompress(path.read_bytes()))]
 	assert len(rows) > 10_000
 	kinds = {"hotel", "homestay", "resort", "villa", "hostel", "guesthouse", "apartment", "camping"}
 	assert {kind for _, kind, *_ in rows} == kinds
 	assert all(name and 8 < lat < 23.5 and 102 < lon < 110 for name, _, lat, lon, *_ in rows)
 	assert not [phone for *_, phone in rows if phone and not (phone.startswith("+84") and len(phone) in (12, 13))]
+
+
+def test_famous_places_returns_sights_in_order_and_joins_lookup_and_search(open_data):
+	rows = [
+		["Quảng trường Lâm Viên", "sight", 11.9408, 108.4449, ""],
+		["Đồi chè Cầu Đất", "sight", 11.838, 108.555, "Xuân Trường"],
+	]
+	(open_data / "da-lat.famous.json.gz").write_bytes(gzip.compress(json.dumps(rows).encode()))
+	open_places._towns.cache_clear()
+	open_places._load.cache_clear()
+	open_places._famous.cache_clear()
+
+	found = famous_places("Đà Lạt")
+	assert [p.name for p in found] == ["Quảng trường Lâm Viên", "Đồi chè Cầu Đất"]
+	assert all(p.place_id == "" and p.category == "sight" and p.city == "Đà Lạt" for p in found)
+	assert famous_places("Lâm Đồng")[0].city == "Lâm Đồng"
+	assert famous_places("Singapore") == []
+	assert famous_places("Không Có") == []
+
+	# find_open_place and search_open_places know famous sights too.
+	tea = find_open_place("Đồi chè Cầu Đất", "Đà Lạt", "sight")
+	assert tea is not None and tea.lat == 11.838
+	assert [p.name for p in search_open_places("Đà Lạt", "cầu đấ")] == ["Đồi chè Cầu Đất"]
+
+
+def test_new_town_aliases_resolve_and_never_collide_with_towns(open_data):
+	import sys
+
+	scripts_dir = str(Path(__file__).parents[1] / "scripts")
+	if scripts_dir not in sys.path:
+		sys.path.insert(0, scripts_dir)
+	from open_places import TOWNS
+	from travel_agent.models.place import normalize_name
+
+	slugs = {normalize_name(town).replace(" ", "-") for town in TOWNS}
+	squeezed_towns = {slug.replace("-", "") for slug in slugs}
+	seen_aliases: set[str] = set()
+	for slug, aliases in open_places._ALIASES.items():
+		assert slug in slugs, f"alias target {slug} not in TOWNS"
+		own = slug.replace("-", "")
+		for alias in aliases:
+			key = alias.replace(" ", "")
+			assert key not in squeezed_towns - {own}, f"alias {alias!r} collides with another town"
+			assert key not in seen_aliases, f"duplicate alias {alias!r}"
+			seen_aliases.add(key)
+
+	for slug in ("vinh", "ba-be", "dien-bien-phu", "quang-tri", "dong-thap", "hoi-an", "my-tho", "rach-gia", "chau-doc"):
+		(open_data / f"{slug}.famous.json.gz").write_bytes(gzip.compress(b"[]"))
+	open_places._towns.cache_clear()
+	for city, expected in (
+		("Cửa Lò", "vinh"),
+		("Nghệ An", "vinh"),
+		("Bắc Kạn", "ba-be"),
+		("Điện Biên", "dien-bien-phu"),
+		("Đồng Hà", "quang-tri"),
+		("Đông Hà", "quang-tri"),
+		("Sa Đéc", "dong-thap"),
+		("Cao Lãnh", "dong-thap"),
+		("Quảng Nam", "hoi-an"),
+		("Tiền Giang", "my-tho"),
+		("Kiên Giang", "rach-gia"),
+		("An Giang", "chau-doc"),
+	):
+		assert open_places._town(city) == expected, city
+
+
+def test_the_saved_famous_sights_are_whole():
+	import sys
+
+	scripts_dir = str(Path(__file__).parents[1] / "scripts")
+	if scripts_dir not in sys.path:
+		sys.path.insert(0, scripts_dir)
+	from open_places import TOWNS
+	from travel_agent.models.place import normalize_name
+
+	folder = Path(open_places.__file__).parents[1] / "data" / "open_places"
+	files = list(folder.glob("*.famous.json.gz"))
+	assert len(files) == 92
+	for town, (tlat, tlon, _) in TOWNS.items():
+		slug = normalize_name(town).replace(" ", "-")
+		path = folder / f"{slug}.famous.json.gz"
+		assert path.exists(), f"missing famous file for {town}"
+		rows = json.loads(gzip.decompress(path.read_bytes()))
+		seen: set[str] = set()
+		for row in rows:
+			assert len(row) == 5, (town, row)
+			name, kind, lat, lon, address = row
+			assert name and kind == "sight" and isinstance(address, str), (town, row)
+			assert 8.0 < lat < 23.5 and 102.0 < lon < 110.0, (town, row)
+			assert haversine_km((tlat, tlon), (lat, lon)) <= 60.0, (town, row)
+			norm = normalize_name(name)
+			assert norm not in seen, f"duplicate sight {name!r} in {town}"
+			seen.add(norm)

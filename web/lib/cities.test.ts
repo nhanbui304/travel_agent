@@ -15,3 +15,12 @@ it("knows cities abroad and their country", () => {
   expect(findCity("taipei")).toBe(findCity("Đài Bắc"));
   expect(findCity("Huế")?.country).toBeUndefined();
 });
+
+it("knows the added Vietnamese towns without a home sign", () => {
+  for (const name of ["Cô Tô", "Phú Quý", "Pù Luông", "Hồ Tràm", "Đồng Tháp", "Nam Du", "Quảng Bình", "Ba Bể"]) {
+    const city = findCity(name);
+    expect(city?.name).toBe(name);
+    expect(city?.country).toBeUndefined();
+    expect(city?.sign).toBeUndefined();
+  }
+});

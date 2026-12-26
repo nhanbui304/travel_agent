@@ -14,7 +14,7 @@ from statistics import median
 from travel_agent.models.place import Place, haversine_km, normalize_name
 
 _FOLDER = Path(__file__).parents[1] / "data" / "open_places"
-_SOURCES = ("osm", "overture")
+_SOURCES = ("famous", "osm", "overture")
 _APART_KM = 1
 # Nobody drives farther than this for a restaurant, so one farther off is a namesake.
 _MEAL_KM = 15
@@ -30,11 +30,30 @@ _ALIASES = {
 	"phu-yen": ("tuy hoa",),
 	"quy-nhon": ("binh dinh", "qui nhon"),
 	"phan-thiet": ("mui ne", "binh thuan"),
-	"phan-rang": ("ninh thuan", "vinh hy"),
-	"buon-ma-thuot": ("dak lak", "buon me thuot"),
+	"phan-rang": ("ninh thuan", "vinh hy", "phan rang thap cham"),
+	"buon-ma-thuot": ("dak lak", "buon me thuot", "dak lac"),
 	"pleiku": ("gia lai",),
 	"quang-binh": ("phong nha", "dong hoi"),
 	"hue": ("thua thien hue",),
+	"hoi-an": ("quang nam",),
+	"tam-dao": ("vinh phuc",),
+	"vinh": ("cua lo", "nghe an"),
+	"ba-be": ("bac kan", "bac can", "ho ba be"),
+	"dien-bien-phu": ("dien bien",),
+	"quang-tri": ("dong ha",),
+	"dong-thap": ("sa dec", "cao lanh"),
+	"my-tho": ("tien giang",),
+	"rach-gia": ("kien giang",),
+	"chau-doc": ("an giang",),
+	"phu-tho": ("viet tri",),
+	"ha-nam": ("phu ly",),
+	"dak-nong": ("gia nghia", "ta dung"),
+	"ho-tram": ("ho coc",),
+	"dong-nai": ("bien hoa",),
+	"binh-phuoc": ("dong xoai",),
+	"binh-duong": ("thu dau mot",),
+	"long-an": ("tan an",),
+	"hau-giang": ("vi thanh",),
 }
 _TOWN_KINDS = ("thanh pho ", "tp ", "tinh ", "thi xa ", "thi tran ", "huyen ", "dao ")
 # They say what a place is, not which one.
@@ -75,6 +94,7 @@ def _town(city: str) -> str | None:
 class _Town:
 	def __init__(self, slug: str) -> None:
 		self.rows: list[tuple[str, list]] = []
+		self.from_famous = 0
 		self.from_osm = 0
 		self.by_name: dict[str, list[int]] = defaultdict(list)
 		self.by_word: dict[str, set[int]] = defaultdict(set)
@@ -87,8 +107,15 @@ class _Town:
 				for word in set(name.split()):
 					self.by_word[word].add(len(self.rows))
 				self.rows.append((name, row))
-			self.from_osm = self.from_osm or len(self.rows)
-		self.middle = median(row[2] for _, row in self.rows), median(row[3] for _, row in self.rows)
+			if source == "famous":
+				self.from_famous = len(self.rows)
+			elif source == "osm":
+				self.from_osm = len(self.rows)
+		self.middle = (
+			(median(row[2] for _, row in self.rows), median(row[3] for _, row in self.rows))
+			if self.rows
+			else (0.0, 0.0)
+		)
 
 	def short(self, name: str) -> str:
 		"""Without the town at its end: "Chùa Linh Phước Đà Lạt" is "Chùa Linh Phước"."""
@@ -130,9 +157,10 @@ def find_open_place(name: str, city: str, category: str = "", near: tuple[float,
 		cores = {short.removeprefix(kind) for kind in _KINDS_OF_SIGHT if short.startswith(kind)}
 		names = cores | {f"{kind}{short}" for kind in _KINDS_OF_SIGHT}
 		found = [index for name in names if len(name) > 5 for index in town.by_name.get(name, ()) if fits(index)]
-	# OpenStreetMap is the better one for sights, also when both know the place.
+	# Curated famous sights and OpenStreetMap are the better ones for sights, also when several sources know the place.
+	famous = [index for index in found if index < town.from_famous]
 	sights = [index for index in found if index < town.from_osm]
-	found = sights or found
+	found = famous or sights or found
 	points = [tuple(town.rows[index][1][2:4]) for index in found]
 	if not found or any(haversine_km(points[0], point) > _APART_KM for point in points):
 		return None
@@ -190,6 +218,18 @@ def search_open_places(city: str, query: str, limit: int = 8) -> list[Place]:
 		if len(found) >= limit:
 			break
 	return list(found.values())
+
+
+@lru_cache(maxsize=8)
+def _famous(slug: str) -> list[list]:
+	path = _FOLDER / f"{slug}.famous.json.gz"
+	return json.loads(gzip.decompress(path.read_bytes())) if path.exists() else []
+
+
+def famous_places(city: str) -> list[Place]:
+	"""Well-known sights of a Vietnamese town, in order of fame. Empty for unknown or foreign towns."""
+	slug = _town(city)
+	return [_place(row, city) for row in _famous(slug)] if slug else []
 
 
 @lru_cache(maxsize=8)

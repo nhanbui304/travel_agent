@@ -888,3 +888,182 @@ def test_an_article_place_gets_its_position_from_open_data(open_data):
 	assert (pho.place.lat, temple.place.lat, unknown.place) == (21.0335, 21.0277, None)
 	assert pho.place.mentions == temple.place.mentions == 1
 	assert graph.places_store.fresh_places("Hà Nội", "food") == []
+
+
+# ---------- AC4-AC6: famous sights and low-SerpAPI collection ----------
+
+
+def test_stock_catalog_joins_famous_sights_prefers_saved_and_skips_google_for_sights(open_data):
+	import gzip
+	from travel_agent.services.place_search import stock_catalog
+
+	famous_rows = [[f"Thắng cảnh {i}", "sight", 21.02 + i * 0.001, 105.84, ""] for i in range(12)]
+	famous_rows[0][0] = "Hồ Hoàn Kiếm"
+	(open_data / "ha-noi.famous.json.gz").write_bytes(gzip.compress(json.dumps(famous_rows).encode()))
+
+	store = InMemoryPlacesStore()
+	saved_lake = _make_place(1, name="Hồ Hoàn Kiếm", category="sight", rating=4.8, reviews=25000)
+	store.upsert([saved_lake])
+
+	class CountingMaps:
+		def __init__(self, country="VN"):
+			self.country = country
+			self.calls: list[str] = []
+
+		def search_places(self, query, city, category):
+			self.calls.append(category)
+			return [_make_place(100 + len(self.calls), category=category, city=city, name=f"Mới {category}")]
+
+	vn_maps = CountingMaps("VN")
+	catalog = stock_catalog(store, vn_maps, "Hà Nội")
+	assert vn_maps.calls == ["food", "cafe"]
+	sights = [p for p in catalog if p.category == "sight"]
+	assert len(sights) == 12
+	lakes = [p for p in sights if normalize_name(p.name) == "ho hoan kiem"]
+	assert len(lakes) == 1 and lakes[0].place_id == saved_lake.place_id and lakes[0].rating == 4.8
+
+	# Abroad: famous sights are never joined and all 3 categories are searched.
+	sg_maps = CountingMaps("SG")
+	stock_catalog(InMemoryPlacesStore(), sg_maps, "Hà Nội", country="SG")
+	assert sg_maps.calls == ["sight", "food", "cafe"]
+
+
+def test_collect_places_vn_counts_searches_rematches_and_drops_unpositioned_when_enough(monkeypatch, open_data):
+	import gzip
+
+	famous_rows = [[f"Điểm nổi tiếng {i}", "sight", 21.02 + i * 0.001, 105.84, ""] for i in range(12)]
+	famous_rows[0][0] = "Hồ Hoàn Kiếm"
+	(open_data / "ha-noi.famous.json.gz").write_bytes(gzip.compress(json.dumps(famous_rows).encode()))
+	open_food = [["Phở Bát Đàn", "food", 21.0335, 105.8466, "49 Bát Đàn"]]
+	(open_data / "ha-noi.overture.json.gz").write_bytes(gzip.compress(json.dumps(open_food).encode()))
+
+	search_calls: list[str] = []
+	lookup_calls: list[str] = []
+
+	class CountingMaps:
+		def __init__(self, api_key, country="VN"):
+			self.country = country
+
+		def search_places(self, query, city, category):
+			search_calls.append(category)
+			if category == "food":
+				return [
+					_make_place(10, category="food", name="Bún chả Hương Liên"),
+					*[_make_place(11 + i, category="food", name=f"Quán ngon {i}") for i in range(10)],
+				]
+			if category == "cafe":
+				return [_make_place(30 + i, category="cafe", name=f"Quán cà phê {i}") for i in range(10)]
+			return []
+
+		def lookup_place(self, name, city, category, near=None):
+			lookup_calls.append(name)
+			return None
+
+	monkeypatch.setattr(travel_graph, "MapsSearchService", CountingMaps)
+	store = InMemoryPlacesStore()
+	graph = object.__new__(TravelGraph)
+	graph.config = Settings(serpapi_api_key="serp-key")
+	graph.places_store = store
+
+	prefs = TravelPreferences(destination="Hà Nội", num_days=2, start_date=date(2026, 9, 1))
+	findings = ResearchFindings(
+		places=[
+			ResearchPlace(name="Hồ Hoàn Kiếm", kind="sight", source_url="https://bao.vn/1"),
+			ResearchPlace(name="Phở Bát Đàn", kind="food", source_url="https://bao.vn/1"),
+			ResearchPlace(name="Bún chả Hương Liên", kind="food", source_url="https://bao.vn/1"),
+			ResearchPlace(name="Quán Không Có Vị Trí", kind="food", source_url="https://bao.vn/1"),
+		]
+	)
+	first = graph._collect_places({"preferences": prefs, "research": findings})["candidates"]
+	# Famous sights cover sight (>=10), so only food and cafe are searched once; zero per-name lookups.
+	assert search_calls == ["food", "cafe"]
+	assert lookup_calls == []
+	by_name = {cand.name: cand for cand in first}
+	assert by_name["Hồ Hoàn Kiếm"].place is not None and by_name["Hồ Hoàn Kiếm"].place.mentions == 1
+	assert by_name["Phở Bát Đàn"].place is not None and by_name["Phở Bát Đàn"].place.place_id == ""
+	assert by_name["Bún chả Hương Liên"].place.place_id == "pid-food-10"
+	# Food has >= 10 positioned places, so unpositioned research names are dropped from candidates.
+	assert "Quán Không Có Vị Trí" not in by_name
+
+	# Second trip to the same town costs 0 SerpAPI searches.
+	search_calls.clear()
+	graph._collect_places({"preferences": prefs, "research": findings})
+	assert search_calls == [] and lookup_calls == []
+
+
+def test_collect_places_vn_skips_google_when_open_data_reaches_ten_and_survives_errors(monkeypatch, open_data):
+	import gzip
+
+	famous_rows = [[f"Thắng cảnh {i}", "sight", 21.02 + i * 0.001, 105.84, ""] for i in range(10)]
+	open_food = [[f"Phở Ngon Số {i}", "food", 21.03 + i * 0.001, 105.84, ""] for i in range(10)]
+	(open_data / "ha-noi.famous.json.gz").write_bytes(gzip.compress(json.dumps(famous_rows).encode()))
+	(open_data / "ha-noi.overture.json.gz").write_bytes(gzip.compress(json.dumps(open_food).encode()))
+
+	search_calls: list[str] = []
+
+	class FailingMaps:
+		def __init__(self, api_key, country="VN"):
+			self.country = country
+
+		def search_places(self, query, city, category):
+			search_calls.append(category)
+			raise maps_search_service.SearchesUsedUp
+
+	monkeypatch.setattr(travel_graph, "MapsSearchService", FailingMaps)
+	graph = object.__new__(TravelGraph)
+	graph.config = Settings(serpapi_api_key="serp-key")
+	graph.places_store = InMemoryPlacesStore()
+	prefs = TravelPreferences(destination="Hà Nội", num_days=2, start_date=date(2026, 9, 1))
+	findings = ResearchFindings(
+		places=[
+			*[ResearchPlace(name=f"Phở Ngon Số {i}", kind="food") for i in range(10)],
+			ResearchPlace(name="Cà Phê Bí Ẩn", kind="cafe"),
+		]
+	)
+	cands = graph._collect_places({"preferences": prefs, "research": findings})["candidates"]
+	# Both sight (famous) and food (open data) already have 10 positioned places; only cafe asks Google.
+	assert search_calls == ["cafe"]
+	# SerpAPI failed, so cafe has < 10 positioned places and keeps the unpositioned cafe name so planning goes on.
+	names = {cand.name for cand in cands}
+	assert "Cà Phê Bí Ẩn" in names and "Phở Ngon Số 0" in names and "Thắng cảnh 0" in names
+
+
+def test_resolve_unmatched_places_vn_uses_open_data_first_and_caps_google_at_three(monkeypatch, open_data):
+	import gzip
+
+	rows = [
+		["Phở Bát Đàn", "food", 21.0335, 105.8466, "49 Bát Đàn"],
+		["Chùa Trấn Quốc", "sight", 21.0479, 105.8369, ""],
+	]
+	(open_data / "ha-noi.osm.json.gz").write_bytes(gzip.compress(json.dumps(rows).encode()))
+
+	looked_up: list[str] = []
+
+	def fake_lookup(self, name, city, category, near=None, max_km=40.0):
+		looked_up.append(name)
+		return _make_place(len(looked_up) + 50, name=name, category=category, city=city, lat=21.03, lon=105.85)
+
+	monkeypatch.setattr(MapsSearchService, "lookup_place", fake_lookup)
+	acts = [
+		ItineraryActivity(1, "Ăn sáng", location="Phở Bát Đàn", is_meal=True),
+		ItineraryActivity(1, "Thăm chùa", location="Chùa Trấn Quốc"),
+		*[ItineraryActivity(1, f"Điểm lạ {i}", location=f"Quán Lạ Số {i}") for i in range(1, 6)],
+	]
+	itinerary = Itinerary(days=[ItineraryDay(1, activities=acts)])
+	graph = object.__new__(TravelGraph)
+	graph.config = Settings(serpapi_api_key="serp-key")
+	graph.places_store = InMemoryPlacesStore()
+	graph._resolve_unmatched_places(itinerary, "Hà Nội", [_make_place(1)], country="VN")
+
+	# Two resolved from open data (0 Google calls), and only the first 3 remaining asked Google.
+	assert acts[0].lat == 21.0335 and acts[0].place_id is None
+	assert acts[1].lat == 21.0479 and acts[1].place_id is None
+	assert looked_up == ["Quán Lạ Số 1", "Quán Lạ Số 2", "Quán Lạ Số 3"]
+	assert all(act.lat is not None for act in acts[2:5])
+	assert all(act.lat is None for act in acts[5:])
+
+	# Abroad keeps unlimited per-name lookups.
+	looked_up.clear()
+	sg_acts = [ItineraryActivity(1, f"Stop {i}", location=f"Spot {i}") for i in range(1, 6)]
+	graph._resolve_unmatched_places(Itinerary(days=[ItineraryDay(1, activities=sg_acts)]), "Singapore", [], country="SG")
+	assert len(looked_up) == 5

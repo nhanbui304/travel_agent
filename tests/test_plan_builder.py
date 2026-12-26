@@ -646,6 +646,21 @@ def test_max_option_km_drops_other_province_places_and_keeps_15_to_60():
 	assert "Hồ Đá Đồi Tà Pạ" not in [o.name for o in options]
 
 
+def test_famous_sights_out_of_town_are_planned_only_where_little_is_near():
+	from travel_agent.services.plan_builder import famous_far_sights
+
+	def sight(name, km, rating=None):
+		return Candidate(name, name, "sight", place=_place(name, name, "sight", rating=rating), distance_km=km)
+
+	near = [sight("Chợ Đông Hà", 1), sight("Công viên", 2)]
+	far = [sight("Địa đạo Vịnh Mốc", 26), sight("Đảo Cồn Cỏ", 46), sight("Hồ Lạ", 20)]
+	famous = {"cho dong ha", "dia dao vinh moc", "dao con co"}
+	assert [cand.name for cand in famous_far_sights(near, far, famous, enough=6)] == ["Địa đạo Vịnh Mốc"]
+	# A rating also says that a sight is a good one; "Công viên" has neither.
+	assert famous_far_sights([*near, sight("Thành cổ", 3, rating=4.6)], far, famous, enough=2) == []
+	assert famous_far_sights(near, far, set(), enough=6) == []
+
+
 def test_draft_to_itinerary_copies_sanitized_prices_and_ignores_catalog_price():
 	place = _place("pid-bk", "Bánh Khọt Gốc Vú Sữa", "food", lat=10.34, lon=107.08)
 	place.price = "PKR 99999"

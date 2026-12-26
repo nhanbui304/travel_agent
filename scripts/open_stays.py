@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 import re
 import unicodedata
 
-from open_places import BUCKET, SAME_SPOT, SURE, TOWNS, around, dataset, side, write
+from open_places import BUCKET, SAME_SPOT, SURE, TOWNS, around, dataset, side, wanted_towns, write
 import pyarrow.compute as pc
 import pyarrow.fs as fs
 
@@ -54,6 +54,7 @@ OLD_AREA = {
 	"TP HCM": ("8", "28"), "Hạ Long": ("33", "203"), "Phú Quốc": ("77", "297"), "Hà Tiên": ("77", "297"), "Châu Đốc": ("76", "296"),
 	"Hải Phòng": ("31", "225"), "Cát Bà": ("31", "225"), "Ninh Bình": ("30", "229"),
 }  # fmt: skip
+LAO_CAI_YEN_BAI = {"Sa Pa", "Lào Cai", "Y Tý", "Bắc Hà", "Mù Cang Chải", "Yên Bái"}
 
 
 def clean(name: str) -> str:
@@ -97,7 +98,7 @@ def phone_of(numbers: list[str] | None, town: str = "") -> str:
 		if len(digits) == 9 and digits.startswith(f"{old}3"):
 			digits = new + digits.removeprefix(old)
 		# Many numbers of Vũng Tàu, Phan Thiết and Cần Thơ came with the codes of Lào Cai and Yên Bái.
-		if digits.startswith(("214", "216")) and town != "Sa Pa":
+		if digits.startswith(("214", "216")) and town not in LAO_CAI_YEN_BAI:
 			continue
 		# 052 and the like were area codes too, until 2017.
 		if re.fullmatch(r"2\d{9}|(3[2-9]|7[06-9]|8[1-9]|9\d)\d{7}|5[2689][^3]\d{6}", digits):
@@ -173,13 +174,14 @@ def read_stays(places, lat: float, lon: float, reach: float) -> list[dict]:
 
 
 def main() -> None:
+	towns = wanted_towns()
 	s3 = fs.S3FileSystem(anonymous=True, region="us-west-2", connect_timeout=10, request_timeout=60)
 	folders = s3.get_file_info(fs.FileSelector(BUCKET))
 	release = max(info.base_name for info in folders if info.type == fs.FileType.Directory)
 	print("release", release, flush=True)
 	places = dataset(s3, release, "places/type=place")
 	with ThreadPoolExecutor(8) as pool:
-		for town, stays in zip(TOWNS, pool.map(lambda town: keep_stays(read_stays(places, *TOWNS[town]), town), TOWNS)):
+		for town, stays in zip(towns, pool.map(lambda town: keep_stays(read_stays(places, *TOWNS[town]), town), towns)):
 			write(town, "stays", stays)
 
 

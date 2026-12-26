@@ -3,6 +3,7 @@
 Businesses come from the places of Overture Maps, sights from its copy of OpenStreetMap. Free and without a key;
 there is a new release every month. Needs pyarrow and takes a few minutes, most of it for named buildings:
 	python scripts/open_places.py
+	python scripts/open_places.py "Sầm Sơn" "Cô Tô"
 
 A third of the positions in Overture are wrong: many pages are pinned to the middle of their town. So only a
 place that is certain enough, and whose namesakes are not somewhere else, is kept. Measured on 445 places the
@@ -64,6 +65,64 @@ TOWNS = {
 	"Châu Đốc": (10.6300, 105.0500, 0.22),
 	"Hà Tiên": (10.3800, 104.4800, 0.15),
 	"Tây Ninh": (11.3400, 106.1300, 0.17),
+	"Lào Cai": (22.4500, 104.0000, 0.12),
+	"Y Tý": (22.6500, 103.6200, 0.12),
+	"Bắc Hà": (22.5300, 104.2900, 0.15),
+	"Lai Châu": (22.3800, 103.4500, 0.25),
+	"Điện Biên Phủ": (21.4000, 103.0500, 0.25),
+	"Sơn La": (21.3300, 103.9000, 0.25),
+	"Tà Xùa": (21.3000, 104.4500, 0.15),
+	"Mù Cang Chải": (21.8000, 104.1500, 0.25),
+	"Yên Bái": (21.7500, 104.7500, 0.30),
+	"Tuyên Quang": (21.8000, 105.2500, 0.25),
+	"Na Hang": (22.4000, 105.4000, 0.20),
+	"Ba Bể": (22.4000, 105.6500, 0.25),
+	"Thái Nguyên": (21.6000, 105.7800, 0.22),
+	"Lạng Sơn": (21.8500, 106.8000, 0.25),
+	"Bình Liêu": (21.5300, 107.4000, 0.15),
+	"Móng Cái": (21.5000, 107.9500, 0.20),
+	"Cô Tô": (20.9800, 107.7600, 0.10),
+	"Vân Đồn": (20.9800, 107.4500, 0.20),
+	"Bắc Giang": (21.3000, 106.4500, 0.35),
+	"Bắc Ninh": (21.1300, 106.0500, 0.15),
+	"Phú Thọ": (21.3500, 105.3000, 0.25),
+	"Ba Vì": (21.0700, 105.3700, 0.15),
+	"Hòa Bình": (20.8000, 105.3500, 0.25),
+	"Hải Dương": (20.9800, 106.3500, 0.25),
+	"Hưng Yên": (20.7500, 106.0500, 0.20),
+	"Hà Nam": (20.5500, 105.8800, 0.20),
+	"Nam Định": (20.3000, 106.2500, 0.25),
+	"Thái Bình": (20.4500, 106.4000, 0.25),
+	"Thanh Hóa": (19.8500, 105.6500, 0.35),
+	"Sầm Sơn": (19.7500, 105.8800, 0.12),
+	"Pù Luông": (20.4500, 105.2000, 0.15),
+	"Vinh": (18.7500, 105.6500, 0.22),
+	"Hà Tĩnh": (18.3500, 105.8500, 0.35),
+	"Quảng Trị": (16.8500, 107.0500, 0.35),
+	"Quảng Ngãi": (15.1000, 108.8500, 0.25),
+	"Tam Kỳ": (15.5700, 108.4700, 0.20),
+	"Kon Tum": (14.3500, 108.0000, 0.15),
+	"Đắk Nông": (12.1000, 107.7500, 0.40),
+	"Bảo Lộc": (11.5500, 107.8000, 0.20),
+	"Cam Ranh": (11.9500, 109.1800, 0.15),
+	"Phú Quý": (10.5300, 108.9400, 0.08),
+	"Hồ Tràm": (10.5000, 107.4000, 0.13),
+	"Đồng Nai": (11.1000, 107.2000, 0.45),
+	"Bình Phước": (11.7500, 106.9500, 0.35),
+	"Bình Dương": (11.0500, 106.6500, 0.20),
+	"Long An": (10.7000, 106.3000, 0.35),
+	"Mỹ Tho": (10.3800, 106.3400, 0.20),
+	"Bến Tre": (10.2000, 106.3800, 0.20),
+	"Vĩnh Long": (10.2000, 105.9800, 0.20),
+	"Trà Vinh": (9.9000, 106.3200, 0.25),
+	"Đồng Tháp": (10.5500, 105.6000, 0.35),
+	"Long Xuyên": (10.3900, 105.4200, 0.15),
+	"Rạch Giá": (10.0200, 105.1000, 0.20),
+	"Nam Du": (9.6800, 104.3600, 0.12),
+	"Hòn Sơn": (9.8100, 104.6300, 0.08),
+	"Hậu Giang": (9.7800, 105.5500, 0.25),
+	"Sóc Trăng": (9.6000, 105.9700, 0.25),
+	"Bạc Liêu": (9.2800, 105.6500, 0.25),
 }
 
 SURE = 0.8
@@ -127,10 +186,10 @@ def read_places(places: ds.Dataset, lat: float, lon: float, reach: float) -> lis
 	return places.to_table(columns=columns, filter=around(lat, lon, reach)).to_pylist()
 
 
-def read_osm(s3, release: str, theme: str) -> list[dict]:
-	"""Everything with a name in all the towns at once, because each look at a theme takes long."""
+def read_osm(s3, release: str, theme: str, towns: list[str]) -> list[dict]:
+	"""Everything with a name in all these towns at once, because each look at a theme takes long."""
 	inside = None
-	for at in TOWNS.values():
+	for at in map(TOWNS.get, towns):
 		inside = around(*at) if inside is None else inside | around(*at)
 	columns = {
 		"name": pc.field("names", "primary"),
@@ -209,18 +268,26 @@ def write(town: str, source: str, places: list[list]) -> None:
 	print(town, source, len(places), flush=True)
 
 
+def wanted_towns() -> list[str]:
+	"""Those named on the command line, else all."""
+	if unknown := set(sys.argv[1:]) - set(TOWNS):
+		sys.exit(f"not in TOWNS: {', '.join(sorted(unknown))}")
+	return sys.argv[1:] or list(TOWNS)
+
+
 def main() -> None:
+	towns = wanted_towns()
 	s3 = fs.S3FileSystem(anonymous=True, region="us-west-2", connect_timeout=10, request_timeout=60)
 	folders = s3.get_file_info(fs.FileSelector(BUCKET))
 	release = max(info.base_name for info in folders if info.type == fs.FileType.Directory)
 	print("release", release, flush=True)
 	places = dataset(s3, release, "places/type=place")
 	with ThreadPoolExecutor(4) as pool:
-		for town, rows in zip(TOWNS, pool.map(lambda at: read_places(places, *at), TOWNS.values())):
+		for town, rows in zip(towns, pool.map(lambda town: read_places(places, *TOWNS[town]), towns)):
 			write(town, "overture", keep_places(rows, town))
 		themes = [*OSM, "buildings/type=building"]
-		osm = [row for rows in pool.map(lambda theme: read_osm(s3, release, theme), themes) for row in rows]
-	for town in TOWNS:
+		osm = [row for rows in pool.map(lambda theme: read_osm(s3, release, theme, towns), themes) for row in rows]
+	for town in towns:
 		write(town, "osm", keep_osm(osm, town))
 
 
