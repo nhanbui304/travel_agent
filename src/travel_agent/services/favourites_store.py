@@ -47,7 +47,7 @@ class InMemoryFavourites:
 
 
 class SupabaseFavourites:
-	"""PostgREST-backed store using docs/supabase_favourites.sql."""
+	"""PostgREST-backed store using docs/database/10_favourites.sql."""
 
 	def __init__(self, url: str, key: str, timeout: float = 10.0, transport=None) -> None:
 		import httpx

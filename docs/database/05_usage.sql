@@ -1,6 +1,6 @@
 -- Run once in Supabase: SQL Editor -> New query -> paste -> Run. Safe to run again.
 -- Counters for the free limits: plans, questions and travel searches a day, and SerpAPI searches a month.
--- The weekly limit stays in docs/supabase_quota.sql.
+-- The weekly limit stays in docs/database/04_quota.sql.
 
 begin;
 

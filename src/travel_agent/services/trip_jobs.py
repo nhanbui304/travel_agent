@@ -85,7 +85,7 @@ class InMemoryJobStore:
 
 
 class SupabaseJobStore:
-	"""Uses the table in docs/supabase_jobs.sql."""
+	"""Uses the table in docs/database/07_jobs.sql."""
 
 	def __init__(self, url: str, key: str, timeout: float = 10.0, transport=None) -> None:
 		import httpx

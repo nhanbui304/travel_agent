@@ -151,7 +151,7 @@ class _StoredTrip:
 	versions: dict[int, dict] = field(default_factory=dict)
 
 	def replace_itinerary(self, encoded: dict, now: datetime) -> None:
-		# Same as the trips_keep_version trigger in docs/supabase_sharing.sql.
+		# Same as the trips_keep_version trigger in docs/database/06_sharing.sql.
 		self.versions[self.version] = self.itinerary
 		self.versions = {v: old for v, old in self.versions.items() if v >= self.version - KEPT_VERSIONS}
 		self.version += 1
@@ -356,7 +356,7 @@ class InMemoryTripStore:
 
 
 class SupabaseTripStore:
-	"""PostgREST-backed trip store using docs/supabase_trips.sql."""
+	"""PostgREST-backed trip store using docs/database/02_trips.sql."""
 
 	def __init__(
 		self,

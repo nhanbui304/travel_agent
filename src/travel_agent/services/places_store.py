@@ -147,7 +147,7 @@ class InMemoryPlacesStore:
 
 
 class SupabasePlacesStore:
-	"""PostgREST-backed places catalog using docs/supabase_places.sql."""
+	"""PostgREST-backed places catalog using docs/database/01_places.sql."""
 
 	def __init__(
 		self,

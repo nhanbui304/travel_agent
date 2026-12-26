@@ -46,7 +46,7 @@ class InMemoryUsage:
 
 
 class SupabaseUsage:
-	"""Uses the SQL functions in docs/supabase_usage.sql, so that check and count are one step."""
+	"""Uses the SQL functions in docs/database/05_usage.sql, so that check and count are one step."""
 
 	def __init__(self, url: str, key: str, timeout: float = 5.0, transport=None) -> None:
 		import httpx

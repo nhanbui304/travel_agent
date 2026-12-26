@@ -48,7 +48,6 @@ Keys that users enter stay in their browser and are sent with each request. The 
 
 ## Current limits
 
-- Plans trips in Vietnam only, one city per trip.
-- No flight or hotel search on the web yet.
+- One city per trip. The countries it knows are in the [README](../README.md#countries).
 - Old trips are not deleted automatically.
 - Weather uses Open-Meteo's free tier, which is for non-commercial use only.

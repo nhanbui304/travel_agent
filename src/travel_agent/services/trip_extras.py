@@ -47,7 +47,7 @@ class InMemoryTripExtras:
 
 
 class SupabaseTripExtras:
-	"""PostgREST-backed store using docs/supabase_trip_extras.sql."""
+	"""PostgREST-backed store using docs/database/09_trip_extras.sql."""
 
 	def __init__(self, url: str, key: str, timeout: float = 10.0, transport=None) -> None:
 		import httpx

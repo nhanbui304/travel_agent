@@ -1,5 +1,5 @@
 -- Run once in Supabase: SQL Editor -> New query -> paste -> Run. Safe to run again.
--- Places people saved with the heart. Needs docs/supabase_places.sql.
+-- Places people saved with the heart. Needs docs/database/01_places.sql.
 
 begin;
 

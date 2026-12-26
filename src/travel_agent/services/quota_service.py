@@ -91,7 +91,7 @@ class InMemoryQuotaStore:
 class SupabaseQuotaStore:
 	"""Talks to Supabase's REST API (PostgREST) directly with httpx.
 
-	Uses the SQL functions in docs/supabase_quota.sql so check-and-increment is atomic.
+	Uses the SQL functions in docs/database/04_quota.sql so check-and-increment is atomic.
 	"""
 
 	def __init__(self, url: str, key: str, timeout: float = 10.0) -> None:

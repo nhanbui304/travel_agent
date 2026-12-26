@@ -22,7 +22,7 @@ class InMemoryPlaceDetailsStore:
 
 
 class SupabasePlaceDetailsStore:
-	"""PostgREST-backed store using docs/supabase_place_details.sql."""
+	"""PostgREST-backed store using docs/database/08_place_details.sql."""
 
 	def __init__(self, url: str, key: str, timeout: float = 10.0, transport=None) -> None:
 		import httpx
