@@ -427,6 +427,7 @@ export default function Home({ today, tourExample }: Props) {
         <Link href="/trips">Chuyến của tôi</Link>
         <Link href="/favourites">Địa điểm yêu thích</Link>
         <Link href="/keys">Dùng key riêng</Link>
+        <Link href="/privacy">Quyền riêng tư</Link>
       </footer>
     </main>
   );

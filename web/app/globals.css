@@ -329,6 +329,10 @@ input::-webkit-date-and-time-value { min-height: 1.4em; margin: 0; text-align: l
 .rows-loading span { height: 62px; border-radius: 10px; background: var(--fill); animation: rows-wait 1.4s ease-in-out infinite alternate; }
 @keyframes rows-wait { to { opacity: .45; } }
 
+.policy { max-width: 46rem; margin: 0 auto; padding: 44px 24px 72px; line-height: 1.55; overflow-wrap: break-word; }
+.policy h1 + p { margin-top: 14px; }
+.policy ul { display: grid; gap: 8px; margin: 10px 0; padding-left: 1.2em; list-style: disc; }
+.policy a, .text-link { color: var(--link); text-decoration: underline; text-underline-offset: 3px; }
 .keys { display: grid; grid-template-columns: minmax(0, 24rem) minmax(0, 36rem); align-items: start; gap: 24px clamp(32px, 6vw, 96px); max-width: 1200px; margin: 0 auto; padding: 44px clamp(24px, 4vw, 56px) 72px; }
 .keys-about p { margin-top: 14px; }
 .keys-about .solid { min-height: 48px; margin-top: 24px; padding: 0 22px; font-size: 1rem; }

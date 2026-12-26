@@ -39,7 +39,10 @@ export default function CalendarDialog({ data, email, onClose }: { data: TripDat
       ) : (
         <p>
           App tạo một nhóm lịch riêng cho chuyến này trong Google Lịch, không xem được các lịch khác của bạn. Google sẽ hỏi bạn
-          cho phép, xong thì tự quay về đây.
+          cho phép, xong thì tự quay về đây.{" "}
+          <a href="/privacy" target="_blank" className="text-link">
+            Quyền riêng tư
+          </a>
         </p>
       )}
       {problem && (
