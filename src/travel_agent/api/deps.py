@@ -127,7 +127,14 @@ def get_limits() -> DailyLimits:
 	# Without a database there is nothing saved to protect either.
 	known = cfg.supabase_url and cfg.supabase_key
 	store = shared_usage(cfg.supabase_url, cfg.supabase_key) if known else InMemoryUsage()
-	return DailyLimits(store, {"plan": cfg.daily_plans, "chat": cfg.daily_questions, "search": cfg.daily_searches})
+	return DailyLimits(store, {
+		"plan": cfg.daily_plans,
+		"chat": cfg.daily_questions,
+		"search": cfg.daily_searches,
+		"draft": cfg.daily_drafts,
+		"visitor": cfg.daily_visitor_drafts,
+		"visitors": cfg.daily_visitors_drafts,
+	})
 
 
 def get_quota() -> QuotaService:

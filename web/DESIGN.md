@@ -14,7 +14,8 @@ colors:
   error: "#A3201A"
   warning: "#8A4306"
   good: "#0E7A4B"
-  map-land: "#165CAE"
+  map-land: "#FBFCFC"
+  map-sea: "#D3E0E6"
   hover: "#E6ECF0"
   image-blank: "#DCE4E9"
   day-1: "#C8202B"
@@ -77,7 +78,7 @@ components:
 
 # Design System: Đi đây đi đó
 
-Colors and fonts are declared in `app/globals.css` and `app/layout.tsx`. Styles for the itinerary page are in `app/trip.css`, and those for the home page and the other blue-background pages are in `app/home.css`.
+Colors and fonts are declared in `app/globals.css` and `app/layout.tsx`. Styles for the itinerary page are in `app/trip.css`, and those for the home page and the other light-map pages are in `app/home.css`.
 
 ## Overview
 
@@ -95,7 +96,7 @@ The colors come from road signs and road surfaces.
 - **Road paint yellow** (`--paint`): whatever is selected, in progress, or about to receive a drop. Text on yellow is always `--ink`.
 - **Day colors** (`--day`): red, blue, green, purple, orange, repeating from the sixth day. The list is in `lib/trip.ts`; components only read `--day`.
 - **Asphalt** (`--asphalt`): the road and the "Cả chuyến" (whole trip) tab.
-- **Map land** (`--land`): the blue of the country map. Used as the loading background so the page doesn't flash white.
+- **Map sea & land** (`--land` `#D3E0E6`, far-out land `#FBFCFC`, Việt Nam `#F6C21C`): the light Asia map on the home page, waiting/error scenes, my trips and far-out trip views. Dark ink (`--ink`) and soft asphalt (`--asphalt`) text sit directly over this surface; from zoom 9 on, the map transitions to the detailed itinerary palette (`#EDF1F0` land, `#A6D0EC` water).
 - **Error, warning, good** (`--wrong`, `--warn`, `--good`): always shown together with text.
 - **Hover and image placeholder** (`--hover`, `--blank`).
 
@@ -120,7 +121,7 @@ Only Barlow 400, 500, 600 and Barlow Condensed 500, 600, 700 are loaded. Every e
 - **Itinerary page, wide screens:** itinerary on the left at `clamp(380px, 40vw, 488px)`, map in the remaining space.
 - **Itinerary page, phones held upright:** the itinerary is a sheet over the map with three stops. This applies up to 820px wide when the screen is at least 521px tall, or below 600px wide. The condition is in both `app/trip.css` and `isPhone()` in `lib/useSheet.ts`; change them together.
 - **Itinerary page, short screens** (phones on their side, 200% zoom): still two columns, and the whole left column scrolls.
-- **Home page, waiting screen, error pages:** `Scene` or `.hero`, with the heading and white card over the country map.
+- **Home page, waiting screen, error pages:** `Scene` or `.hero`, with the dark `--ink` heading, transparent light-surface top bar and white card over the light Asia map.
 - **Other pages** become one column at 820px (the keys page at 899px).
 - Below 820px, touch targets are at least 44x44px. Frequently used buttons sit in the lower half of the screen.
 
@@ -141,10 +142,10 @@ Flat is the default. Shadows are only for things that really sit on top of somet
 - **Single-message pages** (`Scene`): errors, blocked access, signed out, waiting. There is always at least one way forward.
 - **Itinerary stop** (`StopRow`): name, time, photo, then rating and price. The whole card is clickable. Drag it by the handle or move it from the menu.
 - **Other places** (`Suggestions`): a panel on the right, toggled by a button, that takes the map's place. It never opens together with the assistant. While a card is dragged to the itinerary the whole day turns yellow, and on drop `AddOption` asks whether to pick a time automatically. On phones it is a sheet over the itinerary and uses only the add button.
-- **Two ways to start** (`.ways` on the home page): enter a city or send a photo of a schedule, with equal weight. A photo can be dropped or pasted anywhere on the page.
+- **Home chat** (`HomeChat` on the home page): one chat box first with two faint example prompts ("Đi Nhật 1 tuần", "Bangkok cuối tuần này") that only fill the input and disappear once the conversation begins. The assistant asks only for missing fields, offers city buttons when a country is too big, and renders a road-sign summary card once complete where each row (Nơi đến, Số ngày, Ngày đi, Đi bằng, Nhịp đi, and Giờ bay when known) edits in place without network calls. The manual form is folded behind "Tự điền từng ô" ("Ẩn các ô" when open) and shares one draft with the chat and card; "Gửi ảnh lịch trình" opens the tour photo form, and dropping or pasting a picture anywhere still opens it. On phones, starting the chat hides the map and shrinks the heading so the log and sticky input have room.
 - **Pins** (`TripMap`): hovering raises the pin with its photo and name, and highlights it in the list. Hovering never moves the map.
 - **Map bounds** (`tripArea`): the map can only be dragged around the trip, plus about 80 km on each side. When no pin is in view, the "Về chuyến đi" (back to the trip) button appears. The camera always looks straight down, never tilted.
-- **Country map** (`CountryMap`): always labels Quần đảo Hoàng Sa and Quần đảo Trường Sa.
+- **Asia map** (`CountryMap`): light land `#FBFCFC`, sea `#D3E0E6`, Việt Nam `#F6C21C`, dark labels, showing Asia (India to Japan and Bali) with road-sign city markers (fewer on phones), wide-screen direction signs ("London 9.200 km", "Paris 9.200 km"), and always-labelled Quần đảo Hoàng Sa and Quần đảo Trường Sa. Choosing a known city zooms in with a red sign.
 - **Menus** and **dialogs** (`.share`): on phones, dialogs slide up from the bottom edge. Closing one returns keyboard focus to where it was.
 - **Keyboard focus:** a 3px yellow outline with a dark inner edge, visible on both light and blue backgrounds.
 - **Motion:** the `--settle` curve. With `prefers-reduced-motion`, go straight to the result.

@@ -12,8 +12,8 @@
   --wrong: #A3201A;
   --warn: #8A4306;
   --good: #0E7A4B;
-  /* Behind the map of the whole country, so nothing flashes before it is drawn. */
-  --land: #165CAE;
+  /* Behind the map, so nothing flashes before it is drawn. */
+  --land: #D3E0E6;
   --hover: #EEF3F6;
   /* A panel over the map. */
   --sheet: #FAFCFD;
@@ -132,9 +132,9 @@ body:has(.trip, .trip-loading) > .top { display: none; }
   .to-loved { display: inline-flex; align-items: center; min-height: 44px; margin-top: 20px; font-weight: 600; }
 }
 
-/* While a trip opens: the blue the country map starts from. */
-.trip-loading { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 14px; background: var(--land); color: #fff; font: 600 1.375rem/1.3 var(--sign-font); }
-.trip-loading .mark { --mark-line: var(--land); }
+/* While a trip opens: the sea of the map it starts from. */
+.trip-loading { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 14px; background: var(--land); color: var(--ink); font: 600 1.375rem/1.3 var(--sign-font); }
+.trip-loading .mark { color: var(--sign); --mark-line: #fff; }
 
 .link { padding: 0; border: 0; background: none; color: var(--sign); font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
 .solid, .quiet {
@@ -237,7 +237,7 @@ input::-webkit-date-and-time-value { min-height: 1.4em; margin: 0; text-align: l
 .page-empty .form-actions { margin-top: 20px; }
 .page-empty :is(.solid, .quiet) { min-height: 48px; padding: 0 20px; font-size: 1rem; }
 
-/* The right half is the map's blue from the start. */
+/* The right half is the map's sea from the start. */
 .trips { display: grid; flex: 1 0 auto; background: linear-gradient(90deg, transparent 50%, var(--land) 50%); grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .trips-list { padding: 44px clamp(24px, 4vw, 56px) 72px; }
 .trips-map { position: sticky; top: 0; height: calc(100dvh - 60px); }

@@ -101,9 +101,7 @@ export default function TourForm({ me, today, image, problem, fields, onImage, o
         <select name="transport" defaultValue={fields.transport ?? "motorbike"}>
           <option value="motorbike">Xe máy</option>
           <option value="car">Ô tô</option>
-          <option value="transit">Metro, xe buýt + đi bộ</option>
-          <option value="taxi">Taxi</option>
-          <option value="walk">Đi bộ</option>
+          <option value="transit">Công cộng</option>
         </select>
       </label>
       {problem && (

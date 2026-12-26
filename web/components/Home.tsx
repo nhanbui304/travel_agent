@@ -2,23 +2,36 @@
 
 import "@/app/home.css";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
-import { findCity } from "@/lib/cities";
+import { findCity, type City } from "@/lib/cities";
 import { GUIDE_LINK } from "@/lib/guide";
 import { canInstall, install } from "@/lib/install";
+import { readQuota, startEmpty, startPlan, type CityChoice, type Quota } from "@/lib/jobs";
+import { makesTripsFree, readKeys } from "@/lib/ownKeys";
+import { signIn } from "@/lib/supabase/session";
 import { useMe } from "@/lib/supabase/useMe";
 import { pictureProblem, takeTour } from "@/lib/tourPicture";
+import {
+  cleanDraft,
+  EMPTY_DRAFT,
+  forgetForm,
+  keepDraft,
+  mergeDraft,
+  readDraft,
+  sendDraft,
+  toPlanForm,
+  type DraftOrigin,
+  type TripDraft,
+} from "@/lib/tripDraft";
 import { usePhone } from "@/lib/useSheet";
 import CountryMap from "./CountryMap";
+import HomeChat, { type ChatEntry } from "./HomeChat";
 import InstallHelp from "./InstallHelp";
 import PlanForm from "./PlanForm";
 import TourForm from "./TourForm";
 
-type Way = "plan" | "tour";
-const WAYS: { way: Way; label: string }[] = [
-  { way: "plan", label: "Nhập điểm đến" },
-  { way: "tour", label: "Gửi ảnh lịch trình" },
-];
+type Panel = "none" | "form" | "tour";
 
 type Props = {
   today: string;
@@ -26,41 +39,130 @@ type Props = {
   tourExample?: ReactNode;
 };
 
+/** Finds a map city even when the server formatted it as "Kyoto, Nhật Bản". */
+function mapCity(destination: string, country: string | null): City | null {
+  const exact = findCity(destination);
+  if (exact) return exact;
+  const before = destination.split(",")[0];
+  const maybe = before !== destination ? findCity(before) : null;
+  return maybe && (!country || (maybe.country ?? "VN") === country) ? maybe : null;
+}
+
 export default function Home({ today, tourExample }: Props) {
+  const router = useRouter();
   const me = useMe();
   const phone = usePhone();
   const [installing, setInstalling] = useState(false);
   const gap = useRef<HTMLDivElement>(null);
   const start = useRef<HTMLDivElement>(null);
-  const [way, setWay] = useState<Way>("plan");
-  const [destination, setDestination] = useState("");
+
+  // One shared draft across chat, summary card and manual form.
+  const [draft, setDraft] = useState<TripDraft>(EMPTY_DRAFT);
+  const [panel, setPanel] = useState<Panel>("none");
+  const forgotten = useRef(false);
+
+  // Chat state.
+  const [entries, setEntries] = useState<ChatEntry[]>([]);
+  const [pending, setPending] = useState<string | null>(null);
+  const [cardAt, setCardAt] = useState<number | null>(null);
+  const [chatText, setChatText] = useState("");
+  const [chatProblem, setChatProblem] = useState<string | null>(null);
+  const nextId = useRef(1);
+
+  // One trip-launching state shared by both summary card and manual form.
+  const [busy, setBusy] = useState(false);
+  const [planProblem, setPlanProblem] = useState<string | null>(null);
+  const [serverCities, setServerCities] = useState<CityChoice | null>(null);
+  const [lastLaunch, setLastLaunch] = useState<{ mode: "plan" | "empty"; origin: DraftOrigin }>({
+    mode: "plan",
+    origin: "form",
+  });
+  const [ownKeys, setOwnKeys] = useState(false);
+  const [quota, setQuota] = useState<Quota | null>(null);
+
+  // Tour-from-picture state.
   const [image, setImage] = useState<File | null>(null);
   const [fields, setFields] = useState<Record<string, string>>({});
-  const [problem, setProblem] = useState<string | null>(null);
+  const [tourProblem, setTourProblem] = useState<string | null>(null);
 
-  const choose = (file: File | null) => {
+  const chooseImage = (file: File | null) => {
     const wrong = file && pictureProblem(file);
-    setProblem(wrong);
+    setTourProblem(wrong);
     if (!wrong) setImage(file);
   };
 
-  // Back from signing in, with the picture chosen before.
+  const openForm = () => {
+    setPanel("form");
+    setDraft((current) => ({
+      ...current,
+      num_days: current.num_days ?? 3,
+      start_date: current.start_date ?? today,
+    }));
+  };
+  const showForm = useEffectEvent(openForm);
+
+  // Restore either a tour picture or a trip draft kept across sign-in.
   useEffect(() => {
-    const kept = takeTour();
+    const keptTour = takeTour();
+    if (keptTour) {
+      /* eslint-disable react-hooks/set-state-in-effect -- the server does not know what this browser keeps */
+      setPanel("tour");
+      setImage(keptTour.image);
+      setFields(keptTour.fields);
+      return;
+    }
+    const kept = readDraft(today);
     if (!kept) return;
-    /* eslint-disable react-hooks/set-state-in-effect -- the server does not know what this browser keeps */
-    setWay("tour");
-    setImage(kept.image);
-    setFields(kept.fields);
+    setDraft(kept.draft);
+    if (kept.from === "form") {
+      setPanel("form");
+      return;
+    }
+    let cancelled = false;
+    const sent = cleanDraft(kept.draft);
+    setPending("");
     /* eslint-enable react-hooks/set-state-in-effect */
-  }, []);
+    // Empty text only fetches the next question or confirms completeness, with no AI turn spent.
+    sendDraft("", sent).then((answer) => {
+      if (cancelled) return;
+      setPending(null);
+      if (answer.ok) {
+        const id = nextId.current++;
+        setDraft((current) => mergeDraft(current, sent, answer.body.draft));
+        setEntries([{ id, who: "theirs", text: answer.body.reply, cities: answer.body.cities }]);
+        setCardAt(answer.body.complete ? id : null);
+      } else {
+        // Never leave the page blank when restoring fails: show why and open the form with what is known.
+        setChatProblem(answer.message);
+        showForm();
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [today]);
+
+  // Keep the draft across sign-in even if the visitor uses the header sign-in button.
+  // Skip while a request/restore is in flight so a pending chat restore is not overwritten as "form".
+  useEffect(() => {
+    if (forgotten.current || pending !== null) return;
+    if (entries.length > 0) keepDraft(draft, "chat");
+    else if (draft.destination) keepDraft(draft, "form");
+  }, [draft, entries.length, pending]);
+
+  useEffect(() => {
+    if (!me) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the server does not know what this browser keeps
+    setOwnKeys(makesTripsFree(readKeys()));
+    readQuota().then((answer) => answer.ok && setQuota(answer.body));
+  }, [me]);
 
   // A picture may be dropped or pasted anywhere on the page.
   const take = useEffectEvent((event: Event, files: FileList | undefined) => {
     if (!files?.length) return;
     event.preventDefault();
-    setWay("tour");
-    choose(files[0]);
+    setPanel("tour");
+    chooseImage(files[0]);
     start.current?.scrollIntoView?.({ block: "nearest" });
   });
   useEffect(() => {
@@ -78,21 +180,149 @@ export default function Home({ today, tourExample }: Props) {
     };
   }, []);
 
+  const patchDraft = (patch: Partial<TripDraft>) => {
+    if ("destination" in patch) setServerCities(null);
+    setPlanProblem(null);
+    setDraft((current) => ({ ...current, ...patch }));
+  };
+
+  const editFormDestination = (text: string) => {
+    setServerCities(null);
+    setPlanProblem(null);
+    const city = findCity(text);
+    setDraft((current) => ({
+      ...current,
+      destination: text,
+      country: city ? (city.country ?? "VN") : null,
+    }));
+  };
+
+  const sendMessage = async (message: string) => {
+    if (pending !== null) return;
+    const sent = cleanDraft(draft);
+    setChatText("");
+    setChatProblem(null);
+    setPlanProblem(null);
+    setServerCities(null);
+    setPending(message);
+    const answer = await sendDraft(message, sent);
+    setPending(null);
+    if (!answer.ok) {
+      // Put the unsent text back so the visitor can edit or retry.
+      setChatText((current) => current || message);
+      setChatProblem(answer.message);
+      if (answer.status === 429 || answer.status === 503) openForm();
+      return;
+    }
+    setDraft((current) => mergeDraft(current, sent, answer.body.draft));
+    const userId = nextId.current++;
+    const replyId = nextId.current++;
+    setEntries((current) => [
+      ...current,
+      { id: userId, who: "mine", text: message },
+      { id: replyId, who: "theirs", text: answer.body.reply, cities: answer.body.cities },
+    ]);
+    setCardAt(answer.body.complete ? replyId : null);
+  };
+
+  const chooseChatCity = async (city: string, country: string) => {
+    if (pending !== null) return;
+    const known = findCity(city);
+    // Keep the country for cities not in the local list so the server knows which one is meant.
+    const destination = known ? city : `${city}, ${country}`;
+    const countryCode = known ? (known.country ?? "VN") : null;
+    const sent = cleanDraft({ ...draft, destination, country: countryCode });
+    setDraft((current) => ({ ...current, destination, country: countryCode }));
+    setChatProblem(null);
+    setPlanProblem(null);
+    setServerCities(null);
+    setPending(city);
+    const answer = await sendDraft("", sent);
+    setPending(null);
+    if (!answer.ok) {
+      setChatProblem(answer.message);
+      if (answer.status === 429 || answer.status === 503) openForm();
+      return;
+    }
+    setDraft((current) => mergeDraft(current, sent, answer.body.draft));
+    const userId = nextId.current++;
+    const replyId = nextId.current++;
+    setEntries((current) => [
+      ...current,
+      { id: userId, who: "mine", text: city },
+      { id: replyId, who: "theirs", text: answer.body.reply, cities: answer.body.cities },
+    ]);
+    setCardAt(answer.body.complete ? replyId : null);
+  };
+
+  const launch = async (mode: "plan" | "empty", origin: DraftOrigin, nextDraft: TripDraft = draft) => {
+    setLastLaunch({ mode, origin });
+    const destination = nextDraft.destination.trim();
+    if (!destination) {
+      setPlanProblem("Bạn muốn đi đâu? Nhập điểm đến nhé.");
+      return;
+    }
+    if (!nextDraft.num_days) {
+      setPlanProblem("Bạn đi mấy ngày? Chọn số ngày nhé.");
+      return;
+    }
+    if (!nextDraft.start_date) {
+      setPlanProblem("Bạn đi hôm nào? Chọn ngày đi nhé.");
+      return;
+    }
+    if (nextDraft.start_date < today) {
+      setPlanProblem("Ngày đi đã qua rồi. Bạn chọn ngày khác nhé.");
+      return;
+    }
+    setBusy(true);
+    setPlanProblem(null);
+    setServerCities(null);
+    keepDraft(nextDraft, origin);
+    if (!me) {
+      if (!(await signIn())) setPlanProblem("Chưa mở được trang đăng nhập, thử lại nhé.");
+    } else {
+      const answer = await (mode === "empty" ? startEmpty : startPlan)(toPlanForm(nextDraft));
+      if (!answer.ok) setPlanProblem(answer.message);
+      else if ("id" in answer.body) {
+        if (mode === "plan") return router.push(`/new/${answer.body.id}`);
+        forgotten.current = true;
+        forgetForm();
+        return router.push(`/trip/${answer.body.id}`);
+      } else {
+        setServerCities(answer.body);
+      }
+    }
+    setBusy(false);
+  };
+
+  const chooseServerCity = (city: string, country: string) => {
+    const known = findCity(city);
+    const destination = known ? city : `${city}, ${country}`;
+    const nextDraft: TripDraft = {
+      ...draft,
+      destination,
+      country: known ? (known.country ?? "VN") : null,
+    };
+    setDraft(nextDraft);
+    launch(lastLaunch.mode, lastLaunch.origin, nextDraft);
+  };
+
   const sendPicture = () => {
-    setWay("tour");
+    setPanel("tour");
     window.scrollTo?.({ top: 0 });
     // The form is only there to be focused after this render.
     setTimeout(() => start.current?.querySelector<HTMLElement>(".drop button")?.focus({ preventScroll: true }));
   };
 
+  const talking = entries.length > 0 || pending !== null;
+
   return (
     <main className="home">
-      <section className="hero" aria-labelledby="plan-title">
+      <section className={`hero${talking ? " talking" : ""}`} aria-labelledby="plan-title">
         <div className="hero-text">
           <h1 id="plan-title">Bạn muốn đi đâu?</h1>
-          <p>
-            Nhập điểm đến, hoặc gửi ảnh lịch trình bạn thấy trên TikTok. App dựng thành lịch có giờ, quãng đường và bản đồ
-            để bạn sửa theo ý.
+          <p className="lead">
+            Viết một câu như đang nhắn cho bạn bè. App hỏi thêm chỗ còn thiếu rồi dựng lịch có giờ, quãng đường và bản đồ.
           </p>
           <Link href={GUIDE_LINK} className="hero-guide">
             Lần đầu ghé? Đi thử một vòng
@@ -106,22 +336,79 @@ export default function Home({ today, tourExample }: Props) {
         </div>
         <div ref={gap} className="hero-gap" />
         <div ref={start} className="start">
-          <div className="ways" role="group" aria-label="Bắt đầu bằng">
-            {WAYS.map((item) => (
-              <button key={item.way} type="button" aria-pressed={way === item.way} onClick={() => setWay(item.way)}>
-                {item.label}
-              </button>
-            ))}
+          <HomeChat
+            draft={draft}
+            today={today}
+            me={me}
+            entries={entries}
+            pending={pending}
+            cardAt={cardAt}
+            chatProblem={chatProblem}
+            text={chatText}
+            onText={setChatText}
+            onSend={sendMessage}
+            onChooseChatCity={chooseChatCity}
+            onPatch={patchDraft}
+            busy={busy}
+            planProblem={lastLaunch.origin === "chat" ? planProblem : null}
+            serverCities={lastLaunch.origin === "chat" ? serverCities : null}
+            ownKeys={ownKeys}
+            quota={quota}
+            onLaunch={(mode) => launch(mode, "chat")}
+            onChooseServerCity={chooseServerCity}
+          />
+          <div className="others">
+            <button
+              type="button"
+              className="link"
+              aria-expanded={panel === "form"}
+              aria-controls="plan-fields"
+              onClick={() => (panel === "form" ? setPanel("none") : openForm())}
+            >
+              {panel === "form" ? "Ẩn các ô" : "Tự điền từng ô"}
+            </button>
+            <button
+              type="button"
+              className="link"
+              aria-expanded={panel === "tour"}
+              aria-controls="tour-fields"
+              onClick={() => setPanel((current) => (current === "tour" ? "none" : "tour"))}
+            >
+              Gửi ảnh lịch trình
+            </button>
           </div>
-          {/* Both stay, so nothing typed is lost by looking at the other one. */}
-          <div hidden={way !== "plan"}>
-            <PlanForm me={me} today={today} onDestination={setDestination} />
+          <div id="plan-fields" className="folded" hidden={panel !== "form"}>
+            {panel === "form" && (
+              <PlanForm
+                me={me}
+                today={today}
+                draft={draft}
+                busy={busy}
+                problem={lastLaunch.origin === "form" ? planProblem : null}
+                cities={lastLaunch.origin === "form" ? serverCities : null}
+                ownKeys={ownKeys}
+                quota={quota}
+                onDestination={editFormDestination}
+                onPatch={patchDraft}
+                onSubmit={(mode) => launch(mode, "form")}
+                onChooseCity={chooseServerCity}
+              />
+            )}
           </div>
-          <div hidden={way !== "tour"}>
-            <TourForm me={me} today={today} image={image} problem={problem} fields={fields} onImage={choose} onProblem={setProblem} />
+          {/* Stays mounted so a chosen picture or pasted schedule text is not lost while switching. */}
+          <div id="tour-fields" className="folded" hidden={panel !== "tour"}>
+            <TourForm
+              me={me}
+              today={today}
+              image={image}
+              problem={tourProblem}
+              fields={fields}
+              onImage={chooseImage}
+              onProblem={setTourProblem}
+            />
           </div>
         </div>
-        <CountryMap to={way === "plan" ? findCity(destination) : null} gap={gap} />
+        <CountryMap to={panel === "tour" ? null : mapCity(draft.destination, draft.country)} gap={gap} far />
       </section>
       <section className="tour" aria-labelledby="tour-title">
         <div className="band">

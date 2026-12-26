@@ -2,8 +2,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Day, TripData } from "@/lib/trip";
 import { readKeys, saveKeys } from "@/lib/ownKeys";
+import Home from "./Home";
 import KeysForm from "./KeysForm";
-import PlanForm from "./PlanForm";
 import TripEditor from "./TripEditor";
 
 const map = vi.hoisted(() => ({ props: {} as { look: object | null; sides: object[] } }));
@@ -13,6 +13,7 @@ vi.mock("./TripMap", () => ({
     return null;
   },
 }));
+vi.mock("./CountryMap", () => ({ default: () => null }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("@/lib/useTripLive", () => ({ useTripLive: () => [] }));
 vi.mock("@/lib/supabase/session", () => ({
@@ -43,6 +44,7 @@ beforeEach(() => {
   answers = { "GET /api/trips/t1/messages": [{ body: { messages: [] } }] };
   sent = [];
   localStorage.clear();
+  sessionStorage.clear();
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, init?: RequestInit) => {
@@ -227,7 +229,8 @@ it("sends own keys only where they are used", async () => {
   saveKeys({ gemini: "gemini-key-1", tavily: "tavily-key-1" });
   answers["GET /api/quota"] = [{ body: { remaining: 0, weekly: 5 } }];
   answers["POST /api/jobs"] = [{ status: 201, body: { id: "j" } }];
-  render(<PlanForm me={{ id: "u", email: "me@x.com", name: "M" }} today="2027-01-05" />);
+  render(<Home today="2027-01-05" />);
+  fireEvent.click(screen.getByRole("button", { name: "Tự điền từng ô" }));
   await screen.findByText(/Đang dùng key riêng/);
   fireEvent.change(screen.getByLabelText("Điểm đến"), { target: { value: "Huế" } });
   fireEvent.submit(screen.getByLabelText("Điểm đến").closest("form")!);

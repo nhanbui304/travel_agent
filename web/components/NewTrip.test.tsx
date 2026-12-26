@@ -64,12 +64,14 @@ afterEach(() => {
 });
 
 const home = (today = "2027-01-05") => render(<Home today={today} />);
+const openForm = () => fireEvent.click(screen.getByRole("button", { name: "Tự điền từng ô" }));
 const fill = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 const planForm = () => screen.getByLabelText("Điểm đến").closest("form")!;
 
 it("sends the form and opens the progress page", async () => {
   answers["POST /api/jobs"] = [{ status: 201, body: { id: "j1" } }];
   home();
+  openForm();
   await screen.findByText(/hôm nay còn 2 lượt, tuần này còn 3\/5/);
   fill("Điểm đến", " Huế ");
   fill("Số ngày", "2");
@@ -80,31 +82,33 @@ it("sends the form and opens the progress page", async () => {
     num_days: 2,
     start_date: "2027-01-05",
     pace: "balanced",
-    transport: "motorbike",
+    transport: null,
     country: "VN",
   });
 });
 
 const goingBy = () => (planForm().elements.namedItem("transport") as HTMLSelectElement).value;
 
-it("suggests how to get around until the visitor chooses", async () => {
+it("keeps transport unset until the visitor chooses one", async () => {
   home();
+  openForm();
   await screen.findByText("Lập lịch");
   expect(goingBy()).toBe("");
   fill("Điểm đến", "Singapore");
-  expect(goingBy()).toBe("transit");
+  expect(goingBy()).toBe("");
   fill("Điểm đến", "Huế");
-  expect(goingBy()).toBe("motorbike");
+  expect(goingBy()).toBe("");
   fill("Điểm đến", "Lisbon");
   expect(goingBy()).toBe("");
-  fireEvent.change(planForm().elements.namedItem("transport") as HTMLSelectElement, { target: { value: "taxi" } });
+  fireEvent.change(planForm().elements.namedItem("transport") as HTMLSelectElement, { target: { value: "car" } });
   fill("Điểm đến", "Huế");
-  expect(goingBy()).toBe("taxi");
+  expect(goingBy()).toBe("car");
 });
 
 it("leaves the country and how to get around to the server for a place it does not know", async () => {
   answers["POST /api/jobs"] = [{ status: 201, body: { id: "j1" } }];
   home();
+  openForm();
   await screen.findByText("Lập lịch");
   fill("Điểm đến", "Lisbon");
   fireEvent.submit(planForm());
@@ -124,6 +128,7 @@ it("asks which city when a big country was typed", async () => {
     { status: 201, body: { id: "j1" } },
   ];
   home();
+  openForm();
   await screen.findByText("Lập lịch");
   fill("Điểm đến", "Nhật Bản");
   fill("Số ngày", "4");
@@ -138,7 +143,7 @@ it("asks which city when a big country was typed", async () => {
     num_days: 4,
     start_date: "2027-01-05",
     pace: "balanced",
-    transport: "transit",
+    transport: null,
     country: "JP",
     arrive_time: "10:30",
     leave_time: "15:00",
@@ -148,6 +153,7 @@ it("asks which city when a big country was typed", async () => {
 it("names the country of a chosen city it does not know", async () => {
   answers["POST /api/jobs"] = [{ body: { country: "Nhật Bản", choose: ["Sapporo"] } }];
   home();
+  openForm();
   await screen.findByText("Lập lịch");
   fill("Điểm đến", "Nhật Bản");
   fireEvent.submit(planForm());
@@ -159,6 +165,7 @@ it("names the country of a chosen city it does not know", async () => {
 it("drops the cities to choose from when another place is typed", async () => {
   answers["POST /api/jobs"] = [{ body: { country: "Nhật Bản", choose: ["Tokyo"] } }];
   home();
+  openForm();
   await screen.findByText("Lập lịch");
   fill("Điểm đến", "Nhật Bản");
   fireEvent.submit(planForm());
@@ -170,6 +177,7 @@ it("drops the cities to choose from when another place is typed", async () => {
 it("says why a trip was refused and lets the visitor try again", async () => {
   answers["POST /api/jobs"] = [{ status: 429, body: { detail: "Bạn đã dùng hết lượt." } }];
   home();
+  openForm();
   await screen.findByText("Lập lịch");
   fireEvent.submit(planForm());
   await screen.findByText("Bạn muốn đi đâu? Nhập điểm đến nhé.");
@@ -183,6 +191,7 @@ it("says why a trip was refused and lets the visitor try again", async () => {
 it("keeps what was typed while signing in, except a day that has passed", async () => {
   me.user = null;
   home();
+  openForm();
   fireEvent.click(await screen.findByText("Đăng nhập để lập lịch"));
   expect(me.signIn).not.toHaveBeenCalled();
   fill("Điểm đến", "Đà Lạt");
@@ -205,6 +214,7 @@ it("keeps what was typed while signing in, except a day that has passed", async 
 it("sends a tour picture with its text", async () => {
   answers["POST /api/jobs/tour"] = [{ status: 201, body: { id: "j2" } }];
   home();
+  fireEvent.click(screen.getByRole("button", { name: "Gửi ảnh lịch trình" }));
   const picker = await screen.findByLabelText("Ảnh lịch trình");
   const choose = (file: File) => fireEvent.change(picker, { target: { files: [file] } });
   choose(new File(["x"], "a.pdf", { type: "application/pdf" }));
@@ -229,7 +239,7 @@ it("takes a pasted picture and keeps it while signing in", async () => {
   home();
   const image = new File(["abc"], "tiktok.png", { type: "image/png" });
   fireEvent.paste(document.body, { clipboardData: { files: [image] } });
-  expect(screen.getByRole("button", { name: "Gửi ảnh lịch trình" }).getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByRole("button", { name: "Gửi ảnh lịch trình" }).getAttribute("aria-expanded")).toBe("true");
   expect(screen.getByText("tiktok.png")).toBeTruthy();
   fireEvent.change(document.querySelector(".tour-form [name=transport]")!, { target: { value: "car" } });
   fireEvent.click(await screen.findByText("Đăng nhập để dựng lịch"));
@@ -250,8 +260,8 @@ it("takes a pasted picture and keeps it while signing in", async () => {
 
 it("leaves pasted words to the field they are for", () => {
   home();
-  fireEvent.paste(screen.getByLabelText("Điểm đến"), { clipboardData: { files: [] } });
-  expect(screen.getByRole("button", { name: "Nhập điểm đến" }).getAttribute("aria-pressed")).toBe("true");
+  fireEvent.paste(screen.getByLabelText("Bạn muốn đi đâu, mấy ngày?"), { clipboardData: { files: [] } });
+  expect(screen.getByRole("button", { name: "Gửi ảnh lịch trình" }).getAttribute("aria-expanded")).toBe("false");
 });
 
 it("shows what the check changes in the example", () => {
@@ -422,6 +432,7 @@ it("has a sample trip with stops on every day", () => {
 it("opens an empty trip to plan by hand", async () => {
   answers["POST /api/trips/empty"] = [{ status: 201, body: { id: "t9" } }];
   home();
+  openForm();
   await screen.findByText("Lập lịch");
   fill("Điểm đến", "Singapore");
   fireEvent.click(screen.getByText("Tự xếp lịch"));
@@ -431,7 +442,7 @@ it("opens an empty trip to plan by hand", async () => {
     num_days: 3,
     start_date: "2027-01-05",
     pace: "balanced",
-    transport: "transit",
+    transport: null,
     country: "SG",
   });
   expect(sentTo("POST /api/jobs")).toEqual([]);
@@ -445,6 +456,7 @@ it("still plans by hand after choosing a city of a big country", async () => {
     { status: 201, body: { id: "t9" } },
   ];
   home();
+  openForm();
   await screen.findByText("Lập lịch");
   fill("Điểm đến", "Nhật Bản");
   fireEvent.click(screen.getByText("Tự xếp lịch"));

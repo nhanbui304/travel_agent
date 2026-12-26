@@ -18,6 +18,8 @@ type Props = {
   own?: City[];
   /** The one of them being pointed at in the list. */
   hot?: City | null;
+  /** Shows the wide-screen direction signs toward Europe. */
+  far?: boolean;
 };
 
 type Loaded = {
@@ -27,10 +29,10 @@ type Loaded = {
   carriesOn: boolean;
 };
 
-// The whole country with both archipelagos.
-const COUNTRY: [[number, number], [number, number]] = [[102.1, 7.6], [115.2, 23.6]];
-/** How much closer a city is than the whole country. */
-const CLOSER = 1.2;
+// East and Southeast Asia in the clear part of the screen; India extends behind the column on wide screens.
+const ASIA: [[number, number], [number, number]] = [[95, -10.5], [143, 41]];
+/** How much closer a chosen city is than the Asia view. */
+const CLOSER = 1.6;
 const easeOutQuart = (t: number) => 1 - (1 - t) ** 4;
 
 function createSign(city: City, className: string, waitMs: number): HTMLElement {
@@ -46,22 +48,24 @@ function createSign(city: City, className: string, waitMs: number): HTMLElement 
 }
 
 /** The map behind the home page and the waiting page. It only shows things, so it never catches a scroll or a drag. */
-export default function CountryMap({ to, gap, own, hot }: Props) {
+export default function CountryMap({ to, gap, own, hot, far }: Props) {
   const boxRef = useRef<HTMLDivElement>(null);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const opened = useRef(false);
 
   const camera = useEffectEvent((map: MapLibreMap) => {
     const box = map.getContainer().getBoundingClientRect();
-    const free = gap.current?.getBoundingClientRect() ?? box;
+    const rawFree = gap.current?.getBoundingClientRect();
+    // Collapsed when chatting on a phone; avoid passing padding larger than the canvas.
+    const free = rawFree && rawFree.width >= 40 && rawFree.height >= 40 ? rawFree : box;
     const padding = {
-      top: free.top - box.top,
-      left: free.left - box.left,
-      right: box.right - free.right,
-      bottom: box.bottom - free.bottom,
+      top: Math.max(0, free.top - box.top),
+      left: Math.max(0, free.left - box.left),
+      right: Math.max(0, box.right - free.right),
+      bottom: Math.max(0, box.bottom - free.bottom),
     };
-    const whole = map.cameraForBounds(COUNTRY, { padding });
-    const zoom = whole?.zoom ?? 4;
+    const whole = map.cameraForBounds(ASIA, { padding });
+    const zoom = whole?.zoom ?? 3;
     if (to) {
       return {
         center: [to.lon, to.lat] as [number, number],
@@ -69,7 +73,7 @@ export default function CountryMap({ to, gap, own, hot }: Props) {
         offset: [(padding.left - padding.right) / 2, (padding.top - padding.bottom) / 2] as [number, number],
       };
     }
-    return { center: whole?.center ?? ([108, 16] as [number, number]), zoom };
+    return { center: whole?.center ?? ([116, 17] as [number, number]), zoom };
   });
 
   useEffect(() => {
@@ -82,8 +86,8 @@ export default function CountryMap({ to, gap, own, hot }: Props) {
       map = new maplibre.Map({
         container: boxRef.current,
         style: style.default as unknown as StyleSpecification,
-        center: before?.center ?? [108, 16],
-        zoom: before?.zoom ?? 3.6,
+        center: before?.center ?? [116, 17],
+        zoom: before?.zoom ?? 2.8,
         interactive: false,
         renderWorldCopies: false,
         attributionControl: false,
@@ -147,7 +151,7 @@ export default function CountryMap({ to, gap, own, hot }: Props) {
     opened.current = true;
     if (calm) map.easeTo({ ...next, duration: 0 });
     else if (opening && !to) {
-      map.jumpTo({ center: next.center, zoom: next.zoom - 1.1 });
+      map.jumpTo({ center: next.center, zoom: Math.max(0.5, next.zoom - 0.8) });
       map.easeTo({ ...next, duration: 2400, easing: easeOutQuart, essential: true });
     } else map.flyTo({ ...next, duration: to ? 1500 : 1200, essential: true });
     if (!to) return;
@@ -165,6 +169,12 @@ export default function CountryMap({ to, gap, own, hot }: Props) {
   return (
     <div className="hero-map" data-to={to ? "" : undefined}>
       <div ref={boxRef} />
+      {far && (
+        <>
+          <span className="far" aria-hidden="true">London 9.200 km</span>
+          <span className="far" aria-hidden="true">Paris 9.200 km</span>
+        </>
+      )}
     </div>
   );
 }

@@ -11,7 +11,8 @@ from travel_agent.services.quota_service import VN_TZ, day_key
 
 logger = logging.getLogger(__name__)
 
-Kind = Literal["plan", "chat", "search"]
+# draft: messages on the home page. visitor and visitors: the same without signing in, one person and all together.
+Kind = Literal["plan", "chat", "search", "draft", "visitor", "visitors"]
 
 
 class UsageStore(Protocol):
@@ -82,11 +83,14 @@ class DailyLimits:
 	def _key(self, kind: Kind, email: str, now: datetime | None) -> str:
 		return f"{kind}:{email.strip().lower()}:{day_key(now or datetime.now(VN_TZ))}"
 
-	def take(self, kind: Kind, email: str, now: datetime | None = None) -> bool:
+	def take(self, kind: Kind, email: str, now: datetime | None = None, *, must_count: bool = False) -> bool:
+		"""must_count: raise when the counters are down, for what people may do without signing in."""
 		try:
 			return self.store.consume(self._key(kind, email, now), self.limits[kind])
 		except Exception as error:
 			logger.warning("usage count failed: %s", type(error).__name__)
+			if must_count:
+				raise
 			return True
 
 	def give_back(self, kind: Kind, email: str, now: datetime | None = None) -> None:

@@ -7,7 +7,7 @@
 /* Map */
 /* z-index keeps a raised pin below the list. */
 .map { position: absolute; inset: 0; z-index: 0; background: #EDF1F0 }
-/* Coming from the blue country map: no light flash before the first picture. */
+/* Coming from the light map: no flash before the first picture. */
 .map.is-above { background: var(--land); }
 /* MapLibre's own class sets position: relative, which would leave the box 0px high. */
 .map .map-canvas { position: absolute; inset: 0; }

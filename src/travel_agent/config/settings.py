@@ -68,6 +68,10 @@ class Settings:
 	daily_plans: int = 2
 	daily_questions: int = 10
 	daily_searches: int = 6
+	# Messages on the home page: signed in, one visitor, and all visitors together.
+	daily_drafts: int = 30
+	daily_visitor_drafts: int = 10
+	daily_visitors_drafts: int = 200
 	# SerpAPI searches of the whole app in a month; the free account has 250.
 	monthly_searches: int = 240
 	# Asks Google itself about parking. Google starts to charge after 1,000 questions in a month.
@@ -139,6 +143,9 @@ class Settings:
 			daily_plans=int(_get_setting("TRIAL_DAILY_PLANS", "2")),
 			daily_questions=int(_get_setting("TRIAL_DAILY_QUESTIONS", "10")),
 			daily_searches=int(_get_setting("TRIAL_DAILY_SEARCHES", "6")),
+			daily_drafts=int(_get_setting("TRIAL_DAILY_DRAFTS", "30")),
+			daily_visitor_drafts=int(_get_setting("TRIAL_DAILY_VISITOR_DRAFTS", "10")),
+			daily_visitors_drafts=int(_get_setting("TRIAL_DAILY_VISITORS_DRAFTS", "200")),
 			monthly_searches=int(_get_setting("SERPAPI_MONTHLY_CAP", "240")),
 			google_places_api_key=_get_setting("GOOGLE_PLACES_API_KEY", ""),
 			monthly_google=int(_get_setting("GOOGLE_PLACES_MONTHLY_CAP", "900")),
