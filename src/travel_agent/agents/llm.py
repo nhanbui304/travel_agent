@@ -33,6 +33,7 @@ _CLIENT_RE = re.compile(
 
 _PRIMARY_ATTEMPTS = 4
 _PRIMARY_BASE_DELAY = 5.0
+_SECOND_ATTEMPTS = 2
 _FALLBACK_ATTEMPTS = 2
 _FALLBACK_DELAY = 5.0
 _GEMINI_HOST = "generativelanguage.googleapis.com"
@@ -134,6 +135,14 @@ class StructuredLLM:
 	def _fallback_available(self) -> bool:
 		return bool(self.config.llm_fallback_model) and _GEMINI_HOST in self.config.llm_base_url
 
+	def _main_models(self) -> list[tuple[str, int]]:
+		"""The quick models in the order to ask them, and how often each is tried."""
+		models = [(self.config.llm_model, _PRIMARY_ATTEMPTS)]
+		second = self.config.llm_second_model
+		if second and second != self.config.llm_model and _GEMINI_HOST in self.config.llm_base_url:
+			models.append((second, _SECOND_ATTEMPTS))
+		return models
+
 	def _time_for(self, wanted: float, minimum: float, step: str, *, use_fallback: bool) -> float:
 		"""How long the next call may take."""
 		if self._ends is None:
@@ -210,19 +219,22 @@ class StructuredLLM:
 	) -> T:
 		fallback_available = self._fallback_available()
 		last_error = ""
-		try_fallback = self.used_fallback and fallback_available
-
-		if not try_fallback:
+		models = [] if self.used_fallback and fallback_available else self._main_models()
+		for position, (model_id, attempts) in enumerate(models):
+			last = position == len(models) - 1
 			attempt = 0
 			schema_retried = False
-			while attempt < _PRIMARY_ATTEMPTS:
+			while attempt < attempts:
 				parsed, err, kind_override = self._invoke_once(
 					prompt,
 					schema,
-					model_id=self.config.llm_model,
+					model_id=model_id,
 					read_timeout=self._time_for(
 						# The main model already failed in this run, so the next one starts with the other.
-						deadline, _MIN_PRIMARY_SECONDS, step, use_fallback=attempt > 0 and fallback_available
+						deadline,
+						_MIN_PRIMARY_SECONDS,
+						step,
+						use_fallback=(position > 0 or attempt > 0) and fallback_available,
 					),
 					description=description,
 					instructions=instructions,
@@ -232,26 +244,27 @@ class StructuredLLM:
 					return parsed
 				last_error = err
 				kind: ErrorKind = kind_override or classify_error(err)
-				logger.warning("LLM step %s attempt %s/%s failed (%s)", step, attempt + 1, _PRIMARY_ATTEMPTS, kind)
+				logger.warning("LLM step %s, %s attempt %s/%s failed (%s)", step, model_id, attempt + 1, attempts, kind)
 				if kind == "schema" and not schema_retried and not self.json_mode:
 					schema_retried = True
 					self.json_mode = True
 					continue
 				if kind in ("client", "schema"):
-					raise RuntimeError(f"Bước {step} lỗi khi gọi LLM: {last_error}")
-				if kind == "quota":
-					if fallback_available:
-						self.used_fallback = True
-						try_fallback = True
+					# The first model took this key and this request, so the fault lies with the second one.
+					if position > 0 and fallback_available:
 						break
 					raise RuntimeError(f"Bước {step} lỗi khi gọi LLM: {last_error}")
+				if kind == "quota":
+					# Free calls also run out for a minute only, so the next step asks the first model again,
+					# unless both are used up.
+					if last and fallback_available:
+						self.used_fallback = True
+					break
 				attempt += 1
-				if attempt < _PRIMARY_ATTEMPTS:
+				if attempt < attempts:
 					self._sleep(_PRIMARY_BASE_DELAY * (2 ** (attempt - 1)))
-				elif fallback_available:
-					try_fallback = True
 
-		if try_fallback and fallback_available:
+		if fallback_available:
 			max_fb_attempts = _FALLBACK_ATTEMPTS if self.used_fallback else 1
 			attempt = 0
 			schema_retried = False

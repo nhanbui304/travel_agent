@@ -21,6 +21,8 @@ def _get_bool(name: str, default: bool) -> bool:
 
 GEMINI_OPENAI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
 DEFAULT_MODEL = "gemini-3.5-flash-lite"
+# Google counts the free calls of each model apart, so this one still answers when the first is used up.
+DEFAULT_SECOND_MODEL = "gemini-3.1-flash-lite"
 DEFAULT_FALLBACK_MODEL = "gemma-4-31b-it"
 
 
@@ -46,6 +48,7 @@ class Settings:
 	serpapi_api_key: str = ""
 	llm_api_key: str = ""
 	llm_model: str = DEFAULT_MODEL
+	llm_second_model: str = DEFAULT_SECOND_MODEL
 	llm_fallback_model: str = DEFAULT_FALLBACK_MODEL
 	llm_base_url: str = GEMINI_OPENAI_BASE_URL
 	llm_max_tokens: int = 8192
@@ -133,6 +136,7 @@ class Settings:
 			serpapi_api_key=serpapi_api_key,
 			llm_api_key=_get_setting("LLM_API_KEY", ""),
 			llm_model=_get_setting("LLM_MODEL", DEFAULT_MODEL),
+			llm_second_model=_get_setting_allow_empty("LLM_SECOND_MODEL", DEFAULT_SECOND_MODEL),
 			llm_fallback_model=_get_setting_allow_empty("LLM_FALLBACK_MODEL", DEFAULT_FALLBACK_MODEL),
 			llm_base_url=_get_setting("LLM_BASE_URL", GEMINI_OPENAI_BASE_URL),
 			llm_max_tokens=int(_get_setting("LLM_MAX_TOKENS", "8192")),

@@ -44,7 +44,7 @@ def get_reader(cfg: Annotated[Settings, Depends(get_settings)], keys: Annotated[
 	def load():
 		from travel_agent.agents.llm import StructuredLLM
 
-		# The second model can take minutes, and the form is right there.
+		# The last model can take minutes, and the form is right there.
 		return StructuredLLM(replace(cfg.with_keys(keys), llm_fallback_model=""), budget=BUDGET)
 
 	return load

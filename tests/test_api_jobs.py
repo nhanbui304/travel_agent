@@ -535,7 +535,8 @@ def test_without_a_limit_nothing_changes(monkeypatch):
 	llm, _, calls = slow_llm(monkeypatch, None)
 	with pytest.raises(RuntimeError):
 		llm.run("p", ResearchFindings, step="x", deadline=60)
-	assert calls == [(True, 60)] * 4 + [(False, 180)]
+	# The first model, the second one, and then the slow one.
+	assert calls == [(True, 60)] * 4 + [(False, 60)] * 2 + [(False, 180)]
 
 
 # ---------- Supabase requests ----------
