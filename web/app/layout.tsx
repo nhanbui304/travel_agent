@@ -20,7 +20,10 @@ const serif = Lora({ subsets: ["vietnamese", "latin"], variable: "--font-serif",
 
 export const metadata: Metadata = {
   title: { default: "Đi đây đi đó", template: "%s | Đi đây đi đó" },
-  description: "Lịch trình du lịch theo ngày, có bản đồ.",
+  description: "Viết một câu, có lịch đi chơi từng ngày trên bản đồ. Cả nhóm cùng sửa được.",
+  // For the card that Facebook, Zalo and others show under a link. Its picture is opengraph-image.jpg.
+  metadataBase: new URL("https://didaydido.vercel.app"),
+  openGraph: { type: "website", siteName: "Đi đây đi đó", locale: "vi_VN" },
   appleWebApp: { capable: true, title: "Đi đây đi đó" },
 };
 /** The bar at the top of a phone. */
