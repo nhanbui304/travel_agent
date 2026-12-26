@@ -36,20 +36,22 @@ export default function ShareDialog({ id, onClose }: { id: string; onClose: () =
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [told, setTold] = useState<string | null>(null);
 
   useEffect(() => {
     dialog.current?.showModal();
     readSharing(id).then((answer) => (answer.ok ? setSharing(answer.body) : setProblem(answer.message)));
   }, [id]);
 
-  const save = async (next: Sharing): Promise<boolean> => {
+  const save = async (next: Sharing): Promise<Sharing | null> => {
     setBusy(true);
     setProblem(null);
+    setTold(null);
     const answer = await saveSharing(id, next);
     setBusy(false);
     if (answer.ok) setSharing(answer.body);
     else setProblem(answer.message);
-    return answer.ok;
+    return answer.ok ? answer.body : null;
   };
 
   const copyLink = async () => {
@@ -73,7 +75,15 @@ export default function ShareDialog({ id, onClose }: { id: string; onClose: () =
               event.preventDefault();
               const invited = email.trim().toLowerCase();
               const members = sharing.members.filter((member) => member.email !== invited);
-              if (await save({ ...sharing, members: [...members, { email: invited, role }] })) setEmail("");
+              const saved = await save({ ...sharing, members: [...members, { email: invited, role }] });
+              if (!saved) return;
+              setEmail("");
+              if (!saved.mailed) return;
+              setTold(
+                saved.mailed.includes(invited)
+                  ? `Đã gửi thư mời tới ${invited}. Nếu họ không thấy, nhắc họ xem mục Spam.`
+                  : `Đã mời ${invited}, nhưng chưa gửi được thư. Bạn sao chép link gửi cho họ nhé.`,
+              );
             }}
           >
             <label>
@@ -92,7 +102,15 @@ export default function ShareDialog({ id, onClose }: { id: string; onClose: () =
               Mời
             </button>
           </form>
-          <p className="share-hint">App không gửi thư. Mời xong, bạn gửi link cho họ nhé. Người chỉnh sửa thấy cả mã đặt chỗ và giá.</p>
+          {told && (
+            <p className="share-hint" role="status">
+              {told}
+            </p>
+          )}
+          <p className="share-hint">
+            {sharing.sends_mail ? "Người được mời nhận thư có link và email của bạn." : "App không gửi thư. Mời xong, bạn gửi link cho họ nhé."} Người chỉnh
+            sửa thấy cả mã đặt chỗ và giá.
+          </p>
           {sharing.members.length > 0 && (
             <ul className="share-members">
               {sharing.members.map((member) => (

@@ -7,12 +7,14 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
 from travel_agent.api.auth import User
-from travel_agent.api.deps import TRIP_UNAVAILABLE, get_trip_store, optional_user, require_user
+from travel_agent.api.deps import TRIP_UNAVAILABLE, get_limits, get_mailer, get_settings, get_trip_store, optional_user, require_user
 from travel_agent.api.plan import Op, Places, Travel, parse_trip, public_advice, public_itinerary, run_edit
+from travel_agent.services.invite_mail import Mailer, send_invites
 from travel_agent.services.plan_edit import EditError, ensure_ids
 from travel_agent.services.trip_access import role_of, sign_in_to_edit
 from travel_agent.services.trip_codec import request_to_dict
 from travel_agent.services.trip_store import TripRecord, TripStore, is_valid_trip_id
+from travel_agent.services.usage_service import DailyLimits
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/trips")
@@ -27,6 +29,7 @@ SAVE_ATTEMPTS = 4
 
 Store = Annotated[TripStore, Depends(get_trip_store)]
 SignedIn = Annotated[User, Depends(require_user)]
+Mail = Annotated[Mailer | None, Depends(get_mailer)]
 Version = Annotated[int, Field(ge=1, le=2_000_000_000)]
 Email = Annotated[str, Field(max_length=254, pattern=r"^\s*[^\s@,;<>\"]+@[^\s@,;<>\"]+\.[^\s@,;<>\"]+\s*$")]
 
@@ -58,6 +61,9 @@ class Member(_Body):
 
 
 class Sharing(_Body):
+	# The page sends back what it got, which also says whether mails are sent.
+	model_config = ConfigDict(extra="ignore")
+
 	link_access: Literal["none", "view", "edit"]
 	members: Annotated[list[Member], Field(max_length=50)]
 
@@ -207,22 +213,31 @@ def copy_trip(trip_id: str, store: Store, user: SignedIn) -> dict:
 
 
 @router.get("/{trip_id}/sharing")
-def read_sharing(trip_id: str, store: Store, user: SignedIn) -> dict:
+def read_sharing(trip_id: str, store: Store, user: SignedIn, mailer: Mail) -> dict:
 	trip = _owned(store, trip_id, user)
-	return _public_sharing(trip.link_access, trip.members)
+	return _public_sharing(trip.link_access, trip.members, mailer)
 
 
 @router.put("/{trip_id}/sharing")
-def change_sharing(trip_id: str, body: Sharing, store: Store, user: SignedIn) -> dict:
-	_owned(store, trip_id, user)
+def change_sharing(
+	trip_id: str, body: Sharing, store: Store, user: SignedIn, mailer: Mail,
+	limits: Annotated[DailyLimits, Depends(get_limits)],
+) -> dict:
+	trip = _owned(store, trip_id, user)
 	members = {member.email.strip().lower(): member.role for member in body.members}
 	members.pop(user.email, None)
 	_write(store.set_sharing, trip_id, body.link_access, members)
-	return _public_sharing(body.link_access, members)
+	saved = _public_sharing(body.link_access, members, mailer)
+	new = {email: role for email, role in members.items() if email not in trip.members}
+	if mailer is not None and new:
+		link = f"{get_settings().site_url}/trip/{trip_id.lower()}"
+		saved["mailed"] = send_invites(mailer, limits, user.email, trip.request, link, new)
+	return saved
 
 
-def _public_sharing(link_access: str, members: dict[str, str]) -> dict:
+def _public_sharing(link_access: str, members: dict[str, str], mailer: Mailer | None) -> dict:
 	return {
 		"link_access": link_access,
 		"members": [{"email": email, "role": role} for email, role in members.items()],
+		"sends_mail": mailer is not None,
 	}

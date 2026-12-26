@@ -16,6 +16,7 @@ from travel_agent.services.places_store import InMemoryPlacesStore
 from travel_agent.services.plan_edit import ensure_ids
 from travel_agent.services.travel_times import TravelTimes
 from travel_agent.services.trip_store import InMemoryTripStore, SupabaseTripStore
+from travel_agent.services.usage_service import DailyLimits, InMemoryUsage
 
 OWNER, EDITOR, VIEWER, STRANGER, NOBODY = "owner@x.com", "editor@x.com", "viewer@x.com", "stranger@x.com", None
 
@@ -58,6 +59,9 @@ def api():
 		deps.get_trip_store: lambda: made.store,
 		deps.get_places_store: lambda: places,
 		deps.get_travel_times: lambda: travel,
+		# No test may send a mail or count one, whatever is set on this computer.
+		deps.get_mailer: lambda: None,
+		deps.get_limits: lambda: DailyLimits(InMemoryUsage(), {}),
 	}
 	yield made
 	app.dependency_overrides.clear()
@@ -187,7 +191,7 @@ def test_sharing_cleans_emails_and_never_lists_the_owner(api):
 	people = [(" New@X.com ", "view"), ("new@x.com", "edit"), (OWNER, "view")]
 	body = {"link_access": "none", "members": [{"email": e, "role": r} for e, r in people]}
 	saved = api.call(OWNER, "PUT", f"{trip_id}/sharing", body)
-	assert saved.json() == {"link_access": "none", "members": [{"email": "new@x.com", "role": "edit"}]}
+	assert saved.json() == {"link_access": "none", "members": [{"email": "new@x.com", "role": "edit"}], "sends_mail": False}
 	assert api.call(OWNER, "GET", f"{trip_id}/sharing").json() == saved.json()
 	assert api.call("new@x.com", "GET", trip_id).json()["access"]["role"] == "edit"
 

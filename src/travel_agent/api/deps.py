@@ -15,6 +15,7 @@ from travel_agent.api.auth import (
 	verify_token,
 )
 from travel_agent.config.settings import OwnKeys, Settings
+from travel_agent.services.invite_mail import GmailMailer, Mailer
 from travel_agent.services.favourites_store import FavouritesStore, SupabaseFavourites
 from travel_agent.services.place_details_store import PlaceDetailsStore, SupabasePlaceDetailsStore
 from travel_agent.services.places_store import PlacesStore, SupabasePlacesStore
@@ -134,7 +135,18 @@ def get_limits() -> DailyLimits:
 		"draft": cfg.daily_drafts,
 		"visitor": cfg.daily_visitor_drafts,
 		"visitors": cfg.daily_visitors_drafts,
+		"invite": cfg.daily_invites,
+		"invited": cfg.daily_invited,
+		"invites": cfg.daily_all_invites,
 	})
+
+
+def get_mailer() -> Mailer | None:
+	"""None: the app has no address to send from, and people send the link themselves."""
+	cfg = get_settings()
+	if not cfg.mail_address or not cfg.mail_app_password:
+		return None
+	return GmailMailer(cfg.mail_address, cfg.mail_app_password)
 
 
 def get_quota() -> QuotaService:

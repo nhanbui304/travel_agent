@@ -4,7 +4,14 @@ import type { TripData } from "./trip";
 
 export type LinkAccess = "none" | "view" | "edit";
 export type Member = { email: string; role: "view" | "edit" };
-export type Sharing = { link_access: LinkAccess; members: Member[] };
+export type Sharing = {
+  link_access: LinkAccess;
+  members: Member[];
+  /** Whether the app mails the people who are invited. */
+  sends_mail?: boolean;
+  /** Only after new people were invited: who got a mail. */
+  mailed?: string[];
+};
 
 const path = (id: string, action: string) => `/api/trips/${encodeURIComponent(id)}/${action}`;
 

@@ -72,6 +72,14 @@ class Settings:
 	daily_drafts: int = 30
 	daily_visitor_drafts: int = 10
 	daily_visitors_drafts: int = 200
+	# Invitation mails: from one person, to one address, and all together. A Gmail address may send about 500 a day.
+	daily_invites: int = 20
+	daily_invited: int = 5
+	daily_all_invites: int = 300
+	mail_address: str = ""
+	mail_app_password: str = field(default="", repr=False)
+	# Where links in mails lead. Never taken from a request, which could name another site.
+	site_url: str = "https://didaydido.vercel.app"
 	# SerpAPI searches of the whole app in a month; the free account has 250.
 	monthly_searches: int = 240
 	# Asks Google itself about parking. Google starts to charge after 1,000 questions in a month.
@@ -146,6 +154,9 @@ class Settings:
 			daily_drafts=int(_get_setting("TRIAL_DAILY_DRAFTS", "30")),
 			daily_visitor_drafts=int(_get_setting("TRIAL_DAILY_VISITOR_DRAFTS", "10")),
 			daily_visitors_drafts=int(_get_setting("TRIAL_DAILY_VISITORS_DRAFTS", "200")),
+			mail_address=_get_setting("MAIL_ADDRESS", "").strip(),
+			mail_app_password=_get_setting("MAIL_APP_PASSWORD", ""),
+			site_url=_get_setting("SITE_URL", "https://didaydido.vercel.app").rstrip("/"),
 			monthly_searches=int(_get_setting("SERPAPI_MONTHLY_CAP", "240")),
 			google_places_api_key=_get_setting("GOOGLE_PLACES_API_KEY", ""),
 			monthly_google=int(_get_setting("GOOGLE_PLACES_MONTHLY_CAP", "900")),

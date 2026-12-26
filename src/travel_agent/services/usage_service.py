@@ -12,7 +12,8 @@ from travel_agent.services.quota_service import VN_TZ, day_key
 logger = logging.getLogger(__name__)
 
 # draft: messages on the home page. visitor and visitors: the same without signing in, one person and all together.
-Kind = Literal["plan", "chat", "search", "draft", "visitor", "visitors"]
+# invite: mails one person sends. invited: mails one address gets. invites: all mails together.
+Kind = Literal["plan", "chat", "search", "draft", "visitor", "visitors", "invite", "invited", "invites"]
 
 
 class UsageStore(Protocol):
