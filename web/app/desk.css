@@ -85,7 +85,7 @@
 .form .kinds label:hover { box-shadow: inset 0 0 0 1.5px var(--ink); }
 .form .kinds label:has(:checked) { background: var(--sign); box-shadow: none; color: #fff; }
 .form .kinds label:has(:focus-visible) { outline: 3px solid var(--paint); outline-offset: 2px; box-shadow: 0 0 0 2px var(--ink); }
-.booking-form input:not([type="checkbox"], [type="radio"]), .booking-form select, .finder select, .finder input:not([type="checkbox"]), .expense-form input, .expense-form select { min-height: 44px; }
+.booking-form input:not([type="checkbox"], [type="radio"]), .booking-form select, .finder select, .finder input:not([type="checkbox"]), .expense-form input, .expense-form select, .price-form input { min-height: 44px; }
 .form .check input { width: 20px; height: 20px; }
 
 .choices { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -158,13 +158,15 @@
 .cost-table tbody .is-group { font-weight: 400; }
 .cost-table tbody .is-unknown { color: var(--warn); font-weight: 500; }
 .cost-table tbody tr:hover { background: var(--hover); }
-.cost-table tbody tr:has(.expense-form):hover { background: none; }
+.cost-table tbody tr:has(.expense-form, .price-form):hover { background: none; }
 .cost-table tfoot tr > * { padding-block: 11px; border-top: 2px solid color-mix(in srgb, var(--day), #fff var(--day-light)); font-weight: 700; }
 .cost-table tfoot small { display: block; color: var(--warn); font-size: .875rem; font-weight: 500; }
 .cost-what { display: flex; align-items: center; gap: 0 10px; }
 .cost-name { display: inline-flex; min-width: 0; align-items: baseline; gap: 14px; min-height: 40px; max-width: 100%; padding: 8px 0; border: 0; border-radius: 6px; background: none; text-align: left; overflow-wrap: anywhere; }
 .cost-name:hover span { text-decoration: underline; text-underline-offset: 3px; }
 .cost-name time { flex: none; min-width: 2.9em; color: var(--soft); }
+.cost-price { min-height: 40px; padding: 8px 0; border: 0; border-radius: 6px; background: none; color: inherit; font-weight: inherit; text-decoration: underline dotted; text-decoration-color: var(--field); text-underline-offset: 4px; }
+.cost-price:hover { text-decoration: underline; }
 .cost-booked { flex: none; padding: 1px 8px; border-radius: 6px; background: var(--good); color: var(--card); font-size: .8125rem; font-weight: 600; white-space: nowrap; }
 .cost-booked.is-pending { background: var(--card); box-shadow: inset 0 0 0 1.5px var(--field); color: var(--ink); }
 /* Beside the days where there is room, above them where there is not. */
@@ -183,7 +185,7 @@
   .cost-table .cost-sum { width: 1%; }
   .cost-what { flex-wrap: wrap; padding-bottom: 2px; }
 }
-.expense-form { padding: 14px; border-radius: 12px; background: var(--card); }
+:is(.expense-form, .price-form) { padding: 14px; border-radius: 12px; background: var(--card); }
 
 /* Packing list */
 .packing h2:focus { outline: 0; }
@@ -301,7 +303,7 @@
   /* At the end of the list: the bottom of the screen is for the map and the assistant. */
   .trip-total { position: static; margin: 0 -12px; background: none; padding: 6px 16px; }
   .desk .link { min-height: 44px; }
-  .choices button, .cost-name { min-height: 44px; }
+  .choices button, .cost-name, .cost-price { min-height: 44px; }
   .booking-more { padding-left: 12px; }
   .flight-end .solid { flex: 1 0 100%; }
 }

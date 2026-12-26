@@ -767,7 +767,7 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
               </div>
             )}
             {ready && part === "costs" && (
-              <Costs trip={trip} extras={extras} onGoToStop={goToStop} onOpenBooking={openBooking} />
+              <Costs trip={trip} extras={extras} busy={busy} onEdit={edit} onGoToStop={goToStop} onOpenBooking={openBooking} />
             )}
             {ready && part === "packing" && <Packing trip={trip} extras={extras} weather={weather} />}
             {today !== undefined && part === "plan" && !readOnly && (selected === "all" || selected === today) && lateFor(today, true)}
@@ -780,6 +780,7 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
                 hotKey={hotKey}
                 busy={busy}
                 pending={preview !== null}
+                today={today}
                 readOnly={readOnly}
                 weather={weather}
                 bookings={bookings}

@@ -201,7 +201,7 @@ it("changes the number of people and adds another cost", async () => {
   expect(sentTo("POST /extras")[0].body.items).toEqual([{ kind: "expense", title: "Taxi", amount: 300000, currency: "VND", start_date: "2027-01-06" }]);
   expect(line.textContent).toBe(" TaxiKhác100.000đ300.000đ");
   expect(line.closest("table")!.querySelector("caption")!.textContent).toContain("Ngày 2");
-  fireEvent.click(within(line).getByRole("button"));
+  fireEvent.click(within(line).getByRole("button", { name: /^Sửa giá/ }));
   expect(screen.getByLabelText<HTMLSelectElement>("Ngày").value).toBe("2027-01-06");
 });
 
@@ -456,4 +456,37 @@ it("adds to a group, makes a new one, and brings back what was taken out", async
   fireEvent.click(await screen.findByText("Lấy lại"));
   await screen.findByLabelText("Sạc");
   expect(sentTo("POST /extras")[1].body).toEqual({ items: [{ kind: "packing", title: "Sạc", group: "Đồ dùng", done: false }] });
+});
+
+it("lets people put the real price in place of the guess", async () => {
+  const saved = trip();
+  const stop = (saved.itinerary.days as { activities: object[] }[])[1].activities[0];
+  Object.assign(stop, { price_min: 85000, price_max: 85000, price_own: true });
+  answers["POST /edit"] = [{ status: 503, body: { detail: "Chưa lưu được" } }, { body: { itinerary: saved.itinerary, version: 2, advice: null } }];
+  render(<TripEditor original={trip()} />);
+  await screen.findByRole("button", { name: /Dự kiến/ });
+  tab("Chi phí");
+  tab("Sửa giá Bánh khọt, ~60.000đ");
+  expect((screen.getByLabelText(/Mỗi người \(đ\)/) as HTMLInputElement).value).toBe("60000");
+  expect(screen.getByText(/App gợi ý 50.000đ–70.000đ/)).toBeTruthy();
+  type(/Mỗi người \(đ\)/, "85000");
+  expect(screen.getByText(/Cả nhóm 2 người: 170.000đ/)).toBeTruthy();
+  tab("Lưu");
+  // A failed save keeps what was typed.
+  await screen.findByText("Chưa lưu được giá, thử lại nhé.");
+  tab("Lưu");
+  // Without "~": it is no guess any more.
+  await screen.findByRole("button", { name: "Sửa giá Bánh khọt, 85.000đ" });
+  expect(sentTo("POST /edit")[1].body.op).toEqual({ type: "update", id: "b", price_min: 85000, price_max: 85000 });
+});
+
+it("puts a price on a stop that has none, or takes it away", async () => {
+  answers["POST /edit"] = [{ body: { itinerary: trip().itinerary, version: 2, advice: null } }];
+  render(<TripEditor original={trip()} />);
+  await screen.findByRole("button", { name: /Dự kiến/ });
+  tab("Chi phí");
+  tab("Sửa giá Hải đăng, Chưa rõ giá");
+  expect((screen.getByLabelText(/Mỗi người \(đ\)/) as HTMLInputElement).value).toBe("");
+  tab("Lưu");
+  await waitFor(() => expect(sentTo("POST /edit")[0]?.body.op).toEqual({ type: "update", id: "a", price_min: null, price_max: null }));
 });

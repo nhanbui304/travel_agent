@@ -1,13 +1,16 @@
 "use client";
 
 import { useState } from "react";
-import { abroad, COST_KINDS, dateOfDay, dayOfDate, inDong, roughly, rowPrice, times, tripCost, type CostRow, type CostTable, type Draft, type Extra } from "@/lib/extras";
-import { ALL_DAYS_COLOR, dayColor, formatDayDate, type Trip } from "@/lib/trip";
+import type { EditOp } from "@/lib/edit";
+import { abroad, COST_KINDS, dateOfDay, dayOfDate, exactPrice, inDong, roughly, rowPrice, times, tripCost, type CostRow, type CostTable, type Draft, type Extra } from "@/lib/extras";
+import { ALL_DAYS_COLOR, dayColor, formatDayDate, type Activity, type Trip } from "@/lib/trip";
 import type { Extras } from "@/lib/useExtras";
 
 type Props = {
   trip: Trip;
   extras: Extras;
+  busy: boolean;
+  onEdit: (op: EditOp) => Promise<boolean>;
   onGoToStop: (id: string) => void;
   onOpenBooking: (id: string) => void;
 };
@@ -116,8 +119,73 @@ function ExpenseForm({ trip, start, onSave, onRemove, onCancel }: {
   );
 }
 
+/** The price of a stop, which starts as the app's guess. */
+function PriceForm({ stop, row, trip, people, busy, onSave, onCancel }: {
+  stop: Activity;
+  row: CostRow;
+  trip: Trip;
+  people: number;
+  busy: boolean;
+  onSave: (price: number | null) => Promise<boolean>;
+  onCancel: () => void;
+}) {
+  const { currency } = trip.money;
+  const guess = row.sum && Math.round(row.sum[currency]);
+  const [price, setPrice] = useState(guess === undefined ? "" : String(guess));
+  const [failed, setFailed] = useState(false);
+  const { price_min: min, price_max: max, price_own: own } = stop;
+  const range = !own && min !== undefined && max !== undefined && min !== max;
+  const typed = price.trim() === "" ? null : Number(price);
+  return (
+    <form
+      className="form price-form"
+      onSubmit={async (event) => {
+        event.preventDefault();
+        setFailed(!(await onSave(typed)));
+      }}
+      onKeyDown={(event) => event.key === "Escape" && onCancel()}
+    >
+      <p className="wide">
+        <b>{row.name}</b>
+      </p>
+      <label>
+        Mỗi người ({currency === "VND" ? "đ" : currency})
+        <input
+          type="number"
+          inputMode="numeric"
+          autoFocus
+          min={0}
+          max={10_000_000}
+          step={1}
+          value={price}
+          onFocus={(event) => event.target.select()}
+          onChange={(event) => setPrice(event.target.value)}
+        />
+      </label>
+      <p className="place-muted wide" aria-live="polite">
+        {range && `App gợi ý ${exactPrice(min, currency)}–${exactPrice(max, currency)}. `}
+        {typed !== null && typed > 0 && people > 1 && `Cả nhóm ${people} người: ${exactPrice(typed * people, currency)}. `}
+        Miễn phí thì ghi 0, chưa biết thì để trống.
+      </p>
+      {failed && (
+        <p className="problem wide" role="alert">
+          Chưa lưu được giá, thử lại nhé.
+        </p>
+      )}
+      <div className="form-actions wide">
+        <button type="submit" className="solid" disabled={busy}>
+          {busy ? "Đang lưu…" : "Lưu"}
+        </button>
+        <button type="button" className="quiet" onClick={onCancel}>
+          Hủy
+        </button>
+      </div>
+    </form>
+  );
+}
+
 /** What the trip is expected to cost: a table for each day, and beside them what it all comes to. */
-export default function Costs({ trip, extras, onGoToStop, onOpenBooking }: Props) {
+export default function Costs({ trip, extras, busy, onEdit, onGoToStop, onOpenBooking }: Props) {
   const { items, people, add, change, remove, changePeople } = extras;
   /** The id of the line being changed, or "new". */
   const [editing, setEditing] = useState<string | null>(null);
@@ -138,6 +206,16 @@ export default function Costs({ trip, extras, onGoToStop, onOpenBooking }: Props
     if (item?.kind === "expense") setEditing(item.id);
     else if (item && (!stop || (sum && item.amount !== undefined))) onOpenBooking(item.id);
     else onGoToStop(stop!);
+  };
+
+  const stops = new Map(trip.days.flatMap((day) => day.activities.map((stop) => [stop.id, stop] as const)));
+  /** The stop whose own price a row shows; a booking or an added cost has its price in its own form. */
+  const pricedStop = ({ item, stop }: CostRow) => (stop && item?.amount === undefined ? stops.get(stop) : undefined);
+  const openPrice = (row: CostRow) => (pricedStop(row) ? setEditing(row.id) : open(row));
+  const savePrice = async (stop: Activity, price: number | null) => {
+    const saved = await onEdit({ type: "update", id: stop.id, price_min: price, price_max: price });
+    if (saved) setEditing(null);
+    return saved;
   };
 
   const tableOf = ({ day, rows, sum, missing }: CostTable) => {
@@ -167,8 +245,26 @@ export default function Costs({ trip, extras, onGoToStop, onOpenBooking }: Props
           </tr>
         </thead>
         <tbody>
-          {rows.map((row) =>
-            editing === row.id && row.item ? (
+          {rows.map((row) => {
+            const stop = pricedStop(row);
+            if (stop && editing === row.id) {
+              return (
+                <tr key={row.id}>
+                  <td colSpan={people > 1 ? 4 : 3}>
+                    <PriceForm
+                      stop={stop}
+                      row={row}
+                      trip={trip}
+                      people={people}
+                      busy={busy}
+                      onSave={(price) => savePrice(stop, price)}
+                      onCancel={() => setEditing(null)}
+                    />
+                  </td>
+                </tr>
+              );
+            }
+            return editing === row.id && row.item ? (
               <tr key={row.id}>
                 <td colSpan={people > 1 ? 4 : 3}>
                   <ExpenseForm
@@ -193,11 +289,15 @@ export default function Costs({ trip, extras, onGoToStop, onOpenBooking }: Props
                   </div>
                 </th>
                 <td className="cost-kind">{COST_KINDS[row.kind]}</td>
-                <td className={`cost-sum${row.sum ? "" : " is-unknown"}`}>{rowPrice(row, 1, money)}</td>
+                <td className={`cost-sum${row.sum ? "" : " is-unknown"}`}>
+                  <button type="button" className="cost-price" aria-label={`Sửa giá ${row.name}, ${rowPrice(row, 1, money)}`} onClick={() => openPrice(row)}>
+                    {rowPrice(row, 1, money)}
+                  </button>
+                </td>
                 {people > 1 && <td className="cost-sum is-group">{row.sum && Object.values(row.sum).some(Boolean) ? rowPrice(row, people, money) : ""}</td>}
               </tr>
-            ),
-          )}
+            );
+          })}
         </tbody>
         <tfoot>
           <tr>
@@ -263,7 +363,7 @@ export default function Costs({ trip, extras, onGoToStop, onOpenBooking }: Props
             </div>
           )}
           {cost.missing > 0 && <p className="cost-missing">{cost.missing} mục chưa rõ giá nên chưa tính vào tổng.</p>}
-          <p className="place-muted">Giá các điểm là ước tính. Xăng xe, taxi chỉ tính khi bạn thêm vào.</p>
+          <p className="place-muted">Giá có dấu ~ là app gợi ý. Bấm vào giá để sửa theo thực tế. Xăng xe, taxi chỉ tính khi bạn thêm vào.</p>
         </section>
         <div className="cost-days">
           {cost.tables.map(tableOf)}

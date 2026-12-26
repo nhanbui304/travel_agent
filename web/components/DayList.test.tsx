@@ -165,8 +165,8 @@ it("shows local prices and how to get around on a trip abroad", () => {
 it("adds none of that to a trip at home", () => {
   show("all");
   expect(screen.queryByText(/tỷ giá/)).toBeNull();
-  expect(screen.queryByRole("link", { name: /Chỉ đường/ })).toBeNull();
 });
+
 
 it("says that a price is not known instead of leaving it out", () => {
   const row = (activity: object) => {
@@ -189,4 +189,17 @@ it("says that a price is not known instead of leaving it out", () => {
   expect(row({ title: "Bánh canh", category: "food", price_min: 35000, price_max: 50000 })).toContain("ước tính");
   // Written by hand, it may be no place at all.
   expect(row({ title: "Ngủ trưa" })).not.toContain("Chưa rõ giá");
+});
+
+it("shows the way between stops by motorbike, from the phone on the day itself", () => {
+  const home = parseTrip({
+    id: "t3",
+    request: { destination: "Đà Lạt", transport: "motorbike" },
+    itinerary: { days: [1, 2].map((day_number) => ({ day_number, activities: [{ title: "Ga", lat: 11.94, lon: 108.45 }, { title: `Hồ ${day_number}`, lat: 11.95, lon: 108.44 }], legs: [[6, 2]] })) },
+  });
+  render(<DayList trip={home} selected="all" activeKey={null} busy={false} today={2} readOnly onToggle={() => {}} renderPanel={() => null} renderEnd={() => null} />);
+  const way = (name: string) => new URL((screen.getByRole("link", { name: `Chỉ đường tới ${name}` }) as HTMLAnchorElement).href).searchParams;
+  expect(way("Hồ 1").get("travelmode")).toBe("two-wheeler");
+  expect(way("Hồ 1").get("origin")).toBe("11.94,108.45");
+  expect(way("Hồ 2").get("origin")).toBeNull();
 });

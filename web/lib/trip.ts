@@ -22,6 +22,8 @@ export type Activity = {
   category?: string;
   price_min?: number;
   price_max?: number;
+  /** Somebody typed the price, so it is not a guess. */
+  price_own?: boolean;
 };
 
 export type Leg = [minutes: number, km: number] | null;

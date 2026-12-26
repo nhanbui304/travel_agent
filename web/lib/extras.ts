@@ -183,6 +183,8 @@ export type CostRow = {
   stop?: string;
   /** The booking or the added cost. For a stop it may have no price, and `sum` is then the guess for the stop. */
   item?: Extra;
+  /** The price of the stop was typed in. */
+  own?: boolean;
   /** Per person; undefined while no price is known. */
   sum?: Sum;
 };
@@ -220,7 +222,7 @@ export function tripCost(trip: Trip, items: Extra[], people: number): Cost {
     if (paid.length) return paid.map((item) => ({ ...rowOf(item), ...row, name: paid.length > 1 ? item.title : placeName(stop) }));
     const { price_min: min, price_max: max } = stop;
     const known = min !== undefined || max !== undefined;
-    return [{ ...row, id: stop.id, name: placeName(stop), item: booked[0], ...(known && { sum: { [trip.money.currency]: ((min ?? max!) + (max ?? min!)) / 2 } }) }];
+    return [{ ...row, id: stop.id, name: placeName(stop), item: booked[0], own: stop.price_own, ...(known && { sum: { [trip.money.currency]: ((min ?? max!) + (max ?? min!)) / 2 } }) }];
   };
 
   const stops = new Set(trip.days.flatMap((day) => day.activities.map((stop) => stop.id)));
@@ -298,10 +300,10 @@ export function roughly(sum: Sum, money: Money, step = 10_000): string {
 }
 
 /** One row of the costs. A price in dong that somebody typed in is not a guess. */
-export function rowPrice({ sum, item }: CostRow, by: number, money: Money): string {
+export function rowPrice({ sum, item, own }: CostRow, by: number, money: Money): string {
   if (!sum) return "Chưa rõ giá";
   if (!Object.values(sum).some(Boolean)) return "Miễn phí";
-  const typed = item?.amount !== undefined && (item.currency ?? "VND") === "VND";
+  const typed = item?.amount !== undefined ? (item.currency ?? "VND") === "VND" : own && money.currency === "VND";
   return typed ? exactPrice(Math.round(sum.VND * by)) : roughly(times(sum, by), money, 1000);
 }
 

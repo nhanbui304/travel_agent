@@ -21,9 +21,17 @@ it("walks what is near and drives a taxi", () => {
   expect(mode("transit", 1.2)).toBe("walking");
   expect(mode("walk", 6)).toBe("walking");
   expect(mode("taxi", 0.8)).toBe("driving");
+  expect(mode("car", 6)).toBe("driving");
+  expect(mode("motorbike", 6)).toBe("two-wheeler");
 });
 
 it("needs both places", () => {
   expect(legUrl({}, to, "transit", 6)).toBeUndefined();
   expect(legUrl(from, { lat: 1 }, "transit", 6)).toBeUndefined();
+});
+
+it("starts from where the phone is while on the way", () => {
+  const url = new URL(legUrl(from, to, "motorbike", 6, true)!);
+  expect(url.searchParams.has("origin")).toBe(false);
+  expect(url.searchParams.get("destination")).toBe("1.3,103.83");
 });

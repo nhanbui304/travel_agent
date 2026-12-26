@@ -36,6 +36,8 @@ type Props = {
   busy: boolean;
   /** The way between stops is being worked out again. */
   pending?: boolean;
+  /** The day of the trip that is today, where the way starts from where the phone is. */
+  today?: number;
   readOnly: boolean;
   /** Forecast by day number, for the days that have one. */
   weather?: Record<number, DayWeather>;
@@ -61,32 +63,33 @@ function DayEnd({ day, children }: { day: Day; children: ReactNode }) {
   );
 }
 
-type LegProps = { leg: LegData | undefined; pending: boolean; transport?: string; from: Activity; to: Activity };
+type LegProps = { leg: LegData | undefined; pending: boolean; transport?: string; from: Activity; to: Activity; today: boolean };
 
-function Leg({ leg, pending, transport, from, to }: LegProps) {
+function Leg({ leg, pending, transport, from, to, today }: LegProps) {
   const ref = useFlash<HTMLElement>(leg?.[1]);
   if (pending) return <p className="leg">Đang tính đường đi…</p>;
   if (!leg) return <p className="leg">Chưa tính được đường đi</p>;
+  const [minutes, km] = leg;
+  const url = legUrl(from, to, transport, km, today);
+  const way = url && (
+    <a href={url} target="_blank" rel="noreferrer" aria-label={`Chỉ đường tới ${placeName(to)}`}>
+      Chỉ đường
+    </a>
+  );
   if (transport === "transit") {
-    const [minutes, km] = leg;
-    const url = legUrl(from, to, transport, km);
     return (
       <p className="leg">
         <b ref={ref}>{formatKm(km)}</b>{" "}
         <span>
           {km <= WALK_KM ? "Đi bộ" : "Metro, xe buýt"}, khoảng {Math.max(1, Math.round(minutes))} phút
         </span>{" "}
-        {url && (
-          <a href={url} target="_blank" rel="noreferrer" aria-label={`Chỉ đường tới ${placeName(to)}`}>
-            Chỉ đường
-          </a>
-        )}
+        {way}
       </p>
     );
   }
   return (
     <p className="leg">
-      <b ref={ref}>{formatKm(leg[1])}</b>, {leg[0] < 1 ? "chưa tới 1" : Math.round(leg[0])} phút
+      <b ref={ref}>{formatKm(km)}</b>, {minutes < 1 ? "chưa tới 1" : Math.round(minutes)} phút{way && <> {way}</>}
     </p>
   );
 }
@@ -109,7 +112,7 @@ function BookedLines({ lines = [], onOpen }: { lines?: DayLine[]; onOpen?: (id: 
 const still = () => null;
 
 export default function DayList(props: Props) {
-  const { trip, selected, activeKey, hotKey, busy, pending = false, readOnly, weather = {}, bookings, onBooking } = props;
+  const { trip, selected, activeKey, hotKey, busy, pending = false, today, readOnly, weather = {}, bookings, onBooking } = props;
   const { onToggle, onHot, onMove, renderPanel, renderEnd } = props;
 
   const movesOf = (activity: Activity, day: Day, index: number): MenuItem[] => {
@@ -206,6 +209,7 @@ export default function DayList(props: Props) {
                             transport={trip.transport}
                             from={activity}
                             to={day.activities[index + 1]}
+                            today={day.day_number === today}
                           />
                         )}
                       </li>
