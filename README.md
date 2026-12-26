@@ -12,6 +12,10 @@ A web app that plans trips in Vietnam and abroad. Enter a city, or send the phot
 
 ![Typing "3 days in Da Lat from next Friday, by motorbike", checking the summary and getting a day-by-day plan on a map](docs/images/plan.gif)
 
+**Plan together.** Several people can edit one trip at the same time. Each sees who else has it open, and changes show up without reloading.
+
+![Two phones with the same trip: An moves a stop and it moves on Bình's phone, then Bình moves another stop to day 2 and An's plan follows](docs/images/together.gif)
+
 **Drag a suggested place into a day.** The app finds a time that fits and says how much travel it adds.
 
 ![Dragging a cafe from the panel on the right into day 1 of a trip](docs/images/add-place.gif)
@@ -34,6 +38,7 @@ A web app that plans trips in Vietnam and abroad. Enter a city, or send the phot
 
 ## Features
 
+- **Plan together:** send a view-only or editable link, or invite people by email; they get a mail that leads to the trip. Everyone who can edit works on the same trip at once, changes show up right away, and two edits made at the same moment are both kept. Editing needs a Google sign-in; looking does not.
 - **Plan from a city:** choose the number of days, start date, pace and transport. It usually takes 1 to 2 minutes, and you can close the page and pick up where it left off.
 - **Trips abroad:** prices are in the local currency with the value in dong below. You can get around by metro, bus and on foot, with a Google Maps link for each leg. Enter your flight times to keep the first and last day light. Each trip covers one city. Type a big country such as Japan and the app offers its main cities.
 - **Plan from a tour photo or text:** the app reads the stops, finds them on Google Maps, works out the routes, and points out places that are closed or days that end too late.
@@ -48,7 +53,6 @@ A web app that plans trips in Vietnam and abroad. Enter a city, or send the phot
 - **Filter the map:** show only sights, places to eat or cafes, including those that are not in the plan yet.
 - **Favourites:** save a place with a heart and it comes up again on your next trip there. Everybody sees which places in a city are loved, with a number from 3 people up and never with names.
 - **Guide:** a short drive over the trip page shows new visitors what is where. It can be started again from the menu.
-- **Sharing:** send a view-only or editable link, or invite people by email. Changes show up right away for everyone who has the trip open.
 - **Calendar:** one click puts the trip into Google Calendar as a calendar of its own, and doing it again updates it. There is an `.ics` file for Apple Calendar and Outlook.
 - **Daily weather** for the days of the trip.
 
