@@ -1161,4 +1161,30 @@ def test_prompt_lists_tight_stops_under_45_minutes_and_reply_rules(api):
 	assert "KHÔNG nói rằng lịch đang đi vòng" in rules
 
 
-
+@pytest.mark.parametrize(("said", "shown"), [
+	("Mình đã đổi giờ Nam 3 sang 14:00.", "Mình đề xuất đổi giờ Nam 3 sang 14:00."),
+	("Mình vừa dời Nam 3 sang ngày 2.", "Mình đề xuất dời Nam 3 sang ngày 2."),
+	("Mình đổi giờ Nam 3.", "Mình đề xuất đổi giờ Nam 3."),
+	("Mình đã giữ nguyên thứ tự và đổi giờ Nam 3.", "Mình đề xuất giữ nguyên thứ tự và đổi giờ Nam 3."),
+	("Đã đổi giờ Nam 3 sang 14:00.", "Mình đề xuất đổi giờ Nam 3 sang 14:00."),
+	("Theo ý bạn, mình đã bỏ Nam 1 và đã dời Nam 3.", "Theo ý bạn, mình đề xuất bỏ Nam 1 và đề xuất dời Nam 3."),
+	("Giờ của Nam 3 đã được đổi sang 14:00.", "Giờ của Nam 3 có thể đổi sang 14:00."),
+	# What is already true, or already an offer, stays as it is.
+	("Mình đề xuất đổi giờ Nam 3.", "Mình đề xuất đổi giờ Nam 3."),
+	("Mình chưa đổi gì trong lịch.", "Mình chưa đổi gì trong lịch."),
+	("Bạn đã thêm Nam 1, và Nam 2 đã có trong lịch.", "Bạn đã thêm Nam 1, và Nam 2 đã có trong lịch."),
+	("Nam 1 đã được xếp vào ngày 1.", "Nam 1 đã được xếp vào ngày 1."),
+	("Mình bỏ qua quán ít sao.", "Mình bỏ qua quán ít sao."),
+])
+def test_the_reply_never_says_that_an_offered_change_is_made(api, said, shown):
+	_set_zigzag_trip(api)
+	schedule = TourSchedule(city="Vũng Tàu", stops=[TourStop(day=1, name="Nam 1")])
+	comparison = PictureComparison(
+		reply=said,
+		keep_order=True,
+		ops=[PictureEditOp(op="retime", day=1, index=2, place_name="Nam 3", time="14:00")],
+	)
+	res = api.send_picture(schedule, comparison, text="đổi giờ Nam 3 sang 14h")
+	assert res.json()["messages"][-1]["content"] == (
+		f"Ảnh có 1 điểm, 1 điểm bạn đã có trong lịch. {shown} Bấm Áp dụng nếu bạn muốn đổi như dưới đây."
+	)

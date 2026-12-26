@@ -5,6 +5,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from datetime import time
 import logging
+import re
 
 from travel_agent.models.chat_schemas import ChatIntent, PictureAdd, PictureComparison, PictureEditOp
 from travel_agent.models.itinerary import Itinerary, ItineraryActivity
@@ -48,6 +49,14 @@ _MAX_COMPARE_ADDS = 6
 _MIN_GAP_MINUTES = 45
 _COMPARE_OPS = frozenset({"move", "retime", "remove"})
 
+# The AI sometimes says that a change is made, when it is only offered.
+_CHANGE = r"(?:đổi|dời|chuyển|sắp|xếp|thêm|bỏ(?! qua)|xoá|xóa|cập nhật|điều chỉnh|chỉnh|sửa|thay|giữ|lùi|đẩy|đảo|hoán đổi|áp dụng|thực hiện)\b"
+_MINE = re.compile(rf"\b(mình) (?:(?:đã|vừa|mới) )*(?={_CHANGE})", re.IGNORECASE)
+_NOBODYS = re.compile(rf"(^|[.!?:\n]\s*)(?:đã|vừa) (?={_CHANGE})", re.IGNORECASE)
+_JOINED = re.compile(rf"\b(và|nên|rồi|đồng thời) (?:đã|vừa) (?={_CHANGE})", re.IGNORECASE)
+# "Đã được xếp vào ngày 2" may only tell what the trip has, so it stays.
+_PASSIVE = re.compile(r"\b(?:đã|vừa) được (?=(?:đổi|dời|chuyển|cập nhật|điều chỉnh|sắp lại|sắp xếp lại)\b)", re.IGNORECASE)
+
 # One day needs far fewer places to choose from than a whole trip.
 ENOUGH_FOR_A_DAY = 5
 
@@ -72,6 +81,14 @@ def _find_open(name: str, city: str, category: str, near: tuple[float, float] | 
 	if found is None and category == "sight":
 		return find_open_place(name, city, "", near)
 	return found
+
+
+def _as_offer(reply: str) -> str:
+	"""Nothing changes before the person agrees, so "mình đã đổi" becomes "mình đề xuất đổi"."""
+	reply = _MINE.sub(r"\1 đề xuất ", reply)
+	reply = _NOBODYS.sub(r"\1Mình đề xuất ", reply)
+	reply = _JOINED.sub(r"\1 đề xuất ", reply)
+	return _PASSIVE.sub("có thể ", reply)
 
 
 def _nearest_stop(itinerary: Itinerary | None, place: Place | None) -> tuple[str, int | None, float | None]:
@@ -482,7 +499,7 @@ class WebChatService(ChatService):
 
 		in_trip = sum(1 for item in items if item.planned is not None)
 		parts = [f"Ảnh có {len(items)} điểm, {in_trip} điểm bạn đã có trong lịch."]
-		if body := (comparison.reply or "").strip():
+		if body := _as_offer((comparison.reply or "").strip()):
 			parts.append(body)
 		if proposal is not None:
 			parts.append(_APPLY_SUFFIX)
