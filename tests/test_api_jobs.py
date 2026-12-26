@@ -159,13 +159,27 @@ def test_a_big_country_asks_for_a_city_and_costs_nothing(api):
 
 @pytest.mark.parametrize(
 	"error,status,says",
-	[(UnsupportedCountry(), 422, "chưa hỗ trợ"), (UnknownDestination(), 422, "tên nước"), (RuntimeError("HTTP 503: secret"), 503, "Gemini")],
+	[
+		(UnsupportedCountry(), 422, "chưa hỗ trợ"),
+		(UnknownDestination(), 422, "Mình chưa tìm thấy nơi nào tên “Huế”."),
+		(RuntimeError("HTTP 503: secret"), 503, "Gemini"),
+	],
 )
 def test_a_place_that_cannot_be_planned_costs_nothing(api, error, status, says):
 	api.steps.where = error
 	answer = api.call("POST", "/jobs", FORM)
 	assert answer.status_code == status and says in answer.json()["detail"] and "secret" not in answer.text
 	assert api.left() == 2
+
+
+@pytest.mark.parametrize("path", ["/jobs", "/trips/empty"])
+@pytest.mark.parametrize("typed", ["Nick, Nhật Bản", "{x}", "100% %s {x}"])
+def test_unknown_place_message_quotes_what_was_typed(api, path, typed):
+	api.steps.where = UnknownDestination(typed)
+	answer = api.call("POST", path, {**FORM, "destination": f" {typed} "})
+	expected = f"Mình chưa tìm thấy nơi nào tên “{typed}”. Bạn xem lại tên, hoặc ghi rõ hơn nhé, ví dụ Kyoto, Nhật Bản."
+	assert answer.status_code == 422 and answer.json()["detail"] == expected
+	assert api.left() == 2 and api.trips.list_for(ME) == []
 
 
 def test_flights_that_leave_no_time_at_all_cost_nothing(api):

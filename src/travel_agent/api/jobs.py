@@ -27,7 +27,12 @@ from travel_agent.models.itinerary import Itinerary, ItineraryDay
 from travel_agent.models.travel_preferences import Transport, TravelPreferences
 from travel_agent.models.trip_request import TripRequest
 from travel_agent.services.countries import COUNTRIES, find_country, get_country
-from travel_agent.services.destinations import UnknownDestination, UnsupportedCountry
+from travel_agent.services.destinations import (
+	UNKNOWN_PLACE,
+	UNSUPPORTED_COUNTRY,
+	UnknownDestination,
+	UnsupportedCountry,
+)
 from travel_agent.services.exchange_rate import rate_to_vnd
 from travel_agent.services.places_store import PlacesStore
 from travel_agent.services.plan_edit import ensure_ids
@@ -45,8 +50,6 @@ NEXT_STEP = {"research": "places", "places": "plan", "plan": "routes", "routes":
 MAX_TRIES = 3
 MAX_IMAGE_BYTES = 4 * 1024 * 1024
 MAX_TEXT = 20_000
-UNSUPPORTED_COUNTRY = "App chưa hỗ trợ nước này."
-UNKNOWN_PLACE = "Chưa rõ nơi này ở đâu. Bạn ghi thêm tên nước nhé, ví dụ Kyoto, Nhật Bản."
 NO_TIME = "Với giờ bay này thì không còn lúc nào để đi chơi. Bạn xem lại giờ hạ cánh và giờ bay về nhé."
 NO_TOUR_LEFT = "Hôm nay bạn đã dùng hết lượt hỏi AI miễn phí. Mai bạn gửi lại nhé, hoặc nhập key riêng để không giới hạn."
 BAD_IMAGE = "Chỉ nhận ảnh png, jpg, webp tối đa 4 MB."
@@ -155,7 +158,7 @@ def _request(body: PlanRequest, steps, keys: OwnKeys) -> TripRequest | JSONRespo
 	except UnsupportedCountry as error:
 		raise HTTPException(422, UNSUPPORTED_COUNTRY) from error
 	except UnknownDestination as error:
-		raise HTTPException(422, UNKNOWN_PLACE) from error
+		raise HTTPException(422, UNKNOWN_PLACE.format(body.destination)) from error
 	except Exception as error:
 		logger.warning("destination lookup failed: %s", type(error).__name__)
 		raise HTTPException(503, friendly_ai_error(error, keys)) from error
