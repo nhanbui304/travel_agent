@@ -333,14 +333,22 @@
 .chat-place-actions a { display: inline-flex; align-items: center; min-height: 32px; color: var(--link); font-weight: 500; }
 .chat-places h3 { padding-right: 0; }
 .chat-places .place-muted { font-size: .9375rem; }
+.chat-reason { margin-top: 2px; font-size: .875rem; line-height: 1.35; }
 .chat-added { font-weight: 600; }
 .chat-change { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--grip); }
 .chat-change > ul { display: grid; gap: 6px; }
 .chat-change > ul > li { font-weight: 600; }
 .chat-change ol { margin-top: 4px; font-weight: 400; }
-.chat-form { display: flex; flex: none; align-items: end; gap: 8px; padding: 10px; border-top: 1px solid var(--line); }
+.chat-form { display: grid; flex: none; gap: 8px; padding: 10px; border-top: 1px solid var(--line); }
+.chat-row { display: flex; align-items: end; gap: 8px; min-width: 0; }
+.chat-pick { display: grid; flex: none; place-items: center; width: 44px; min-height: 44px; padding: 0; }
+.chat-picked { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 6px 6px 8px; border-radius: 8px; background: var(--fill); font-size: .875rem; }
+.chat-picked img { flex: none; width: 40px; height: 40px; border-radius: 6px; object-fit: cover; background: var(--blank); }
+.chat-picked span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-picked button { display: grid; flex: none; place-items: center; width: 44px; height: 44px; margin: -6px -6px -6px 0; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--soft); }
+.chat-picked button:hover { background: var(--hover); color: var(--ink); }
 .chat-form textarea { flex: 1; min-width: 0; padding: 8px 12px; border: 1.5px solid var(--field); border-radius: 8px; background: var(--card); color: var(--ink); font: inherit; line-height: 1.4; resize: none; }
-.chat-form .solid { min-height: 44px; }
+.chat-form .solid { flex: none; min-height: 44px; }
 
 @media (max-width: 359px) {
   .extras-open { padding: 4px 8px; font-size: .875rem; }

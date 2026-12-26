@@ -1,18 +1,23 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Answer } from "@/lib/api";
-import { dismissChange, type Change, type ChatMessage } from "@/lib/chat";
+import { dismissChange, findChatPlace, type Change, type ChatMessage, type ChatPlace } from "@/lib/chat";
 import { isKind, KINDS, kindOf } from "@/lib/spots";
+import { PICTURE_TYPES } from "@/lib/tourPicture";
 import { formatKm, formatRating, httpsUrl, inPlan, nearestStop, photoUrl, type PlaceOption, type Trip } from "@/lib/trip";
 import type { Chat } from "@/lib/useChat";
-import { Close, Icon, Star } from "./icons";
+import { Close, Icon, Picture, Star } from "./icons";
 import Photo from "./Photo";
 import { mapsLink, searchLink } from "./PlaceDetails";
 
 const EXAMPLES = ["Tìm quán gà nướng", "Ngày 2 nhẹ nhàng hơn", "Thay bữa tối ngày 1 bằng quán hải sản", "Thêm một quán cà phê vào chiều ngày 1"];
 const STATUS = { applied: "Đã áp dụng", dismissed: "Đã bỏ qua" };
+
+/** The suggested day from the card when it fits this trip, else the nearest stop's day. */
+const dayFor = (trip: Trip, place: ChatPlace, nearDay?: number) =>
+  place.day !== undefined && trip.days.some((day) => day.day_number === place.day) ? place.day : nearDay;
 
 type Props = {
   tripId: string;
@@ -69,22 +74,26 @@ function Proposal({ change, busy, onApply, onDismiss }: {
 }
 
 /** Places the assistant found. The person picks which of them go into the plan. */
-function Found({ places, trip, busy, onAdd, onLook }: {
-  places: NonNullable<ChatMessage["places"]>;
+function Found({ places, trip, busy, finding, onAdd, onFind, onLook }: {
+  places: ChatPlace[];
   trip: Trip;
   busy: boolean;
+  finding: number | "other" | null;
   onAdd: Props["onAdd"];
+  onFind: (index: number) => void;
   onLook: Props["onLook"];
 }) {
   return (
     <ul className="chat-places">
-      {places.map((place) => {
-        const near = nearestStop(trip, place);
+      {places.map((place, index) => {
+        const hasCoords = place.lat != null && place.lon != null;
+        const near = hasCoords ? nearestStop(trip, place) : undefined;
         const planned = inPlan(trip, place);
+        const looking = finding === index;
         const link = place.source_url ? searchLink(place.name, place.address) : mapsLink({ ...place, title: place.name });
         const article = httpsUrl(place.source_url);
         return (
-          <li key={place.place_id ?? place.name} className="option">
+          <li key={index} className="option">
             <span className="option-photo">
               <Icon of={kindOf(place)} />
               <Photo className="photo-option" src={photoUrl(place.thumbnail, 192, 192)} />
@@ -99,27 +108,50 @@ function Found({ places, trip, busy, onAdd, onLook }: {
                   </span>
                 )}
               </p>
+              {place.reason && <p className="chat-reason">{place.reason}</p>}
               {place.address && <p className="place-muted">{place.address}</p>}
-              {place.source_url && (
-                <p className="place-muted">{place.lat === undefined ? "Chưa có vị trí trên bản đồ" : "Vị trí trên bản đồ gần đúng"}</p>
+              {!planned && place.unsaved && <p className="place-muted">Chưa có trong danh sách đã lưu</p>}
+              {place.missing && <p className="place-muted">Chưa tìm thấy vị trí trên bản đồ</p>}
+              {!place.missing && place.source_url && (
+                <p className="place-muted">{!hasCoords ? "Chưa có vị trí trên bản đồ" : "Vị trí trên bản đồ gần đúng"}</p>
               )}
               {!planned && near && <p className="place-muted">{`Cách ${near.name} (ngày ${near.day}) ${formatKm(near.km)}`}</p>}
             </div>
             <div className="chat-place-actions">
               {planned ? (
                 <p className="chat-added">Đã có trong lịch</p>
+              ) : place.unsaved ? (
+                <button
+                  type="button"
+                  className="quiet"
+                  aria-label={looking ? `Đang tìm ${place.name}…` : `Tìm và thêm ${place.name}`}
+                  disabled={busy || finding !== null}
+                  onClick={() => onFind(index)}
+                >
+                  {looking ? "Đang tìm…" : "Tìm và thêm"}
+                </button>
+              ) : place.missing ? (
+                <button
+                  type="button"
+                  className="quiet"
+                  aria-label={`Thêm ${place.name} bằng tên`}
+                  disabled={busy}
+                  onClick={() => onAdd({ name: place.name }, dayFor(trip, place))}
+                >
+                  Thêm bằng tên
+                </button>
               ) : (
                 <button
                   type="button"
                   className="quiet"
                   aria-label={`Thêm ${place.name} vào lịch`}
                   disabled={busy}
-                  onClick={() => onAdd(place, near?.day)}
+                  onClick={() => onAdd(place, dayFor(trip, place, near?.day))}
                 >
                   Thêm vào lịch
                 </button>
               )}
-              {place.lat !== undefined && place.lon !== undefined && (
+              {hasCoords && (
                 <button type="button" className="quiet" aria-label={`Xem ${place.name} trên bản đồ`} onClick={() => onLook(place)}>
                   Xem trên bản đồ
                 </button>
@@ -154,14 +186,19 @@ const Dots = () => (
 /** The assistant floats over the bottom right corner and never moves the page. */
 export default function ChatBox({ tripId, trip, chat, open, onOpen, closed, busy, onApply, onAdd, onLook }: Props) {
   const usable = closed === undefined;
-  const { messages, left, text, setText, asking, problem, load, ask, settle } = chat;
+  const { messages, left, text, setText, picture, choosePicture, asking, problem, load, ask, askPicture, settle } = chat;
   // How many messages there were when the box was last open.
   const [seen, setSeen] = useState<number | null>(null);
+  const [finding, setFinding] = useState<{ id: string; index: number } | null>(null);
   const log = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
   const launcher = useRef<HTMLButtonElement>(null);
   const loadNow = useEffectEvent(load);
+
+  const preview = useMemo(() => (picture ? URL.createObjectURL?.(picture) : undefined), [picture]);
+  useEffect(() => () => void (preview && URL.revokeObjectURL?.(preview)), [preview]);
 
   useEffect(() => {
     if (!open) return;
@@ -170,13 +207,26 @@ export default function ChatBox({ tripId, trip, chat, open, onOpen, closed, busy
     if (usable) loadNow();
   }, [open, usable]);
 
+  const count = messages?.length;
+  const lastPlaces = useEffectEvent(() => messages?.at(-1)?.places?.length);
   useEffect(() => {
     const box = log.current;
     if (!open || !box) return;
     // A list of places is read from its start, anything else from its end.
-    const found = asking === null && !problem && messages?.at(-1)?.places?.length ? box.lastElementChild : null;
+    const found = asking === null && !problem && lastPlaces() ? box.lastElementChild : null;
     box.scrollTo?.({ top: found instanceof HTMLElement ? found.offsetTop - box.offsetTop - 10 : box.scrollHeight });
-  }, [open, messages, asking, problem]);
+    // Only for a new message: a card that was looked up stays where the person clicked.
+  }, [open, count, asking, problem]);
+
+  const findCard = async (messageId: string, index: number) => {
+    if (finding !== null) return;
+    setFinding({ id: messageId, index });
+    const updated = await settle(findChatPlace(tripId, messageId, index));
+    setFinding(null);
+    const place = updated?.places?.[index];
+    if (!place || place.missing || place.unsaved || inPlan(trip, place)) return;
+    onAdd(place, dayFor(trip, place, nearestStop(trip, place)?.day));
+  };
 
   const unread = seen !== null && (messages?.length ?? 0) > seen;
   const minimise = () => {
@@ -223,7 +273,7 @@ export default function ChatBox({ tripId, trip, chat, open, onOpen, closed, busy
             {messages === null && !problem && <p className="place-muted">Đang mở đoạn chat…</p>}
             {messages?.length === 0 && asking === null && (
               <div className="chat-hello">
-                <p>Hỏi về một địa điểm, nhờ tìm quán, hoặc nhờ sửa lịch. Lịch chỉ đổi khi bạn bấm Áp dụng.</p>
+                <p>Hỏi về một địa điểm, nhờ tìm quán, nhờ sửa lịch, hoặc gửi ảnh lịch trình để đối chiếu. Lịch chỉ đổi khi bạn bấm Áp dụng.</p>
                 <ul>
                   {EXAMPLES.map((example) => (
                     <li key={example}>
@@ -242,16 +292,25 @@ export default function ChatBox({ tripId, trip, chat, open, onOpen, closed, busy
             {messages?.map((message) => (
               <div key={message.id} className={`bubble ${message.role === "user" ? "is-user" : message.places?.length ? "has-places" : ""}`}>
                 {message.role === "user" && !message.mine && <p className="place-muted">Người cùng chuyến</p>}
-                <p>{message.content}</p>
-                {message.places && message.places.length > 0 && (
-                  <Found places={message.places} trip={trip} busy={busy} onAdd={onAdd} onLook={onLook} />
-                )}
+                {message.picture && <p className="place-muted">Đã gửi 1 ảnh</p>}
+                {message.content && <p>{message.content}</p>}
                 {message.change && (
                   <Proposal
                     change={message.change}
-                    busy={busy}
+                    busy={busy || finding !== null}
                     onApply={() => settle(onApply(message))}
                     onDismiss={() => settle(dismissChange(tripId, message.id))}
+                  />
+                )}
+                {message.places && message.places.length > 0 && (
+                  <Found
+                    places={message.places}
+                    trip={trip}
+                    busy={busy}
+                    finding={finding ? (finding.id === message.id ? finding.index : "other") : null}
+                    onAdd={onAdd}
+                    onFind={(index) => findCard(message.id, index)}
+                    onLook={onLook}
                   />
                 )}
               </div>
@@ -259,13 +318,18 @@ export default function ChatBox({ tripId, trip, chat, open, onOpen, closed, busy
             {asking !== null && (
               <>
                 <div className="bubble is-user">
-                  <p>{asking}</p>
+                  {asking.picture && <p className="place-muted">Đã gửi 1 ảnh</p>}
+                  {asking.text && <p>{asking.text}</p>}
                 </div>
                 <div className="bubble is-typing">
                   <Dots />
                   <span className="sr-only">Trợ lý đang trả lời…</span>
                 </div>
-                <p className="chat-slow place-muted">Vẫn đang làm. Làm lại cả ngày có thể mất một phút.</p>
+                <p className="chat-slow place-muted">
+                  {asking.picture
+                    ? "Đang đọc ảnh và đối chiếu, có thể mất một phút."
+                    : "Vẫn đang làm. Làm lại cả ngày có thể mất một phút."}
+                </p>
               </>
             )}
             {problem && (
@@ -284,27 +348,74 @@ export default function ChatBox({ tripId, trip, chat, open, onOpen, closed, busy
             className="chat-form"
             onSubmit={(event) => {
               event.preventDefault();
-              if (asking === null) ask(text);
+              if (asking !== null) return;
+              if (picture) askPicture(picture, text);
+              else ask(text);
             }}
           >
-            <textarea
-              ref={input}
-              rows={2}
-              maxLength={2000}
-              aria-label="Tin nhắn cho trợ lý"
-              placeholder="Nhắn cho trợ lý"
-              value={text}
-              onChange={(event) => setText(event.target.value)}
-              onKeyDown={(event) => {
-                // While typing Vietnamese, Enter can belong to the input method.
-                if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
-                event.preventDefault();
-                event.currentTarget.form?.requestSubmit();
-              }}
-            />
-            <button type="submit" className="solid" disabled={asking !== null || !text.trim()}>
-              Gửi
-            </button>
+            {picture && (
+              <div className="chat-picked">
+                {/* eslint-disable-next-line @next/next/no-img-element -- a picture that only this browser has */}
+                {preview && <img src={preview} alt="" />}
+                <span>{picture.name}</span>
+                <button type="button" aria-label="Bỏ ảnh" onClick={() => choosePicture(null)}>
+                  <Close />
+                </button>
+              </div>
+            )}
+            <div className="chat-row">
+              <input
+                ref={fileInput}
+                type="file"
+                hidden
+                aria-label="Ảnh lịch trình"
+                accept={PICTURE_TYPES.join(",")}
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  if (file) choosePicture(file);
+                  // So that the same picture can be chosen again after it was removed.
+                  event.target.value = "";
+                }}
+              />
+              <button
+                type="button"
+                className="quiet chat-pick"
+                aria-label="Gửi ảnh lịch trình"
+                title="Gửi ảnh lịch trình"
+                disabled={asking !== null}
+                onClick={() => fileInput.current?.click()}
+              >
+                <Picture />
+              </button>
+              <textarea
+                ref={input}
+                rows={2}
+                maxLength={2000}
+                aria-label="Tin nhắn cho trợ lý"
+                placeholder="Nhắn cho trợ lý"
+                value={text}
+                onChange={(event) => setText(event.target.value)}
+                onPaste={(event) => {
+                  // Word and Excel put a picture of the text beside the text itself.
+                  if (event.clipboardData?.getData?.("text/plain")) return;
+                  const file =
+                    event.clipboardData?.files?.[0] ??
+                    [...(event.clipboardData?.items ?? [])].find((item) => item.kind === "file")?.getAsFile();
+                  if (!file) return;
+                  event.preventDefault();
+                  choosePicture(file);
+                }}
+                onKeyDown={(event) => {
+                  // While typing Vietnamese, Enter can belong to the input method.
+                  if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+                  event.preventDefault();
+                  event.currentTarget.form?.requestSubmit();
+                }}
+              />
+              <button type="submit" className="solid" disabled={asking !== null || (!text.trim() && !picture)}>
+                Gửi
+              </button>
+            </div>
           </form>
         </>
       )}

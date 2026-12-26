@@ -8,7 +8,7 @@ import { Star } from "./icons";
 import Parking from "./Parking";
 
 export function mapsLink(activity: Pick<Activity, "title" | "location" | "place_id" | "lat" | "lon">): string | null {
-  const point = activity.lat !== undefined && activity.lon !== undefined && `${activity.lat},${activity.lon}`;
+  const point = activity.lat != null && activity.lon != null && `${activity.lat},${activity.lon}`;
   if (!activity.place_id && !point) return null;
   const params = new URLSearchParams({ api: "1", query: activity.place_id ? placeName(activity) : String(point) });
   if (activity.place_id) params.set("query_place_id", activity.place_id);

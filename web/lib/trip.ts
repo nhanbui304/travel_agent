@@ -129,14 +129,14 @@ export const unusedOptions = (trip: Trip): PlaceOption[] => trip.options.filter(
 type Somewhere = { lat?: number; lon?: number };
 /** In a straight line. Undefined when one of the two is not on the map. */
 export function kmBetween(a: Somewhere, b: Somewhere): number | undefined {
-  if (a.lat === undefined || a.lon === undefined || b.lat === undefined || b.lon === undefined) return undefined;
+  if (a.lat == null || a.lon == null || b.lat == null || b.lon == null) return undefined;
   const rad = Math.PI / 180;
   return 6371 * rad * Math.hypot((a.lon - b.lon) * Math.cos(((a.lat + b.lat) / 2) * rad), a.lat - b.lat);
 }
 
 /** The stop closest to a place in a straight line. */
 export function nearestStop(trip: Trip, { lat, lon }: PlaceOption): { name: string; day: number; km: number } | undefined {
-  if (lat === undefined || lon === undefined) return undefined;
+  if (lat == null || lon == null) return undefined;
   return trip.days
     .flatMap((day) =>
       day.activities.flatMap((stop) => {

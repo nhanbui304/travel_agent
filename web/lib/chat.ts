@@ -8,15 +8,24 @@ export type Change = {
   items: { label: string; stops: string[] }[];
 };
 
+export type ChatPlace = PlaceOption & {
+  reason?: string;
+  day?: number;
+  unsaved?: true;
+  missing?: true;
+};
+
 export type ChatMessage = {
   id: string;
   role: "user" | "assistant";
   content: string;
   /** Written by the person looking at it, and not by someone else who edits this trip. */
   mine: boolean;
+  /** True when the user sent a picture with this message. The picture itself is never kept. */
+  picture?: boolean;
   change: Change | null;
   /** Places to choose from. */
-  places?: PlaceOption[];
+  places?: ChatPlace[];
 };
 
 const path = (trip: string, rest = "") => `/api/trips/${encodeURIComponent(trip)}/messages${rest}`;
@@ -29,6 +38,14 @@ export const readChat = (trip: string): Promise<Answer<Conversation>> => call("G
 /** With a day, the assistant suggests stops for what is still free of it. */
 export const askChat = (trip: string, text: string, day?: number): Promise<Answer<Conversation>> =>
   call("POST", path(trip), { text, day }, keyHeaders());
+export const askChatPicture = (trip: string, image: File, text = ""): Promise<Answer<Conversation>> => {
+  const form = new FormData();
+  form.append("image", image);
+  if (text) form.append("text", text);
+  return call("POST", path(trip, "/picture"), form, keyHeaders());
+};
+export const findChatPlace = (trip: string, id: string, index: number): Promise<Answer<{ message: ChatMessage }>> =>
+  call("POST", path(trip, ofMessage(id, `places/${index}/find`)), undefined, keyHeaders());
 export const applyChange = (
   trip: string,
   id: string,

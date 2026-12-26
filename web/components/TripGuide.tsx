@@ -76,7 +76,7 @@ export default function TripGuide({ sample, readOnly, onShow, onSheet, onClose }
           {
             at: ".chat-open",
             title: "Cần gì cứ nhắn trợ lý",
-            text: `Nhờ tìm quán, hỏi về một chỗ, hoặc sửa cả ngày bằng lời.${sample ? " Dùng được sau khi bạn lưu chuyến." : ""}`,
+            text: `Nhờ tìm quán, hỏi về một chỗ, sửa lịch bằng lời, hoặc gửi ảnh lịch trình để đối chiếu.${sample ? " Dùng được sau khi bạn lưu chuyến." : ""}`,
             says: "Tìm quán gà nướng gần đây",
             arrive: plan,
           },

@@ -100,3 +100,10 @@ export const HeartShape = () => (
     <path d="M12 20.5C5 15.500 3 12 3 8.700A4.700 4.700 0 0 1 12 6.500a4.700 4.700 0 0 1 9 2.200c0 3.300-2 6.800-9 11.800z" />
   </svg>
 );
+export const Picture = () => (
+  <svg {...line} width={20} height={20}>
+    <rect x="3" y="4" width="18" height="16" rx="2.5" />
+    <circle cx="8.5" cy="9" r="1.5" />
+    <path d="M3.5 18.5l4.5-4.5 2.5 2.5 5.5-5.5 4.5 4.5" />
+  </svg>
+);

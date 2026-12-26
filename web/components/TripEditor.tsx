@@ -491,8 +491,15 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
       type: "add",
       day,
       ...(automatic ? {} : { index: end }),
-      ...(place_id ? { place_id } : { title: name, ...(lat !== undefined && lon !== undefined && { lat, lon }) }),
-      ...(source_url && { address, ...(isKind(category) && { category }) }),
+      ...(place_id
+        ? { place_id }
+        : {
+            title: name,
+            ...(lat != null && lon != null && { lat, lon }),
+            // The server notes an address with a warning that the position is rough, which only fits a place from an article.
+            ...(source_url && address && { address }),
+            ...(isKind(category) && { category }),
+          }),
     });
   };
 

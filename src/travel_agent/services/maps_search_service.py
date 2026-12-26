@@ -75,6 +75,7 @@ class MapsSearchService:
 		max_km: float = 40.0,
 		*,
 		google_only: bool = False,
+		raise_on_error: bool = False,
 	) -> Place | None:
 		"""Find one named place in the city; reject results far from ``near``.
 
@@ -83,7 +84,8 @@ class MapsSearchService:
 		"""
 		if not google_only and self.country == "VN" and (known := find_open_place(name, city, category, near, max_km)):
 			return known
-		for place in self.search_places(f"{name}, {city}", city, category):
+		options = {"raise_on_error": True} if raise_on_error else {}
+		for place in self.search_places(f"{name}, {city}", city, category, **options):
 			if near is None or haversine_km(near, (place.lat, place.lon)) <= max_km:
 				return place
 		return None

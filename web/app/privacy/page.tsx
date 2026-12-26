@@ -24,12 +24,12 @@ export default function PrivacyPage() {
         <ul>
           <li><b>Tài khoản:</b> khi bạn đăng nhập bằng Google, app nhận email, tên và ảnh đại diện. App không biết mật khẩu của bạn.</li>
           <li><b>Chuyến đi:</b> lịch trình, đặt chỗ, chi phí và đồ mang bạn nhập, cùng tối đa 20 bản cũ để hoàn tác.</li>
-          <li><b>Tin nhắn với trợ lý trong chuyến:</b> lưu cùng chuyến, kèm email người gửi. Ai được sửa chuyến thì đọc được.</li>
+          <li><b>Tin nhắn với trợ lý trong chuyến:</b> lưu cùng chuyến, kèm email người gửi và dấu hiệu khi có gửi ảnh. Ai được sửa chuyến thì đọc được.</li>
           <li><b>Địa điểm yêu thích</b> của bạn.</li>
           <li><b>Số lượt dùng mỗi ngày và mỗi tuần</b> theo email, để tính lượt miễn phí. Số thư mời cũng được đếm theo email người gửi và người nhận, để chặn thư rác. Khi chưa đăng nhập, app đếm bằng mã tạo từ địa chỉ mạng, không lưu địa chỉ đó.</li>
           <li><b>Dữ liệu lúc lập lịch:</b> yêu cầu và kết quả từng bước, kèm email của bạn.</li>
         </ul>
-        <p>App không lưu ảnh lịch tour bạn gửi, tin nhắn ở ô chat trang chủ và key riêng.</p>
+        <p>App không lưu ảnh lịch trình bạn gửi (cả khi dựng lịch lẫn khi gửi cho trợ lý), tin nhắn ở ô chat trang chủ và key riêng.</p>
       </section>
 
       <section>
@@ -61,8 +61,8 @@ export default function PrivacyPage() {
       <section>
         <h2>App gửi gì cho dịch vụ khác</h2>
         <ul>
-          <li><b>Google Gemini:</b> yêu cầu chuyến đi, lịch trình, tin nhắn với trợ lý và ảnh lịch tour, để AI đọc và trả lời. Với gói miễn phí, Google có thể dùng nội dung này để cải thiện sản phẩm, nên đừng ghi thông tin nhạy cảm.</li>
-          <li><b>Tavily, SerpAPI, Google Maps, OpenStreetMap và HeiGIT:</b> tên nơi cần tìm, tọa độ, ngày đi và số khách khi tra phòng hoặc vé, để tìm địa điểm, giá và đường đi.</li>
+          <li><b>Google Gemini:</b> yêu cầu chuyến đi, lịch trình, tin nhắn với trợ lý và ảnh lịch trình bạn gửi, để AI đọc và trả lời. Với gói miễn phí, Google có thể dùng nội dung này để cải thiện sản phẩm, nên đừng ghi thông tin nhạy cảm.</li>
+          <li><b>Tavily, SerpAPI, Google Maps, OpenStreetMap và HeiGIT:</b> tên nơi cần tìm (kể cả điểm trong ảnh bạn chọn tra thêm), tọa độ, ngày đi và số khách khi tra phòng hoặc vé, để tìm địa điểm, giá và đường đi.</li>
           <li><b>Open-Meteo và OpenFreeMap:</b> trình duyệt tải thời tiết và bản đồ từ đây, nên họ thấy địa chỉ mạng của bạn và vùng bạn xem.</li>
           <li><b>Gmail:</b> khi bạn mời ai đó bằng email, app có thể gửi họ một thư mời. Thư ghi email của bạn, tên chuyến, ngày đi và link. Thư đã gửi nằm trong hộp thư của app.</li>
           <li><b>Supabase và Vercel:</b> nơi app lưu dữ liệu và chạy trang web. Họ có thể ghi nhật ký truy cập, gồm địa chỉ mạng.</li>

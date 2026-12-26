@@ -42,7 +42,7 @@ def to_proposal(payload: dict, itinerary: Itinerary) -> dict:
 	payload = {**copy.deepcopy(payload), "status": "pending"}
 	days = {day.day_number: day.activities for day in itinerary.days}
 	for op in payload["ops"]:
-		stops, index = days.get(op["day"], []), op.get("index")
+		stops, index = days.get(op.get("day"), []), op.get("index")
 		if index is not None and 0 <= index < len(stops) and stops[index].title == op.get("expected_title"):
 			op["stop_id"] = stops[index].id
 	return payload
@@ -70,7 +70,9 @@ def new_place_ids(payload: dict) -> list[str]:
 
 def offered_places(payload: dict | None) -> list[dict]:
 	"""The places a message lets the person choose from."""
-	return payload["places"] if payload and payload.get("type") == "places" else []
+	if not payload or payload.get("type") not in ("places", "edit_trip"):
+		return []
+	return payload.get("places") or []
 
 
 def _stops(itinerary: Itinerary) -> list[ItineraryActivity]:
@@ -115,6 +117,28 @@ def apply_proposal(itinerary: Itinerary, payload: dict, message_id: str, context
 	for number, op in enumerate(payload["ops"]):
 		kind = op["op"]
 		start = parse_hhmm(op.get("time") or "")
+		if kind == "arrange_trip":
+			days_order = op["days"]
+			current_pos = {
+				stop.id: (d_idx, idx)
+				for d_idx, day in enumerate(trip.days)
+				for idx, stop in enumerate(day.activities)
+			}
+			new_pos = {
+				stop_id: (d_idx, idx)
+				for d_idx, ids in enumerate(days_order)
+				for idx, stop_id in enumerate(ids)
+			}
+			if (
+				[len(ids) for ids in days_order] == [len(day.activities) for day in trip.days]
+				and len(new_pos) == len(current_pos)
+				and set(new_pos) == set(current_pos)
+			):
+				for stop in _stops(trip):
+					if stop.locked and new_pos[stop.id] != current_pos[stop.id]:
+						raise EditError("Có điểm vừa được khóa, bạn gửi lại ảnh để mình xếp lại nhé.")
+			edit(type="arrange_trip", days=days_order)
+			continue
 		if kind in ("replan_day", "fill_day"):
 			planned = itinerary_from_dict({"days": [op["planned_day"]]}).days[0]
 			for index, stop in enumerate(planned.activities):

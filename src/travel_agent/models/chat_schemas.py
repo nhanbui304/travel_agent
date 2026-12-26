@@ -161,3 +161,43 @@ class PlaceAdvice(BaseModel):
 		default=None,
 		description="Giá ước tính cao nhất mỗi người (loại tiền ghi trong yêu cầu): quán ăn/cà phê = 1 bữa thông thường, điểm tham quan = vé vào cổng người lớn; 0 nếu miễn phí, null nếu không rõ.",
 	)
+
+
+class PictureEditOp(BaseModel):
+	op: str = Field(
+		default="",
+		description="Chỉ dùng một trong ba thao tác: move (dời sang ngày khác), retime (đổi giờ) hoặc remove (bỏ điểm, chỉ khi người dùng yêu cầu trong câu hỏi).",
+	)
+	day: int = Field(description="Số thứ tự ngày hiện tại của điểm dừng trong lịch (bắt đầu từ 1).")
+	index: int | None = Field(
+		default=None,
+		description="Chỉ số [i] của điểm dừng trong ngày (0-indexed) theo tóm tắt lịch.",
+	)
+	place_name: str = Field(default="", description="Tên điểm dừng để đối chiếu với lịch hiện tại.")
+	to_day: int | None = Field(default=None, description="Số thứ tự ngày đích (1-indexed) khi op là move.")
+	time: str = Field(default="", description="Giờ 24h HH:MM khi op là retime (bắt buộc) hoặc move (tuỳ chọn).")
+
+
+class PictureAdd(BaseModel):
+	number: int = Field(description="Số thứ tự điểm trong danh sách đọc từ ảnh (bắt đầu từ 1).")
+	day: int | None = Field(default=None, description="Số ngày phù hợp trong lịch đang mở (bắt đầu từ 1).")
+	reason: str = Field(default="", description="Một câu ngắn gọn bằng tiếng Việt giải thích vì sao đáng thêm.")
+
+
+class PictureComparison(BaseModel):
+	reply: str = Field(
+		default="",
+		description="Tối đa 4 câu nhận xét ngắn gọn bằng tiếng Việt tự nhiên, không chào hỏi, chỉ dựa trên dữ liệu đã cho, không nói rằng đã sửa lịch.",
+	)
+	keep_order: bool = Field(
+		default=False,
+		description="Chỉ đặt true khi người dùng yêu cầu cụ thể không hợp với thứ tự sắp lại (ví dụ chỉ muốn đổi giờ một điểm hoặc muốn giữ nguyên thứ tự hiện tại).",
+	)
+	ops: list[PictureEditOp] = Field(
+		default_factory=list,
+		description="Tối đa 6 thao tác move, retime hoặc remove lên các điểm không cố định trong lịch đang mở.",
+	)
+	adds: list[PictureAdd] = Field(
+		default_factory=list,
+		description="Tối đa 6 điểm đáng thêm từ danh sách đọc từ ảnh (không chọn điểm đã có trong lịch).",
+	)

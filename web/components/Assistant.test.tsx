@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Day, TripData } from "@/lib/trip";
 import { readKeys, saveKeys } from "@/lib/ownKeys";
+import PrivacyPage from "@/app/privacy/page";
 import Home from "./Home";
 import KeysForm from "./KeysForm";
 import TripEditor from "./TripEditor";
@@ -45,13 +46,23 @@ beforeEach(() => {
   sent = [];
   localStorage.clear();
   sessionStorage.clear();
+  // The preview; jsdom cannot make one.
+  URL.createObjectURL = () => "blob:picture";
+  URL.revokeObjectURL = () => {};
+  Element.prototype.scrollTo = () => {};
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function () {
+    this.open = false;
+  };
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, init?: RequestInit) => {
       const call = `${init?.method ?? "GET"} ${url}`;
       sent.push({
         call,
-        body: typeof init?.body === "string" ? JSON.parse(init.body) : undefined,
+        body: typeof init?.body === "string" ? JSON.parse(init.body) : init?.body,
         headers: new Headers(init?.headers),
       });
       const queue = answers[call] ?? [];
@@ -424,4 +435,366 @@ it("fits the rest of a late day in, and lets a stop be kept", async () => {
       dropped: [],
     },
   });
+});
+
+const photo = (name = "lich.png", type = "image/png", bytes: BlobPart = "img") => new File([bytes], name, { type });
+const pickPicture = (file: File) => {
+  fireEvent.change(screen.getByLabelText("Ảnh lịch trình"), { target: { files: [file] } });
+};
+const twoDays = (): TripData => ({
+  ...trip(4, ["a"]),
+  itinerary: {
+    days: [
+      { day_number: 1, activities: [{ id: "a", title: "Hải đăng", lat: 10.33, lon: 107.07 }] },
+      { day_number: 2, activities: [{ id: "b", title: "Bãi Sau", lat: 10.34, lon: 107.09 }] },
+    ],
+  },
+});
+
+it("sends a schedule picture with text, shows waiting state and clears the picture on success", async () => {
+  saveKeys({ gemini: "gk-1", tavily: "tk-1" });
+  let reply!: (answer: Reply) => void;
+  answers["POST /api/trips/t1/messages/picture"] = [new Promise<Reply>((resolve) => (reply = resolve))];
+  render(<TripEditor original={trip(4, ["a"])} />);
+  open();
+  await screen.findByText(/gửi ảnh lịch trình/);
+  const pickBtn = screen.getByRole("button", { name: "Gửi ảnh lịch trình" });
+  expect(pickBtn).toBeTruthy();
+
+  const file = photo("tour.png");
+  pickPicture(file);
+  expect(screen.getByText("tour.png")).toBeTruthy();
+  expect(document.querySelector<HTMLImageElement>(".chat-picked img")?.getAttribute("src")).toBe("blob:picture");
+  fireEvent.change(box(), { target: { value: "đối chiếu giúp mình" } });
+  fireEvent.click(screen.getByText("Gửi"));
+
+  expect(screen.getByText("Đã gửi 1 ảnh")).toBeTruthy();
+  expect(screen.getByText("đối chiếu giúp mình")).toBeTruthy();
+  expect(screen.getByText("Đang đọc ảnh và đối chiếu, có thể mất một phút.")).toBeTruthy();
+
+  await act(async () =>
+    reply({
+      status: 201,
+      body: {
+        messages: [
+          { ...said("1", "user", "đối chiếu giúp mình"), picture: true },
+          said("2", "assistant", "Ảnh có 3 điểm, 1 điểm bạn đã có trong lịch."),
+        ],
+      },
+    }),
+  );
+
+  expect(screen.getByText("Ảnh có 3 điểm, 1 điểm bạn đã có trong lịch.")).toBeTruthy();
+  expect(screen.getByText("Đã gửi 1 ảnh")).toBeTruthy();
+  expect(screen.queryByText("tour.png")).toBeNull();
+  const req = sentTo("POST /api/trips/t1/messages/picture")[0];
+  expect(req.headers.get("Content-Type")).toBeNull();
+  expect(req.headers.get("X-Gemini-Key")).toBe("gk-1");
+  const form = req.body as FormData;
+  expect((form.get("image") as File).name).toBe("tour.png");
+  expect(form.get("text")).toBe("đối chiếu giúp mình");
+});
+
+it("sends a schedule picture alone with no text", async () => {
+  answers["POST /api/trips/t1/messages/picture"] = [
+    {
+      status: 201,
+      body: {
+        messages: [
+          { ...said("1", "user", "Đối chiếu ảnh này với lịch của mình."), picture: true },
+          said("2", "assistant", "Ảnh có 2 điểm, 2 điểm bạn đã có trong lịch."),
+        ],
+      },
+    },
+  ];
+  render(<TripEditor original={trip(4, ["a"])} />);
+  open();
+  await screen.findByText(/Lịch chỉ đổi khi/);
+  expect((screen.getByText("Gửi") as HTMLButtonElement).disabled).toBe(true);
+  pickPicture(photo("alone.webp", "image/webp"));
+  expect((screen.getByText("Gửi") as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(screen.getByText("Gửi"));
+  await screen.findByText("Ảnh có 2 điểm, 2 điểm bạn đã có trong lịch.");
+  const form = sentTo("POST /api/trips/t1/messages/picture")[0].body as FormData;
+  expect((form.get("image") as File).name).toBe("alone.webp");
+  expect(form.get("text")).toBeNull();
+});
+
+it("takes a pasted picture in the text box, ignores pasted text, refuses bad files and removes the picture", async () => {
+  render(<TripEditor original={trip(4, ["a"])} />);
+  open();
+  await screen.findByText(/Lịch chỉ đổi khi/);
+
+  // Pasting text leaves the box alone.
+  fireEvent.paste(box(), { clipboardData: { files: [] } });
+  expect(screen.queryByLabelText("Bỏ ảnh")).toBeNull();
+
+  // Excel puts a picture of the cells beside their text.
+  fireEvent.paste(box(), { clipboardData: { files: [photo("cells.png")], getData: () => "08:00 Bạch Dinh" } });
+  expect(screen.queryByLabelText("Bỏ ảnh")).toBeNull();
+
+  // Wrong type and too big are refused and not taken.
+  pickPicture(photo("doc.pdf", "application/pdf"));
+  expect(screen.getByRole("alert").textContent).toContain("Chỉ nhận ảnh png, jpg hoặc webp.");
+  expect(screen.queryByLabelText("Bỏ ảnh")).toBeNull();
+
+  pickPicture(photo("huge.png", "image/png", new Uint8Array(4 * 1024 * 1024 + 1)));
+  expect(screen.getByRole("alert").textContent).toMatch(/lớn hơn 4 MB/);
+  expect(screen.queryByLabelText("Bỏ ảnh")).toBeNull();
+
+  // Pasting a valid picture takes it and clears the previous error.
+  fireEvent.paste(box(), { clipboardData: { files: [photo("clip.jpg", "image/jpeg")] } });
+  expect(screen.getByText("clip.jpg")).toBeTruthy();
+  expect(screen.queryByRole("alert")).toBeNull();
+
+  // Removing clears the preview and disables Send again.
+  fireEvent.click(screen.getByLabelText("Bỏ ảnh"));
+  expect(screen.queryByText("clip.jpg")).toBeNull();
+  expect((screen.getByText("Gửi") as HTMLButtonElement).disabled).toBe(true);
+});
+
+it("restores both text and picture when sending a picture fails", async () => {
+  answers["POST /api/trips/t1/messages/picture"] = [{ status: 503, body: { detail: "Gemini đang quá tải" } }];
+  render(<TripEditor original={trip(4, ["a"])} />);
+  open();
+  await screen.findByText(/Lịch chỉ đổi khi/);
+  pickPicture(photo("retry.png"));
+  fireEvent.change(box(), { target: { value: "xem giúp lịch này" } });
+  fireEvent.click(screen.getByText("Gửi"));
+
+  await screen.findByText("Gemini đang quá tải");
+  expect(box().value).toBe("xem giúp lịch này");
+  expect(screen.getByText("retry.png")).toBeTruthy();
+});
+
+it("never sends or loses a chosen picture during day suggestion or asking about last change", async () => {
+  answers["POST /api/trips/t1/messages"] = [
+    { body: { messages: [said("1", "user", "Gợi ý cho ngày 1"), said("2", "assistant", "Mình gợi ý:", suggested)] } },
+    { body: { messages: [said("3", "assistant", "Nên giữ")] } },
+  ];
+  answers["POST /api/trips/t1/edit"] = [
+    { body: { ...trip(5, []), advice: { verdict: "bad", reasons: ["Thêm 20 phút"], suggestion: null } } },
+  ];
+  render(<TripEditor original={trip(4, ["a"])} />);
+  open();
+  await screen.findByText(/Lịch chỉ đổi khi/);
+  pickPicture(photo("kept.png"));
+  expect(screen.getByText("kept.png")).toBeTruthy();
+
+  fireEvent.click(screen.getByText("Gợi ý cho ngày này"));
+  await screen.findByText("09:00 Bạch Dinh");
+  expect(sentTo("POST /api/trips/t1/messages/picture")).toHaveLength(0);
+  expect(sentTo("POST /api/trips/t1/messages")[0].body).toEqual({ text: "Gợi ý cho ngày 1", day: 1 });
+  expect(screen.getByText("kept.png")).toBeTruthy();
+
+  // Also test ask about last change.
+  fireEvent.click(screen.getByText("Điểm a"));
+  fireEvent.click(screen.getByText("Bỏ khỏi lịch"));
+  await screen.findByText("Đã bỏ Điểm a");
+  const card = screen.getByText("Đã bỏ Điểm a").closest("section")!;
+  fireEvent.click([...card.querySelectorAll("button")].find((button) => button.textContent === "Hỏi trợ lý")!);
+  await screen.findByText("Nên giữ");
+  expect(sentTo("POST /api/trips/t1/messages/picture")).toHaveLength(0);
+  expect(screen.getByText("kept.png")).toBeTruthy();
+});
+
+it("shows text, then proposal, then place cards with reason in one message and keeps cards after apply", async () => {
+  const savedCard = {
+    place_id: "g1",
+    name: "Gà nướng Cô Ba",
+    category: "food",
+    lat: 10.349,
+    lon: 107.09,
+    reason: "Gần Bãi Sau, hợp ăn trưa ngày 2.",
+    day: 2,
+  };
+  const replyMsg = {
+    ...said("2", "assistant", "Ảnh có 2 điểm, 1 điểm bạn đã có trong lịch.", pending),
+    places: [savedCard],
+  };
+  answers["POST /api/trips/t1/messages/picture"] = [
+    { status: 201, body: { messages: [{ ...said("1", "user", "Đối chiếu ảnh này với lịch của mình."), picture: true }, replyMsg] } },
+  ];
+  answers["POST /api/trips/t1/messages/2/apply"] = [
+    { body: { ...trip(5, ["a"]), message: { ...replyMsg, change: { ...pending, status: "applied" } } } },
+  ];
+
+  render(<TripEditor original={trip(4, ["a", "b"])} />);
+  open();
+  pickPicture(photo("both.png"));
+  fireEvent.click(screen.getByText("Gửi"));
+
+  const textNode = await screen.findByText("Ảnh có 2 điểm, 1 điểm bạn đã có trong lịch.");
+  const bubble = textNode.closest<HTMLElement>(".bubble")!;
+  const proposalNode = within(bubble).getByText("Bỏ Điểm b (ngày 1)").closest(".chat-change")!;
+  const cardsNode = within(bubble).getByText("Gà nướng Cô Ba").closest(".chat-places")!;
+  expect(textNode.compareDocumentPosition(proposalNode) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(proposalNode.compareDocumentPosition(cardsNode) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(within(bubble).getByText("Gần Bãi Sau, hợp ăn trưa ngày 2.")).toBeTruthy();
+
+  fireEvent.click(within(bubble).getByText("Áp dụng"));
+  await screen.findByText("Đã áp dụng");
+  expect(within(bubble).getByText("Gà nướng Cô Ba")).toBeTruthy();
+});
+
+it("finds an unsaved place card, updates it, then opens the add flow with the suggested day", async () => {
+  saveKeys({ serpapi: "sk-1" });
+  const start = twoDays();
+  const unsavedCard = { name: "Bánh khọt Gốc Vú Sữa", reason: "Đáng thử sáng ngày 2.", day: 2, unsaved: true as const };
+  const foundCard = {
+    place_id: "bk1",
+    name: "Bánh khọt Gốc Vú Sữa",
+    category: "food",
+    lat: 10.335,
+    lon: 107.072,
+    address: "14 Nguyễn Trường Tộ",
+    reason: "Đáng thử sáng ngày 2.",
+    day: 2,
+  };
+  let finishFind!: (answer: Reply) => void;
+  answers["GET /api/trips/t1/messages"] = [
+    { body: { messages: [{ ...said("2", "assistant", "Ảnh có 1 điểm mới."), places: [unsavedCard] }] } },
+  ];
+  answers["POST /api/trips/t1/messages/2/places/0/find"] = [new Promise<Reply>((resolve) => (finishFind = resolve))];
+  const after = structuredClone(start);
+  after.version = 5;
+  after.itinerary.days![1].activities!.push({ id: "c", title: "Bánh khọt Gốc Vú Sữa", place_id: "bk1" });
+  answers["POST /api/trips/t1/edit"] = [{ body: { ...after, advice: null } }];
+
+  render(<TripEditor original={start} />);
+  open();
+  const card = (await screen.findByText("Bánh khọt Gốc Vú Sữa")).closest("li")!;
+  expect(within(card).getByText("Chưa có trong danh sách đã lưu")).toBeTruthy();
+  expect(within(card).queryByText("Xem trên bản đồ")).toBeNull();
+  expect(within(card).queryByText(/Cách /)).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: "Tìm và thêm Bánh khọt Gốc Vú Sữa" }));
+  expect(within(card).getByText("Đang tìm…")).toBeTruthy();
+  expect((within(card).getByText("Đang tìm…") as HTMLButtonElement).disabled).toBe(true);
+
+  await act(async () =>
+    finishFind({ body: { message: { ...said("2", "assistant", "Ảnh có 1 điểm mới."), places: [foundCard] } } }),
+  );
+
+  const findReq = sentTo("POST /api/trips/t1/messages/2/places/0/find")[0];
+  expect(findReq.headers.get("X-SerpApi-Key")).toBe("sk-1");
+  // Goes straight into AddOption with the card's suggested day (2), even though nearest stop is on day 1.
+  expect(screen.getByLabelText<HTMLSelectElement>("Vào ngày").value).toBe("2");
+  expect(within(card).getByText("14 Nguyễn Trường Tộ")).toBeTruthy();
+
+  fireEvent.click(screen.getByText("Tự sắp cho hợp"));
+  await screen.findByText("Đã có trong lịch");
+  expect(sentTo("POST /api/trips/t1/edit")[0].body).toMatchObject({ op: { type: "add", day: 2, place_id: "bk1" } });
+});
+
+it("handles a missing place after find and lets the user add it by name only", async () => {
+  const start = twoDays();
+  const unsavedCard = { name: "Quán Ẩn Danh", reason: "Quán địa phương.", day: 2, unsaved: true as const };
+  const missingCard = { name: "Quán Ẩn Danh", reason: "Quán địa phương.", day: 2, missing: true as const };
+  answers["GET /api/trips/t1/messages"] = [
+    { body: { messages: [{ ...said("2", "assistant", "Ảnh có 1 điểm mới."), places: [unsavedCard] }] } },
+  ];
+  answers["POST /api/trips/t1/messages/2/places/0/find"] = [
+    { body: { message: { ...said("2", "assistant", "Ảnh có 1 điểm mới."), places: [missingCard] } } },
+  ];
+  const after = structuredClone(start);
+  after.version = 5;
+  after.itinerary.days![1].activities!.push({ id: "c", title: "Quán Ẩn Danh" });
+  answers["POST /api/trips/t1/edit"] = [{ body: { ...after, advice: null } }];
+
+  render(<TripEditor original={start} />);
+  open();
+  const card = (await screen.findByText("Quán Ẩn Danh")).closest("li")!;
+  fireEvent.click(screen.getByRole("button", { name: "Tìm và thêm Quán Ẩn Danh" }));
+
+  await within(card).findByText("Chưa tìm thấy vị trí trên bản đồ");
+  expect(screen.queryByText("Tự sắp cho hợp")).toBeNull();
+  expect(within(card).queryByText("Xem trên bản đồ")).toBeNull();
+  expect(within(card).queryByText(/Cách /)).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: "Thêm Quán Ẩn Danh bằng tên" }));
+  expect(screen.getByLabelText<HTMLSelectElement>("Vào ngày").value).toBe("2");
+  fireEvent.click(screen.getByText("Tự sắp cho hợp"));
+  await screen.findByText("Đã có trong lịch");
+  expect(sentTo("POST /api/trips/t1/edit")[0].body).toMatchObject({ op: { type: "add", day: 2, title: "Quán Ẩn Danh" } });
+  const { op } = sentTo("POST /api/trips/t1/edit")[0].body as { op: Record<string, unknown> };
+  expect(op).not.toHaveProperty("place_id");
+  expect(op).not.toHaveProperty("lat");
+  expect(op).not.toHaveProperty("lon");
+});
+
+it("shows the error in the box and keeps the card unsaved when find fails", async () => {
+  const unsavedCard = { name: "Quán Lỗi", reason: "Đáng ghé.", day: 1, unsaved: true as const };
+  answers["GET /api/trips/t1/messages"] = [
+    { body: { messages: [{ ...said("2", "assistant", "Ảnh có 1 điểm mới."), places: [unsavedCard] }] } },
+  ];
+  answers["POST /api/trips/t1/messages/2/places/0/find"] = [
+    { status: 503, body: { detail: "Chưa tra được chỗ này, thử lại sau nhé." } },
+  ];
+
+  render(<TripEditor original={trip(4, ["a"])} />);
+  open();
+  const card = (await screen.findByText("Quán Lỗi")).closest("li")!;
+  fireEvent.click(screen.getByRole("button", { name: "Tìm và thêm Quán Lỗi" }));
+
+  await screen.findByText("Chưa tra được chỗ này, thử lại sau nhé.");
+  expect(within(card).getByText("Chưa có trong danh sách đã lưu")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Tìm và thêm Quán Lỗi" })).toBeTruthy();
+  expect(screen.queryByText("Tự sắp cho hợp")).toBeNull();
+});
+
+it("explains assistant pictures and chosen place lookups on the privacy page", () => {
+  render(<PrivacyPage />);
+  expect(screen.getByText(/không lưu ảnh lịch trình bạn gửi.*khi gửi cho trợ lý/)).toBeTruthy();
+  expect(screen.getByText(/dấu hiệu khi có gửi ảnh/)).toBeTruthy();
+  expect(screen.getByText(/điểm trong ảnh bạn chọn tra thêm/)).toBeTruthy();
+});
+
+it("adds a place with a known position without its address, and does not scroll away from a looked-up card", async () => {
+  const card = { name: "Bạch Dinh", category: "sight", address: "4 Trần Phú", unsaved: true, day: 1 };
+  const found = { ...card, unsaved: undefined, lat: 10.35, lon: 107.07 };
+  answers["GET /api/trips/t1/messages"] = [{ body: { messages: [{ ...said("2", "assistant", "Đáng thêm:"), places: [card] }] } }];
+  answers["POST /api/trips/t1/messages/2/places/0/find"] = [
+    { body: { message: { ...said("2", "assistant", "Đáng thêm:"), places: [found] } } },
+  ];
+  const scrolled = vi.spyOn(Element.prototype, "scrollTo").mockImplementation(() => {});
+  render(<TripEditor original={trip(4, ["a"])} />);
+  open();
+  const find = await screen.findByRole("button", { name: "Tìm và thêm Bạch Dinh" });
+  // The scroll for the first messages comes just after they are shown.
+  await act(async () => {});
+  scrolled.mockClear();
+  fireEvent.click(find);
+  fireEvent.click(await screen.findByText("Tự sắp cho hợp"));
+  await waitFor(() => expect(sentTo("POST /api/trips/t1/edit")).toHaveLength(1));
+  expect(scrolled).not.toHaveBeenCalled();
+  expect((sentTo("POST /api/trips/t1/edit")[0].body as { op: object }).op).toEqual({
+    type: "add", day: 1, title: "Bạch Dinh", category: "sight", lat: 10.35, lon: 107.07,
+  });
+  scrolled.mockRestore();
+});
+
+it("disables proposal buttons while finding an unsaved card on the message", async () => {
+  const unsavedCard = { name: "Quán Ốc Mới", reason: "Đáng thử.", day: 1, unsaved: true as const };
+  const foundCard = { place_id: "o1", name: "Quán Ốc Mới", category: "food", lat: 10.34, lon: 107.08, reason: "Đáng thử.", day: 1 };
+  const msg = { ...said("2", "assistant", "Đề xuất và gợi ý:", pending), places: [unsavedCard] };
+  let finishFind!: (answer: Reply) => void;
+  answers["GET /api/trips/t1/messages"] = [{ body: { messages: [msg] } }];
+  answers["POST /api/trips/t1/messages/2/places/0/find"] = [new Promise<Reply>((resolve) => (finishFind = resolve))];
+
+  render(<TripEditor original={trip(4, ["a", "b"])} />);
+  open();
+  const findBtn = await screen.findByRole("button", { name: "Tìm và thêm Quán Ốc Mới" });
+  const applyBtn = screen.getByRole("button", { name: "Áp dụng" }) as HTMLButtonElement;
+  const dismissBtn = screen.getByRole("button", { name: "Bỏ qua" }) as HTMLButtonElement;
+  expect(applyBtn.disabled).toBe(false);
+  expect(dismissBtn.disabled).toBe(false);
+
+  fireEvent.click(findBtn);
+  expect(applyBtn.disabled).toBe(true);
+  expect(dismissBtn.disabled).toBe(true);
+
+  await act(async () => finishFind({ body: { message: { ...msg, places: [foundCard] } } }));
+  expect(applyBtn.disabled).toBe(false);
+  expect(dismissBtn.disabled).toBe(false);
 });
