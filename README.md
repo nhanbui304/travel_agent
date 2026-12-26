@@ -84,7 +84,7 @@ For unlimited plans and questions, enter your own [Gemini](https://aistudio.goog
 | Part | Built with |
 |---|---|
 | Web (`web/`) | Next.js 16, React 19, MapLibre GL with OpenFreeMap tiles, dnd-kit |
-| API (`src/travel_agent/`) | Python, FastAPI, LangGraph |
+| API (`src/travel_agent/`) | Python, FastAPI |
 | Data and sign-in | Supabase (Postgres, Google OAuth, Realtime) |
 | AI | Gemini through an OpenAI-compatible API, with a fallback model |
 | Data sources | Tavily (travel articles), SerpAPI (Google Maps, Hotels and Flights), Overture Maps and OpenStreetMap (positions of places in Việt Nam, kept in the app), OpenRouteService (routes), Open-Meteo (weather), ExchangeRate-API (exchange rates) |
