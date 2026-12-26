@@ -48,12 +48,12 @@ it("leaves out what is in the plan, not another shop of that name, and says how 
     itinerary: { days: [{ day_number: 1, activities: [{ title: "Đi chợ", location: "Chợ Tuy Hòa", lat: 13.09, lon: 109.31 }] }] },
   });
   const spots = readNearby(
-    [poi("supermarket", "Xa hơn", 109.5, 13.09), poi("marketplace", "Chợ Tuy Hòa", 109.3101, 13.0901), poi("marketplace", "Chợ Tuy Hòa", 109.35, 13.09)],
+    [poi("supermarket", "WinMart xa", 109.5, 13.09), poi("marketplace", "Chợ Tuy Hòa", 109.3101, 13.0901), poi("marketplace", "Chợ Tuy Hòa", 109.35, 13.09)],
     ["market"],
     VIEW,
   );
   const beside = besideTrip(spots, trip, []);
-  expect(beside.map(({ name, lon }) => [name, lon])).toEqual([["Chợ Tuy Hòa", 109.35], ["Xa hơn", 109.5]]);
+  expect(beside.map(({ name, lon }) => [name, lon])).toEqual([["Chợ Tuy Hòa", 109.35], ["WinMart xa", 109.5]]);
   expect(beside[0].beside).toMatchObject({ name: "Chợ Tuy Hòa", day: 1 });
   expect(beside[0].beside!.km).toBeCloseTo(4.3, 0);
 });
@@ -65,4 +65,10 @@ it("counts a museum among the sights for both kinds", () => {
 
 it("searches Google Maps at the same place", () => {
   expect(searchNear("siêu thị", { lat: 13.1, lon: 109.3 }, 15)).toBe("https://www.google.com/maps/search/si%C3%AAu%20th%E1%BB%8B/@13.100000,109.300000,15z");
+});
+
+it("leaves out what the map files under the wrong kind, less strictly abroad", () => {
+  const places = [poi("museum", "Ngộ quán", 109.3, 13.1), poi("museum", "Bảo tàng Lâm Đồng", 109.4, 13.1), poi("museum", "Louvre", 109.5, 13.1)];
+  expect(readNearby(places, ["museum"], VIEW).map(({ name }) => name)).toEqual(["Bảo tàng Lâm Đồng"]);
+  expect(readNearby(places, ["museum"], VIEW, false).map(({ name }) => name)).toEqual(["Bảo tàng Lâm Đồng", "Louvre"]);
 });

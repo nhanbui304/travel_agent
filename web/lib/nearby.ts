@@ -1,4 +1,5 @@
 import type { Bounds } from "./mapCamera";
+import { isMisfiled } from "./misfiled";
 import type { NearKind, Spot } from "./spots";
 import { kmBetween, nearestStop, sameName, type Trip } from "./trip";
 
@@ -36,7 +37,7 @@ type Feature = { geometry: object; properties: Record<string, unknown> | null };
 export type Nearby = { spots: Spot[]; center: { lat: number; lon: number } };
 
 /** The places of these kinds in this part of the map, the best known of each kind first. */
-export function readNearby(features: Feature[], kinds: NearKind[], [[west, south], [east, north]]: Bounds): Spot[] {
+export function readNearby(features: Feature[], kinds: NearKind[], [[west, south], [east, north]]: Bounds, inVietnam = true): Spot[] {
   const seen = new Set<string>();
   const count: Partial<Record<NearKind, number>> = {};
   const rank = ({ properties }: Feature) => Number(properties?.rank ?? 1000);
@@ -50,6 +51,7 @@ export function readNearby(features: Feature[], kinds: NearKind[], [[west, south
       if (!(lon >= west && lon <= east && lat >= south && lat <= north)) return [];
       const called = String(properties?.["name:latin"] || properties?.name || "").trim();
       if (!called && !NAMELESS.has(sort)) return [];
+      if (isMisfiled(sort, called, inVietnam)) return [];
       const name = called || what;
       // Neighbouring tiles both have what lies on their edge.
       const once = `${name}|${lat.toFixed(3)}|${lon.toFixed(3)}`;

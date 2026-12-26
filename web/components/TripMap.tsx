@@ -476,7 +476,7 @@ export default function TripMap(props: Props) {
     const { left, right } = aside();
     const [from, to] = [map.unproject([left, clientHeight - covered()]), map.unproject([clientWidth - right, 0])];
     onNear({
-      spots: readNearby(map.querySourceFeatures(NEAR_SOURCE, { sourceLayer: NEAR_LAYER }), near, [[from.lng, from.lat], [to.lng, to.lat]]),
+      spots: readNearby(map.querySourceFeatures(NEAR_SOURCE, { sourceLayer: NEAR_LAYER }), near, [[from.lng, from.lat], [to.lng, to.lat]], trip.money.currency === "VND"),
       center: { lat: (from.lat + to.lat) / 2, lon: (from.lng + to.lng) / 2 },
     });
   });
