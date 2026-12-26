@@ -358,6 +358,14 @@ def test_calendar_file(client):
 	assert client.post("/api/plan/ics", json={"request": {}, "itinerary": {"days": 3}}).status_code == 422
 
 
+def test_events_for_google_calendar(client):
+	answer = client.post("/api/plan/calendar", json=far_apart()).json()
+	assert answer["name"].endswith("21/12/2026") and answer["start"] == "2026-12-21"
+	assert len(answer["events"]) == 4
+	assert answer["events"][0]["start"] == {"dateTime": "2026-12-21T08:00:00", "timeZone": "Asia/Ho_Chi_Minh"}
+	assert client.post("/api/plan/calendar", json={"request": {}, "itinerary": {"days": 3}}).status_code == 422
+
+
 def test_running_late_is_shown_first_and_applied_as_an_edit(client):
 	sent = body({}, stops=3)
 	sent.pop("op")

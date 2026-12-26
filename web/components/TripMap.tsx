@@ -1,7 +1,7 @@
 "use client";
 
 import "maplibre-gl/dist/maplibre-gl.css";
-import type { Map as MapLibreMap, Marker, StyleSpecification } from "maplibre-gl";
+import type { Map as MapLibreMap, Marker } from "maplibre-gl";
 import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from "react";
 import { iconMarkup, type Shape } from "./icons";
 import { middleOf } from "@/lib/airports";
@@ -23,6 +23,7 @@ import {
   type Padding,
   type Pin,
 } from "@/lib/mapCamera";
+import { styleNow, useMapLook } from "@/lib/mapLook";
 import { NEAR_LAYER, NEAR_SOURCE, NEAR_ZOOM, readNearby, type Nearby } from "@/lib/nearby";
 import { pops, whoosh } from "@/lib/sound";
 import type { NearKind } from "@/lib/spots";
@@ -151,6 +152,7 @@ export default function TripMap(props: Props) {
     return isSeen({ x: x - moved - left, y }, { width: clientWidth - left - right, height: clientHeight - covered() });
   };
   const [loaded, setLoaded] = useState<Loaded | null>(null);
+  useMapLook(loaded?.map);
   const [failed, setFailed] = useState(false);
   // The day the pins on the map show now. It lags behind `selected` during a transition.
   const shownDay = useRef<DaySelection | null>(null);
@@ -232,7 +234,7 @@ export default function TripMap(props: Props) {
       const start = city();
       map = new maplibre.Map({
         container: boxRef.current,
-        style: style.default as unknown as StyleSpecification,
+        style: styleNow(style.default),
         // The whole country with both archipelagos, until the pins are known.
         ...((!start && before) || {
           bounds: start

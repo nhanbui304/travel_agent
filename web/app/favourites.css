@@ -1,11 +1,11 @@
 /* The heart, and the places saved with it on a page of their own. */
 .quiet.heart { display: inline-flex; align-items: center; justify-content: center; gap: 7px; }
-.heart[aria-pressed="true"] { border-color: var(--line); background: #fff; }
+.heart[aria-pressed="true"] { border-color: var(--line); background: var(--card); }
 .heart[aria-pressed="true"] svg { fill: var(--wrong); color: var(--wrong); }
 
 .loved { max-width: 1400px; margin-inline: auto; padding: 44px clamp(24px, 4vw, 56px) 72px; }
 .loved ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 12px; }
-.loved li { display: grid; grid-template-columns: 88px minmax(0, 1fr) auto; align-items: center; gap: 14px; padding: 10px 14px 10px 10px; border-radius: 12px; background: #fff; }
+.loved li { display: grid; grid-template-columns: 88px minmax(0, 1fr) auto; align-items: center; gap: 14px; padding: 10px 14px 10px 10px; border-radius: 12px; background: var(--card); }
 .loved strong { font: 700 1.25rem/1.15 var(--sign-font); overflow-wrap: anywhere; }
 .loved li > div { grid-column: 2; min-width: 0; }
 .loved .photo-saved { width: 88px; height: 88px; }

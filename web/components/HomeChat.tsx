@@ -25,7 +25,7 @@ export type ChatEntry = {
   cities?: CityChoice | null;
 };
 
-const SAMPLES = ["Đi Nhật 1 tuần", "Bangkok cuối tuần này"] as const;
+const SAMPLES = ["Đi Hà Giang 4 ngày", "Quy Nhơn cuối tuần này"] as const;
 const PLACE_PICKS = ["Đà Lạt", "Đà Nẵng", "Bangkok", "Tokyo"] as const;
 const DAY_PICKS = [2, 3, 4, 5, 7, 10] as const;
 

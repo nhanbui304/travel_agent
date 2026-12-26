@@ -104,7 +104,7 @@ it("flows from sentence to question to summary card and posts the expected job b
   expect(sentTo("POST /api/trip-draft")[0].headers["x-gemini-key"]).toBe("k-12345");
   expect(screen.getByTestId("country-map").getAttribute("data-to")).toBe("Đà Lạt");
   // Samples disappear once conversation began.
-  expect(screen.queryByRole("button", { name: "Đi Nhật 1 tuần" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Đi Hà Giang 4 ngày" })).toBeNull();
 
   sendChat("tuần sau, bay 9:30 về 18:15");
   await screen.findByText("Mình hiểu thế này. Mục nào chưa đúng thì bấm vào để đổi.");
@@ -323,13 +323,13 @@ it("handles city buttons with text: '' for both known and unknown cities without
 
 it("fills only the input box when a sample button is clicked", () => {
   home();
-  const sample = screen.getByRole("button", { name: "Đi Nhật 1 tuần" });
-  expect(screen.getByRole("button", { name: "Bangkok cuối tuần này" })).toBeTruthy();
+  const sample = screen.getByRole("button", { name: "Đi Hà Giang 4 ngày" });
+  expect(screen.getByRole("button", { name: "Quy Nhơn cuối tuần này" })).toBeTruthy();
   fireEvent.click(sample);
-  expect(chatInput().value).toBe("Đi Nhật 1 tuần");
+  expect(chatInput().value).toBe("Đi Hà Giang 4 ngày");
   expect(sentTo("POST /api/trip-draft")).toEqual([]);
   // Samples are still visible because nothing was sent yet.
-  expect(screen.getByRole("button", { name: "Đi Nhật 1 tuần" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Đi Hà Giang 4 ngày" })).toBeTruthy();
 });
 
 it("shows waiting dots and sends only one message at a time", async () => {

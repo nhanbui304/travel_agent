@@ -3,6 +3,7 @@ import { Barlow, Barlow_Condensed, Be_Vietnam_Pro, Lora, Nunito } from "next/fon
 import Link from "next/link";
 import { Suspense } from "react";
 import AuthButton from "@/components/AuthButton";
+import NightToggle from "@/components/NightToggle";
 import SoundToggle from "@/components/SoundToggle";
 import TextLook from "@/components/TextLook";
 import { Mark } from "@/components/icons";
@@ -50,6 +51,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             </Link>
           </nav>
           <TextLook />
+          <NightToggle />
           <SoundToggle words />
           <Suspense>
             <AuthButton />

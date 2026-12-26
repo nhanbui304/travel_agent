@@ -329,6 +329,25 @@ def download_calendar(body: TripBody) -> Response:
 	return Response(content, media_type="text/calendar; charset=utf-8")
 
 
+@router.post("/calendar")
+def calendar_events(body: TripBody) -> dict:
+	"""For Google Calendar. The browser adds them itself, so the person's Google token never comes here."""
+	from travel_agent.services.calendar_service import google_calendar
+
+	request, itinerary = parse_trip(body.request, body.itinerary)
+	try:
+		return google_calendar(
+			ensure_ids(itinerary),
+			itinerary.start_date or request.start_date,
+			request.destination,
+			request.currency,
+			request.country,
+		)
+	except (ValueError, TypeError, AttributeError, OverflowError) as error:
+		logger.warning("calendar failed on trip data: %s", type(error).__name__)
+		raise HTTPException(422, BAD_TRIP) from error
+
+
 def known_places(places: PlacesStore, itinerary: Itinerary, *more: str) -> dict[str, Place]:
 	stop_places = {a.place_id for day in itinerary.days for a in day.activities if a.place_id}
 	try:

@@ -1,5 +1,5 @@
 /* The forecast, at the bottom left of the map. */
-.weather { position: absolute; bottom: 34px; left: 12px; width: max-content; max-width: calc(100% - 200px); overflow: hidden; border-radius: 14px; background: #fff; box-shadow: var(--lift); pointer-events: auto; animation: up .4s var(--settle); }
+.weather { position: absolute; bottom: 34px; left: 12px; width: max-content; max-width: calc(100% - 200px); overflow: hidden; border-radius: 14px; background: var(--card); box-shadow: var(--lift); pointer-events: auto; animation: up .4s var(--settle); }
 .weather-head { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 36px; padding: 0 12px; border: 0; background: none; font-size: .875rem; white-space: nowrap; }
 .weather-head b { font-weight: 600; }
 .weather-head span { color: var(--soft); }
@@ -10,16 +10,16 @@
 .weather li { flex: none; }
 .weather li button { display: grid; justify-items: center; gap: 2px; width: 66px; padding: 5px 0 6px; border: 0; border-radius: 10px; background: none; font-size: .875rem; line-height: 1.25; }
 .weather li button:hover { background: var(--hover); }
-.weather [aria-pressed="true"], .weather li [aria-pressed="true"]:hover { background: #E6EEF7; }
+.weather [aria-pressed="true"], .weather li [aria-pressed="true"]:hover { background: var(--tint); }
 .weather-day { font-weight: 600; white-space: nowrap; }
-.weather [aria-pressed="true"] .weather-day { color: var(--day); }
+.weather [aria-pressed="true"] .weather-day { color: color-mix(in srgb, var(--day), #fff var(--day-light)); }
 .weather small { color: var(--soft); font-size: .75rem; font-weight: 400; }
-.sky { width: 26px; height: 26px; color: #52616D; }
-.sky.is-sun, .sky.is-fair { color: #B87503; }
-.sky.is-rain, .sky.is-storm { color: var(--sign); }
+.sky { width: 26px; height: 26px; color: var(--soft); }
+.sky.is-sun, .sky.is-fair { color: var(--sun); }
+.sky.is-rain, .sky.is-storm { color: var(--link); }
 .weather-head .sky { width: 22px; height: 22px; }
 /* One column for one day, all of them out of 100%. */
-.weather-bar { position: relative; width: 22px; height: 44px; margin-top: 3px; border-radius: 4px; background: #E3EAF0; overflow: hidden; }
+.weather-bar { position: relative; width: 22px; height: 44px; margin-top: 3px; border-radius: 4px; background: var(--fill); overflow: hidden; }
 .weather-bar span { position: absolute; right: 0; bottom: 0; left: 0; border-radius: 4px 4px 0 0; background: #3F86D0; }
 .weather li b { font-weight: 600; }
 /* As wide as the columns make it, never wider. */

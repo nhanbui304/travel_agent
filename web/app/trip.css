@@ -1,12 +1,12 @@
 /* The trip page: the map fills the screen, the day's road lies over its left side.
    On a phone held upright (the same sizes as isPhone in lib/useSheet.ts) the road is a sheet with three stops. */
-.trip { --gap: 12px; --side-w: clamp(340px, 30vw, 420px); --extras-w: clamp(270px, 21vw, 340px); --right: 0px; --side: calc(min(var(--side-w), 100vw - var(--right) - 300px) + var(--gap)); --lift: 0 0 0 1px rgb(20 32 43 / .05), 0 8px 30px rgb(20 32 43 / .16); position: fixed; inset: 0; overflow: clip }
+.trip { --gap: 12px; --side-w: clamp(340px, 30vw, 420px); --extras-w: clamp(270px, 21vw, 340px); --right: 0px; --side: calc(min(var(--side-w), 100vw - var(--right) - 300px) + var(--gap)); --lift: 0 0 0 1px rgb(var(--shadow) / .05), 0 8px 30px rgb(var(--shadow) / .16); position: fixed; inset: 0; overflow: clip }
 
 .trip:has(.extras) { --right: calc(var(--extras-w) + var(--gap)) }
 
 /* Map */
 /* z-index keeps a raised pin below the list. */
-.map { position: absolute; inset: 0; z-index: 0; background: #EDF1F0 }
+.map { position: absolute; inset: 0; z-index: 0; background: var(--map) }
 /* Coming from the light map: no flash before the first picture. */
 .map.is-above { background: var(--land); }
 /* MapLibre's own class sets position: relative, which would leave the box 0px high. */
@@ -18,12 +18,12 @@
 .map .maplibregl-ctrl-bottom-left { left: var(--side); }
 .map .maplibregl-ctrl-group { overflow: hidden; border-radius: 12px; box-shadow: var(--lift); }
 .map .maplibregl-ctrl-group button { width: 40px; height: 36px; }
-.map-near { position: absolute; top: 66px; left: 50%; min-height: 40px; padding: 4px 16px; border: 0; border-radius: 12px; background: var(--ink); box-shadow: var(--lift); color: #fff; font-size: .875rem; font-weight: 600; white-space: nowrap; transform: translateX(-50%); }
+.map-near { position: absolute; top: 66px; left: 50%; min-height: 40px; padding: 4px 16px; border: 0; border-radius: 12px; background: var(--ink); box-shadow: var(--lift); color: var(--card); font-size: .875rem; font-weight: 600; white-space: nowrap; transform: translateX(-50%); }
 .map .maplibregl-ctrl-attrib { font-size: .6875rem }
 /* Under the buttons for zooming and .map-tools. */
-.map-back { position: absolute; top: 212px; right: calc(var(--right) + 12px); z-index: 3; min-height: 40px; padding: 4px 14px; border: 0; border-radius: 12px; background: #fff; box-shadow: var(--lift); color: var(--ink); font-size: .875rem; font-weight: 600; animation: up .3s var(--settle) }
+.map-back { position: absolute; top: 212px; right: calc(var(--right) + 12px); z-index: 3; min-height: 40px; padding: 4px 14px; border: 0; border-radius: 12px; background: var(--card); box-shadow: var(--lift); color: var(--ink); font-size: .875rem; font-weight: 600; animation: up .3s var(--settle) }
 .map-back:hover { background: var(--hover); }
-.map-hint { position: absolute; top: 16px; left: 50%; z-index: 3; padding: 8px 14px; border-radius: 8px; background: var(--ink); color: #fff; font-weight: 500; white-space: nowrap; transform: translateX(-50%); }
+.map-hint { position: absolute; top: 16px; left: 50%; z-index: 3; padding: 8px 14px; border-radius: 8px; background: var(--ink); color: var(--card); font-weight: 500; white-space: nowrap; transform: translateX(-50%); }
 .map-message { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; }
 
 /* MapLibre moves .pin itself, so only what is inside may be scaled or moved. */
@@ -32,7 +32,7 @@
   --size: 32px;
   position: relative;
   margin-bottom: 7px;
-  filter: drop-shadow(0 3px 3px rgb(20 32 43 / .42));
+  filter: drop-shadow(0 3px 3px rgb(var(--shadow) / .42));
   transform-origin: bottom;
   transition: transform .35s var(--settle);
 }
@@ -55,8 +55,8 @@
   width: 168px;
   padding: 5px;
   border-radius: 10px;
-  background: #fff;
-  box-shadow: 0 10px 28px rgb(20 32 43 / .32);
+  background: var(--card);
+  box-shadow: 0 10px 28px rgb(var(--shadow) / .32);
   color: var(--ink);
   text-align: left;
   pointer-events: none;
@@ -76,10 +76,10 @@
 .pin.is-hidden, .pin.is-hidden .pin-see { visibility: hidden; }
 .pin.is-rising .plate { animation: rise .6s var(--settle) var(--wait) backwards; }
 @keyframes rise { from { opacity: 0; transform: translateY(-18px) scale(.5); } }
-.pin-new { width: 24px; height: 24px; border: 4px solid var(--ink); border-radius: 50%; background: var(--paint); box-shadow: 0 0 0 3px #fff; }
+.pin-new { width: 24px; height: 24px; border: 4px solid var(--dark); border-radius: 50%; background: var(--paint); box-shadow: 0 0 0 3px #fff; }
 
 /* Sound, lettering and the guide, like the buttons for zooming above them. */
-.map-tools { position: absolute; z-index: 2; top: 92px; right: calc(var(--right) + 12px); overflow: hidden; border-radius: 12px; background: #fff; box-shadow: var(--lift); }
+.map-tools { position: absolute; z-index: 2; top: 92px; right: calc(var(--right) + 12px); overflow: hidden; border-radius: 12px; background: var(--card); box-shadow: var(--lift); }
 .map-tools > button { display: grid; place-items: center; width: 40px; height: 36px; padding: 0; border: 0; background: none; font-size: 16px; font-weight: 600; line-height: 1; }
 .map-tools > button + button, .map-tools > .look + button { border-top: 1px solid var(--line); }
 .map-tools > button:hover { background: var(--hover); }
@@ -92,7 +92,7 @@
 .panel-edge { position: absolute; top: 30px; bottom: 30px; z-index: 4; width: 14px; cursor: col-resize; touch-action: none; }
 .panel-edge.is-left { left: calc(var(--side) - 5px); }
 .panel-edge.is-right { right: calc(var(--right) - 5px); }
-.panel-edge::before { content: ""; position: absolute; top: 50%; left: 50%; width: 5px; height: 46px; border-radius: 3px; background: #fff; box-shadow: 0 0 0 1px rgb(20 32 43 / .16), 0 2px 6px rgb(20 32 43 / .2); transform: translate(-50%, -50%); transition: height .2s var(--settle), background .15s; }
+.panel-edge::before { content: ""; position: absolute; top: 50%; left: 50%; width: 5px; height: 46px; border-radius: 3px; background: var(--card); box-shadow: 0 0 0 1px rgb(var(--shadow) / .16), 0 2px 6px rgb(var(--shadow) / .2); transform: translate(-50%, -50%); transition: height .2s var(--settle), background .15s; }
 .panel-edge:is(:hover, :active, :focus-visible)::before { height: 84px; background: var(--sign); }
 .panel-edge:focus-visible { outline: 0; box-shadow: none; }
 .panel-edge:focus-visible::before { outline: 3px solid var(--paint); outline-offset: 2px; }
@@ -112,15 +112,15 @@
 .trip-status { display: flex; flex-wrap: wrap; gap: 0 12px; font-size: .8125rem }
 .trip-status p { color: var(--soft); }
 .viewers { display: flex; gap: 4px; align-self: center; margin-left: auto; }
-.viewers li { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--ink); color: #fff; font-size: .8125rem; font-weight: 600 }
-.view-only { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 8px; padding: 8px 8px 8px 14px; border-radius: 10px; background: #E0EAF2; font-size: .875rem; line-height: 1.35 }
+.viewers li { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--ink); color: var(--card); font-size: .8125rem; font-weight: 600 }
+.view-only { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 8px; padding: 8px 8px 8px 14px; border-radius: 10px; background: var(--tint); font-size: .875rem; line-height: 1.35 }
 .view-only [role="alert"] { flex-basis: 100%; color: var(--wrong); font-weight: 500; }
 .view-only p { flex: 1 1 8rem; }
 
 /* Room around the tabs for the tip below the chosen one and for the focus ring. */
 .day-tabs { display: flex; gap: 6px; margin: 4px -6px 0; padding: 5px 6px 11px; overflow-x: auto; scrollbar-width: none; box-shadow: inset 0 -1px var(--line) }
 .day-tabs button {
-  --edge: inset 0 0 0 1.5px var(--day);
+  --edge: inset 0 0 0 1.5px color-mix(in srgb, var(--day), #fff var(--day-light));
   position: relative;
   flex: 1 0 auto;
   min-width: 62px;
@@ -129,9 +129,9 @@
   padding: 0 8px;
   border: 0;
   border-radius: 9px;
-  background: #fff;
+  background: var(--card);
   box-shadow: var(--edge);
-  color: var(--day);
+  color: color-mix(in srgb, var(--day), #fff var(--day-light));
   font: 600 1rem/1 var(--sign-font);
   white-space: nowrap;
   transition: background-color .2s, color .2s, transform .3s var(--settle);
@@ -140,9 +140,9 @@
 .day-tabs button:focus-visible { box-shadow: var(--edge), 0 0 0 2px var(--ink); outline-offset: 1px; }
 .day-tabs [aria-pressed="true"] { --edge: inset 0 0 0 2px var(--day), inset 0 0 0 3.5px #fff; background: var(--day); color: #fff; font-weight: 700; }
 .day-tabs [aria-pressed="true"]::after { width: 16px; height: 8px; }
-.day-tabs .is-over { --edge: inset 0 0 0 2px var(--ink); background: var(--paint); color: var(--ink); transform: translateY(-2px) scale(1.04); }
+.day-tabs .is-over { --edge: inset 0 0 0 2px var(--ink); background: var(--paint); color: var(--dark); transform: translateY(-2px) scale(1.04); }
 
-.trip-list { flex: 1; min-height: 0; padding: 14px 14px 80px; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-color: #C3CDD5 transparent; scrollbar-width: thin }
+.trip-list { flex: 1; min-height: 0; padding: 14px 14px 80px; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-color: var(--grip) transparent; scrollbar-width: thin }
 .trip-list:focus { outline: 0; box-shadow: none; }
 .days.is-from-right { animation: days-in .5s var(--settle); }
 .days.is-from-left { --by: -28px; animation: days-in .5s var(--settle); }
@@ -152,13 +152,13 @@
 .day + .day { margin-top: 32px }
 .day h2 { font: 700 1.3125rem/1.2 var(--sign-font); overflow-wrap: anywhere }
 .day-sum { display: flex; flex-wrap: wrap; gap: 0 12px; margin-top: 2px; color: var(--soft); font-size: .875rem }
-.day-warning, .stop-note { padding: 6px 10px; border-radius: 8px; background: #FDF0C4; font-size: .875rem }
+.day-warning, .stop-note { padding: 6px 10px; border-radius: 8px; background: var(--note); font-size: .875rem }
 .day-warning { margin-top: 10px; }
 .day-empty { margin-top: 12px; color: var(--soft); }
 /* The road is there already, with an unpainted sign where the first stop goes. */
 .day-empty.is-open { position: relative; display: flex; align-items: center; min-height: 72px; margin-top: 12px; padding-left: 44px }
 .day-empty.is-open::before { content: ""; position: absolute; top: 0; bottom: -56px; left: 10px; width: 10px; border-radius: 5px; background: repeating-linear-gradient(#fff 0 9px, transparent 9px 18px) center / 1.5px 100% no-repeat, var(--asphalt) }
-.day-empty.is-open::after { content: ""; position: absolute; left: 0; width: 30px; height: 30px; border: 2px dashed var(--day); border-radius: 7px; background: #fff }
+.day-empty.is-open::after { content: ""; position: absolute; left: 0; width: 30px; height: 30px; border: 2px dashed var(--day); border-radius: 7px; background: var(--card) }
 .road { position: relative; margin-top: 10px }
 .road::before { content: ""; position: absolute; top: 14px; bottom: 22px; left: 10px; width: 10px; border-radius: 5px; background: repeating-linear-gradient(#fff 0 9px, transparent 9px 18px) center / 1.5px 100% no-repeat, var(--asphalt) }
 .day-part { padding: 0 0 4px 50px; color: var(--soft); font-size: .8125rem; font-weight: 600 }
@@ -170,7 +170,7 @@
 .stop.is-dragging { opacity: .3; }
 .stop-card { position: relative; padding: 9px 10px; border-radius: 12px; transition: background .15s }
 .stop.is-hot > .stop-card, .stop-card:hover { background: var(--hover) }
-.stop.is-open > .stop-card { background: #fff; box-shadow: 0 0 0 1px var(--line), 0 6px 20px rgb(20 32 43 / .1) }
+.stop.is-open > .stop-card { background: var(--card); box-shadow: 0 0 0 1px var(--line), 0 6px 20px rgb(var(--shadow) / .1) }
 .stop-head { display: flex; align-items: start; gap: 6px }
 .stop-head time { flex: none; min-width: 40px; padding-top: 2px; color: var(--soft); font: 600 1rem/1.2 var(--sign-font) }
 .stop-head h3 { flex: 1; min-width: 0; font: inherit; }
@@ -180,9 +180,9 @@
 /* The whole card opens the stop. What else can be pressed in it lies above this. */
 .stop-name::after { content: ""; position: absolute; inset: 0; border-radius: 12px; }
 .stop-name:focus-visible { outline: 0; box-shadow: none; }
-.stop-name:focus-visible::after { outline: 3px solid var(--sign); outline-offset: 1px; }
+.stop-name:focus-visible::after { outline: 3px solid var(--link); outline-offset: 1px; }
 .stop-tools { position: relative; z-index: 1; display: flex; flex: none; margin: -6px -6px -6px 0 }
-.stop-tools button { display: grid; place-items: center; width: 30px; height: 36px; padding: 0; border: 0; border-radius: 8px; background: none; color: #7A8894 }
+.stop-tools button { display: grid; place-items: center; width: 30px; height: 36px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--faint) }
 .stop-tools button:hover:enabled { background: var(--hover); color: var(--ink); }
 .stop-tools .grip { cursor: grab; touch-action: none; }
 
@@ -212,7 +212,7 @@
 .drop-before::before, .drop-after::after { content: ""; position: absolute; right: 0; left: 0; z-index: 2; height: 8px; border-radius: 2px; background: var(--paint); outline: 1.5px solid var(--ink); }
 .drop-before::before { top: -4px; }
 .drop-after::after { bottom: -4px; }
-.ghost { display: flex; align-items: center; gap: 14px; width: min(360px, 100%); margin-left: auto; padding: 12px 16px; border-radius: 12px; background: #fff; box-shadow: 0 20px 44px rgb(20 32 43 / .34); font: 700 1.4375rem/1.12 var(--sign-font); cursor: grabbing; transform: rotate(1.5deg); }
+.ghost { display: flex; align-items: center; gap: 14px; width: min(360px, 100%); margin-left: auto; padding: 12px 16px; border-radius: 12px; background: var(--card); box-shadow: 0 20px 44px rgb(var(--shadow) / .34); font: 700 1.4375rem/1.12 var(--sign-font); cursor: grabbing; transform: rotate(1.5deg); }
 .ghost .plate { --size: 32px; }
 /* Out of the way of the tab it is held over. */
 .ghost.is-low { transform: translate(50%, 52px) rotate(1.5deg); }
@@ -220,7 +220,7 @@
 .panel { position: relative; z-index: 1; display: grid; gap: 10px; margin-top: 10px; font-size: .875rem; overflow-wrap: anywhere }
 .panel-actions, .place { margin-top: 0; }
 .day-end { position: relative; padding: 10px 0 4px 40px }
-.arrange { flex: 1 1 100%; padding: 14px; border-radius: 12px; background: #fff; font-size: .9375rem; }
+.arrange { flex: 1 1 100%; padding: 14px; border-radius: 12px; background: var(--card); font-size: .9375rem; }
 .day-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .arrange h3 { margin-top: 12px; font: 700 1.125rem/1.25 var(--sign-font) }
 .arrange em { color: var(--soft); font-style: normal }
@@ -229,21 +229,21 @@
 .arrange li { padding-left: 54px; text-indent: -54px }
 .arrange li span { display: inline-block; width: 54px; text-indent: 0; font: 600 1.125rem/1.2 var(--sign-font); }
 /* Today, on top of the plan, where somebody in a hurry finds it. */
-.late-now { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; padding: 8px 8px 8px 14px; border-radius: 12px; background: #FFF1C9; font-size: .9375rem; line-height: 1.3; }
+.late-now { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; padding: 8px 8px 8px 14px; border-radius: 12px; background: var(--note); font-size: .9375rem; line-height: 1.3; }
 .late-now .quiet { flex: none; }
 .trip-list > .late { margin-bottom: 14px; }
 .late > label { display: grid; gap: 4px; margin-bottom: 12px; font-weight: 500; }
-.late select { width: 100%; min-width: 0; min-height: 44px; padding: 6px 10px; border: 1.5px solid var(--field); border-radius: 8px; background: #fff; color: var(--ink); font: inherit; }
+.late select { width: 100%; min-width: 0; min-height: 44px; padding: 6px 10px; border: 1.5px solid var(--field); border-radius: 8px; background: var(--card); color: var(--ink); font: inherit; }
 .late-by { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0; }
-.late-drop { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; padding: 8px 8px 8px 12px; border-radius: 10px; background: #FFF1C9; line-height: 1.35; }
+.late-drop { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; padding: 8px 8px 8px 12px; border-radius: 10px; background: var(--note); line-height: 1.35; }
 .late-drop .quiet { flex: none; }
 .late-problems { margin-top: 8px; color: var(--wrong); font-weight: 500; }
-.stop-must { color: var(--sign); font-weight: 600; }
-.add { padding: 14px; border-radius: 12px; background: #fff; }
+.stop-must { color: var(--link); font-weight: 600; }
+.add { padding: 14px; border-radius: 12px; background: var(--card); }
 .weather-source { margin-top: 18px; color: var(--soft); font-size: .8125rem }
 
 /* Other places, on the right. Shown, it takes its width from the map. */
-.extras-open { position: absolute; z-index: 2; top: 12px; right: 56px; min-height: 40px; padding: 4px 14px; border: 0; border-radius: 12px; background: #fff; box-shadow: var(--lift); font-size: .875rem; font-weight: 600 }
+.extras-open { position: absolute; z-index: 2; top: 12px; right: 56px; min-height: 40px; padding: 4px 14px; border: 0; border-radius: 12px; background: var(--card); box-shadow: var(--lift); font-size: .875rem; font-weight: 600 }
 .extras-open:hover { background: var(--hover); }
 .extras { position: absolute; inset: var(--gap) var(--gap) var(--gap) auto; z-index: 3; display: flex; flex-direction: column; width: var(--extras-w); overflow: hidden; border-radius: 18px; background: var(--sheet); box-shadow: var(--lift); animation: extras-in .4s var(--settle) }
 .extras:focus { outline: 0; }
@@ -266,40 +266,40 @@
 .option-facts { display: flex; flex-wrap: wrap; gap: 0 10px; margin-top: 1px; color: var(--soft); font-size: .8125rem; line-height: 1.4 }
 .option-facts > span { display: inline-flex; align-items: center; gap: 4px; }
 /* A round picture, or the sign of its kind where there is none. */
-.option-photo { position: relative; display: grid; place-items: center; width: 44px; height: 44px; overflow: hidden; border-radius: 50%; background: #E3EAF0; color: var(--sign); }
+.option-photo { position: relative; display: grid; place-items: center; width: 44px; height: 44px; overflow: hidden; border-radius: 50%; background: var(--fill); color: var(--link); }
 .option h3 button { padding: 0; border: 0; background: none; font: inherit; text-align: left; }
 /* The whole card opens it. What else can be pressed lies above this. */
 .option h3 button::after { content: ""; position: absolute; inset: 0; border-radius: 12px; }
 .option h3 button:focus-visible { outline: 0; box-shadow: none; }
-.option h3 button:focus-visible::after { outline: 3px solid var(--sign); outline-offset: -2px; }
+.option h3 button:focus-visible::after { outline: 3px solid var(--link); outline-offset: -2px; }
 .option-more { position: relative; z-index: 1; grid-column: 1 / -1; display: grid; gap: 8px; padding: 8px 2px 2px; font-size: .875rem; user-select: text; cursor: auto; }
 .option-more .to-map { display: none; }
-.option.is-open { background: #fff; box-shadow: 0 0 0 1px var(--line), 0 6px 20px rgb(20 32 43 / .1); }
-.extras-list { flex: 1; min-height: 0; padding-bottom: 80px; overflow-y: auto; overscroll-behavior: contain; scrollbar-color: #C3CDD5 transparent; scrollbar-width: thin; }
+.option.is-open { background: var(--card); box-shadow: 0 0 0 1px var(--line), 0 6px 20px rgb(var(--shadow) / .1); }
+.extras-list { flex: 1; min-height: 0; padding-bottom: 80px; overflow-y: auto; overscroll-behavior: contain; scrollbar-color: var(--grip) transparent; scrollbar-width: thin; }
 .extras-source { display: grid; gap: 4px; padding-top: 12px; }
 /* The day that a place from the right is held over. */
-.day:has(> .is-target) { border-radius: 8px; background: #FDF0C4; box-shadow: 0 0 0 8px #FDF0C4, 0 0 0 11px var(--paint); }
+.day:has(> .is-target) { border-radius: 8px; background: var(--note); box-shadow: 0 0 0 8px var(--note), 0 0 0 11px var(--paint); }
 .add-option label { margin-top: 18px; }
 .add-option .link { min-height: 46px; }
 
 /* What the last change did, over the map. */
-.feedback { position: absolute; z-index: 9; bottom: 34px; left: calc(var(--side) + 12px); width: min(400px, calc(100vw - var(--side) - var(--right) - 24px)); max-height: 60dvh; padding: 14px 16px; overflow-y: auto; border-radius: 14px; background: #fff; box-shadow: 0 14px 40px rgb(20 32 43 / .32); font-size: .875rem; animation: up .4s var(--settle) }
+.feedback { position: absolute; z-index: 9; bottom: 34px; left: calc(var(--side) + 12px); width: min(400px, calc(100vw - var(--side) - var(--right) - 24px)); max-height: 60dvh; padding: 14px 16px; overflow-y: auto; border-radius: 14px; background: var(--card); box-shadow: 0 14px 40px rgb(var(--shadow) / .32); font-size: .875rem; animation: up .4s var(--settle) }
 @keyframes up { from { opacity: 0; transform: translateY(16px); } }
 .feedback ul { margin-top: 6px; padding-left: 18px; list-style: disc; }
 .advice-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-weight: 600; }
 .verdict { padding: 3px 9px 4px; border-radius: 5px; background: var(--asphalt); color: #fff; font: 600 1.0625rem/1.1 var(--sign-font); }
-.is-good .verdict { background: var(--good); }
-.is-bad .verdict { background: var(--warn); }
+.is-good .verdict { background: var(--good); color: var(--card); }
+.is-bad .verdict { background: var(--warn); color: var(--card); }
 .advice-tip { margin-top: 6px; }
 .is-problem { display: flex; align-items: center; justify-content: space-between; gap: 14px; color: var(--wrong); font-weight: 500; }
 
 /* The assistant lies over the page, so opening it moves nothing. */
-.chat-open { position: absolute; z-index: 8; right: calc(var(--right) + 14px); bottom: 16px; min-height: 42px; padding: 8px 18px; border: 0; border-radius: 12px; background: var(--sign); box-shadow: 0 0 0 1.5px #fff, 0 8px 22px rgb(20 32 43 / .32); color: #fff; font-size: .9375rem; font-weight: 600 }
+.chat-open { position: absolute; z-index: 8; right: calc(var(--right) + 14px); bottom: 16px; min-height: 42px; padding: 8px 18px; border: 0; border-radius: 12px; background: var(--sign); box-shadow: 0 0 0 1.5px #fff, 0 8px 22px rgb(var(--shadow) / .32); color: #fff; font-size: .9375rem; font-weight: 600 }
 /* The ring above would hide the one for the keyboard. */
 .chat-open:focus-visible { box-shadow: 0 0 0 2px var(--ink); }
-.chat:focus { outline: 0; box-shadow: 0 18px 48px rgb(20 32 43 / .36); }
+.chat:focus { outline: 0; box-shadow: 0 18px 48px rgb(var(--shadow) / .36); }
 .chat-open:hover, .chat header { background: var(--sign-deep); }
-.chat { position: absolute; z-index: 12; right: 20px; bottom: 36px; display: flex; flex-direction: column; width: 364px; height: min(560px, calc(100dvh - 90px)); overflow: hidden; border-radius: 14px; background: #fff; box-shadow: 0 18px 48px rgb(20 32 43 / .36); transform-origin: bottom right; animation: chat-in .35s var(--settle); }
+.chat { position: absolute; z-index: 12; right: 20px; bottom: 36px; display: flex; flex-direction: column; width: 364px; height: min(560px, calc(100dvh - 90px)); overflow: hidden; border-radius: 14px; background: var(--card); box-shadow: 0 18px 48px rgb(var(--shadow) / .36); transform-origin: bottom right; animation: chat-in .35s var(--settle); }
 @keyframes chat-in { from { opacity: 0; transform: scale(.9); } }
 .chat.is-note { height: auto; }
 .chat header { display: flex; flex: none; align-items: center; justify-content: space-between; padding: 6px 6px 6px 16px; background: var(--sign); color: #fff; }
@@ -310,7 +310,7 @@
 .chat-hello { display: grid; gap: 12px; }
 .chat-hello ul { display: grid; gap: 8px; justify-items: start; }
 .chat-hello .quiet { text-align: left; white-space: normal; }
-.bubble { align-self: flex-start; max-width: 88%; padding: 9px 13px; border-radius: 12px; background: #E8EEF2; overflow-wrap: anywhere; white-space: pre-line; }
+.bubble { align-self: flex-start; max-width: 88%; padding: 9px 13px; border-radius: 12px; background: var(--fill); overflow-wrap: anywhere; white-space: pre-line; }
 .bubble.is-user { align-self: flex-end; background: var(--sign); color: #fff; }
 .bubble.is-user .place-muted { color: #DCE8F5; }
 .bubble.is-typing { display: flex; align-items: center; min-height: 42px; animation: chat-in .18s ease-out; transform-origin: 0 100%; }
@@ -326,20 +326,20 @@
 @keyframes chat-slow { from { visibility: hidden; } to { visibility: hidden; } }
 .bubble.has-places { align-self: stretch; max-width: none; }
 .chat-places { display: grid; gap: 8px; margin: 8px -5px 0; white-space: normal; }
-.chat-places .option { grid-template-columns: 72px minmax(0, 1fr); align-items: start; gap: 8px 12px; padding: 10px; background: #fff; }
+.chat-places .option { grid-template-columns: 72px minmax(0, 1fr); align-items: start; gap: 8px 12px; padding: 10px; background: var(--card); }
 .chat-places .option-photo { width: 72px; height: 72px; border-radius: 10px; }
 .chat-place-actions { display: flex; grid-column: 1 / -1; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: .875rem; }
 .chat-place-actions .quiet { min-height: 40px; padding: 4px 12px; font-size: .875rem; }
-.chat-place-actions a { display: inline-flex; align-items: center; min-height: 32px; color: var(--sign); font-weight: 500; }
+.chat-place-actions a { display: inline-flex; align-items: center; min-height: 32px; color: var(--link); font-weight: 500; }
 .chat-places h3 { padding-right: 0; }
 .chat-places .place-muted { font-size: .9375rem; }
 .chat-added { font-weight: 600; }
-.chat-change { margin-top: 8px; padding-top: 8px; border-top: 1px solid #C6D1D9; }
+.chat-change { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--grip); }
 .chat-change > ul { display: grid; gap: 6px; }
 .chat-change > ul > li { font-weight: 600; }
 .chat-change ol { margin-top: 4px; font-weight: 400; }
 .chat-form { display: flex; flex: none; align-items: end; gap: 8px; padding: 10px; border-top: 1px solid var(--line); }
-.chat-form textarea { flex: 1; min-width: 0; padding: 8px 12px; border: 1.5px solid var(--field); border-radius: 8px; background: #fff; color: var(--ink); font: inherit; line-height: 1.4; resize: none; }
+.chat-form textarea { flex: 1; min-width: 0; padding: 8px 12px; border: 1.5px solid var(--field); border-radius: 8px; background: var(--card); color: var(--ink); font: inherit; line-height: 1.4; resize: none; }
 .chat-form .solid { min-height: 44px; }
 
 @media (max-width: 359px) {
@@ -376,14 +376,14 @@
   /* In the part that the sheet leaves free. */
   .map-message { bottom: auto; height: var(--y); }
 
-  .trip-side { inset: 0; width: auto; overflow: visible; border-radius: 18px 18px 0 0; box-shadow: 0 -8px 28px rgb(20 32 43 / .24); transform: translateY(var(--y)); transition: transform .45s var(--settle); }
+  .trip-side { inset: 0; width: auto; overflow: visible; border-radius: 18px 18px 0 0; box-shadow: 0 -8px 28px rgb(var(--shadow) / .24); transform: translateY(var(--y)); transition: transform .45s var(--settle); }
   /* It fills the screen. */
   .trip[data-sheet="0"]:not([data-moving]) .trip-side { border-radius: 0; }
   .sheet-top { position: relative; display: flex; flex: none; justify-content: end; height: 32px; padding-right: 10px; }
   .sheet-top button { position: relative; display: grid; place-items: center; width: 44px; height: 36px; padding: 0; border: 0; background: none; color: var(--soft); }
   .sheet-top button:disabled { opacity: .3; }
   .sheet-top .sheet-handle { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 18px 18px 0 0; touch-action: none; }
-  .sheet-handle::before { content: ""; width: 46px; height: 5px; border-radius: 3px; background: #7E8D99; }
+  .sheet-handle::before { content: ""; width: 46px; height: 5px; border-radius: 3px; background: var(--faint); }
   /* Reaches up over the map, so a thumb finds it. */
   .sheet-handle::after { content: ""; position: absolute; inset: -18px 25% 0; }
   .sheet-handle:focus-visible { outline-offset: -4px; }
@@ -410,7 +410,7 @@
 
   /* It covers the plan here, so places are added with the button. */
   .trip:has(.extras) { --right: 0px; }
-  .extras { inset: 64px 0 0; z-index: 10; width: auto; border-radius: 18px 18px 0 0; box-shadow: 0 -8px 28px rgb(20 32 43 / .24); animation-name: up; }
+  .extras { inset: 64px 0 0; z-index: 10; width: auto; border-radius: 18px 18px 0 0; box-shadow: 0 -8px 28px rgb(var(--shadow) / .24); animation-name: up; }
   .extras .by-drag { display: none; }
   .extras header button { width: 44px; height: 44px; }
   .extras .option-actions .quiet, .option-more .quiet, .chat-place-actions :is(.quiet, a) { min-height: 44px; }
@@ -421,7 +421,7 @@
 
   /* These two ride on the edge of the sheet, where a thumb reaches them. */
   .chat-open, .kind-pick { top: -54px; right: 12px; bottom: auto; transform: translateY(var(--y)); transition: transform .45s var(--settle); }
-  .kind-pick { position: absolute; right: auto; left: 12px; z-index: 2; display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 4px 16px 4px 12px; border: 0; border-radius: 12px; background: #fff; box-shadow: var(--lift); font-size: .9375rem; font-weight: 600; }
+  .kind-pick { position: absolute; right: auto; left: 12px; z-index: 2; display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 4px 16px 4px 12px; border: 0; border-radius: 12px; background: var(--card); box-shadow: var(--lift); font-size: .9375rem; font-weight: 600; }
   .kind-pick.is-on { background: var(--sign-deep); color: #fff; }
   .chat-open { min-height: 44px; }
   /* Over the full plan the assistant stays within reach. */

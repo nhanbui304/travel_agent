@@ -89,7 +89,7 @@ it("keeps what is seldom used in the menu", () => {
   render(<TripEditor original={TRIP} />);
   fireEvent.click(screen.getByLabelText("Trang khác và tài khoản"));
   const names = within(screen.getByRole("menu")).getAllByRole("menuitem").map((item) => item.textContent);
-  expect(names).toEqual(expect.arrayContaining(["Tải lịch", "Cỡ chữ và kiểu chữ", "Bật tiếng", "Hướng dẫn"]));
+  expect(names).toEqual(expect.arrayContaining(["Tải lịch", "Giao diện và cỡ chữ", "Bật tiếng", "Hướng dẫn"]));
 });
 
 it("installs the app, or says how where the browser leaves that to the person", async () => {

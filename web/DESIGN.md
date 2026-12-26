@@ -100,6 +100,13 @@ The colors come from road signs and road surfaces.
 - **Error, warning, good** (`--wrong`, `--warn`, `--good`): always shown together with text.
 - **Hover and image placeholder** (`--hover`, `--blank`).
 
+**Light and dark.** The choice is under "Aa" (Theo máy, Sáng, Tối; the device decides until one is chosen), with a one-click button in the site heading on wider screens. `lib/look.ts` puts `data-dark` on `<html>`, `app/globals.css` holds both palettes, and `lib/mapLook.ts` repaints the map. The list at the top of this file is the light one. Signs, days and Việt Nam keep their colours in the dark; what lies around them turns to asphalt. When writing CSS:
+
+- A surface is `--card`, never `#fff`. `#fff` is only for what is painted on a sign.
+- Blue words are `--link`; `--sign` is the blue behind white words. Words in a day's colour mix in `--day-light`.
+- What is written on yellow or on a white sign is `--dark`, which never changes.
+- Text in `--card` goes on `--ink`, `--good` and `--warn`, which turn light in the dark.
+
 **The Red Is A Day Rule.** Bright red is the color of day 1. Don't use it for primary buttons, and don't put large red areas next to yellow.
 
 ## Typography
@@ -142,7 +149,7 @@ Flat is the default. Shadows are only for things that really sit on top of somet
 - **Single-message pages** (`Scene`): errors, blocked access, signed out, waiting. There is always at least one way forward.
 - **Itinerary stop** (`StopRow`): name, time, photo, then rating and price. The whole card is clickable. Drag it by the handle or move it from the menu.
 - **Other places** (`Suggestions`): a panel on the right, toggled by a button, that takes the map's place. It never opens together with the assistant. While a card is dragged to the itinerary the whole day turns yellow, and on drop `AddOption` asks whether to pick a time automatically. On phones it is a sheet over the itinerary and uses only the add button.
-- **Home chat** (`HomeChat` on the home page): one chat box first with two faint example prompts ("Đi Nhật 1 tuần", "Bangkok cuối tuần này") that only fill the input and disappear once the conversation begins. The assistant asks only for missing fields, offers city buttons when a country is too big, and renders a road-sign summary card once complete where each row (Nơi đến, Số ngày, Ngày đi, Đi bằng, Nhịp đi, and Giờ bay when known) edits in place without network calls. The manual form is folded behind "Tự điền từng ô" ("Ẩn các ô" when open) and shares one draft with the chat and card; "Gửi ảnh lịch trình" opens the tour photo form, and dropping or pasting a picture anywhere still opens it. On phones, starting the chat hides the map and shrinks the heading so the log and sticky input have room.
+- **Home chat** (`HomeChat` on the home page): one chat box first with two faint example prompts ("Đi Hà Giang 4 ngày", "Quy Nhơn cuối tuần này") that only fill the input and disappear once the conversation begins. The assistant asks only for missing fields, offers city buttons when a country is too big, and renders a road-sign summary card once complete where each row (Nơi đến, Số ngày, Ngày đi, Đi bằng, Nhịp đi, and Giờ bay when known) edits in place without network calls. The manual form is folded behind "Tự điền từng ô" ("Ẩn các ô" when open) and shares one draft with the chat and card; "Gửi ảnh lịch trình" opens the tour photo form, and dropping or pasting a picture anywhere still opens it. On phones, starting the chat hides the map and shrinks the heading so the log and sticky input have room.
 - **Pins** (`TripMap`): hovering raises the pin with its photo and name, and highlights it in the list. Hovering never moves the map.
 - **Map bounds** (`tripArea`): the map can only be dragged around the trip, plus about 80 km on each side. When no pin is in view, the "Về chuyến đi" (back to the trip) button appears. The camera always looks straight down, never tilted.
 - **Asia map** (`CountryMap`): light land `#FBFCFC`, sea `#D3E0E6`, Việt Nam `#F6C21C`, dark labels, showing Asia (India to Japan and Bali) with road-sign city markers (fewer on phones), wide-screen direction signs ("London 9.200 km", "Paris 9.200 km"), and always-labelled Quần đảo Hoàng Sa and Quần đảo Trường Sa. Choosing a known city zooms in with a red sign.

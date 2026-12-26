@@ -9,25 +9,25 @@
 .trip-head:not(:has(.day-tabs)) { padding-bottom: 4px; box-shadow: inset 0 -1.5px var(--line); }
 
 /* A flight or a room among the stops: beside the road, not a point on it. */
-.day-line { position: relative; z-index: 1; display: flex; align-items: center; gap: 9px; width: calc(100% - 40px); min-height: 40px; margin: 0 0 6px 40px; padding: 5px 10px; border: 0; border-radius: 10px; background: #E0EAF2; font-size: .875rem; font-weight: 500; text-align: left; overflow-wrap: anywhere }
-.day-line:hover { background: #D3E1EC; }
-.day-line svg { color: var(--sign); }
+.day-line { position: relative; z-index: 1; display: flex; align-items: center; gap: 9px; width: calc(100% - 40px); min-height: 40px; margin: 0 0 6px 40px; padding: 5px 10px; border: 0; border-radius: 10px; background: var(--tint); font-size: .875rem; font-weight: 500; text-align: left; overflow-wrap: anywhere }
+.day-line:hover { background: var(--tint-deep); }
+.day-line svg { color: var(--link); }
 .day-line time { flex: none; font: 600 1rem/1 var(--sign-font) }
 .day-line.is-pending { background: none; box-shadow: inset 0 0 0 1.5px var(--field); }
 .day-line small { font-size: .875rem; font-weight: 400; }
 .day-top { margin-top: 12px; }
 .day-top .day-line { width: 100%; margin-left: 0; }
 .leg + .day-line { margin-top: 4px; }
-.stop-facts .booked { position: relative; z-index: 1; min-height: 28px; padding: 0 9px; border: 0; border-radius: 6px; background: var(--good); color: #fff; font-size: .875rem; font-weight: 600; }
+.stop-facts .booked { position: relative; z-index: 1; min-height: 28px; padding: 0 9px; border: 0; border-radius: 6px; background: var(--good); color: var(--card); font-size: .875rem; font-weight: 600; }
 .stop-facts .booked::after { content: ""; position: absolute; inset: -8px -4px; }
-.stop-facts .booked.is-pending { background: #fff; box-shadow: inset 0 0 0 1.5px var(--field); color: var(--ink); }
-.stop-facts .booked.is-moved { background: #FDF0C4; box-shadow: none; color: var(--warn); }
+.stop-facts .booked.is-pending { background: var(--card); box-shadow: inset 0 0 0 1.5px var(--field); color: var(--ink); }
+.stop-facts .booked.is-moved { background: var(--note); box-shadow: none; color: var(--warn); }
 
 .trip-list { display: flex; flex-direction: column; }
 .trip-list > * { flex: none; }
 .trip-list > [hidden] { display: none; }
 .trip-list:has(> .trip-total) { padding-bottom: 0; }
-.trip-total { position: sticky; bottom: 0; z-index: 3; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 46px; margin: auto -14px 0; padding: 5px 16px; border: 0; background: #fff; box-shadow: 0 -1px var(--line); font-size: .875rem; font-weight: 500; text-align: left }
+.trip-total { position: sticky; bottom: 0; z-index: 3; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 46px; margin: auto -14px 0; padding: 5px 16px; border: 0; background: var(--card); box-shadow: 0 -1px var(--line); font-size: .875rem; font-weight: 500; text-align: left }
 .trip-list > :is(.days, .trip-order):has(+ .trip-total) { padding-bottom: 32px; }
 .trip-total:hover { background: var(--hover); }
 .trip-total b { font: 700 1.3125rem/1.1 var(--sign-font) }
@@ -35,7 +35,7 @@
 .desk { display: grid; gap: 12px; font-size: .9375rem }
 .desk > .link { justify-self: start; min-height: 32px; }
 .desk h2 { font: 700 1.3125rem/1.2 var(--sign-font); overflow-wrap: anywhere }
-.desk h2.has-day { color: var(--day); }
+.desk h2.has-day { color: color-mix(in srgb, var(--day), #fff var(--day-light)); }
 .desk h2 span { margin-left: 10px; color: var(--soft); font: 400 .9375rem/1.3 var(--font), sans-serif; }
 .desk-empty { max-width: 34ch; font: 600 1.25rem/1.3 var(--sign-font); text-wrap: balance }
 .desk section { margin-top: 10px; }
@@ -44,28 +44,28 @@
 .desk-columns { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); align-items: start; gap: 20px 24px; }
 .desk-columns > section { min-width: 0; margin-top: 0; }
 .bookings h2 { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; }
-.bookings h2 svg { color: var(--sign); }
+.bookings h2 svg { color: var(--link); }
 .desk.bookings h2 span { margin-left: 0; }
 .pack-top { display: grid; gap: 10px; max-width: 520px; }
 .pack-top .pack-road { margin-top: 0; }
 .desk-ways { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .desk-ways button { display: flex; align-items: center; justify-content: center; gap: 9px; min-height: 52px; padding: 6px 12px; border: 0; border-radius: 9px; background: var(--sign); box-shadow: inset 0 0 0 2px var(--sign), inset 0 0 0 3.5px #fff; color: #fff; font: 700 1.25rem/1.1 var(--sign-font); }
 .desk-ways button:hover { background: var(--sign-deep); box-shadow: inset 0 0 0 2px var(--sign-deep), inset 0 0 0 3.5px #fff; }
-.desk-ways .is-own { grid-column: 1 / -1; min-height: 44px; background: #fff; box-shadow: inset 0 0 0 1.5px var(--field); color: var(--ink); font: 600 .9375rem/1.2 var(--font), sans-serif; }
-.desk-ways .is-own:hover { background: #fff; box-shadow: inset 0 0 0 1.5px var(--ink); }
+.desk-ways .is-own { grid-column: 1 / -1; min-height: 44px; background: var(--card); box-shadow: inset 0 0 0 1.5px var(--field); color: var(--ink); font: 600 .9375rem/1.2 var(--font), sans-serif; }
+.desk-ways .is-own:hover { background: var(--card); box-shadow: inset 0 0 0 1.5px var(--ink); }
 
-.booking { border-radius: 12px; background: #fff; }
-.booking.is-open { box-shadow: 0 6px 20px rgb(20 32 43 / .12); }
+.booking { border-radius: 12px; background: var(--card); }
+.booking.is-open { box-shadow: 0 6px 20px rgb(var(--shadow) / .12); }
 .booking-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; width: 100%; min-height: 60px; padding: 10px 12px; border: 0; border-radius: 12px; background: none; text-align: left; }
 .booking-icon { display: grid; flex: none; place-items: center; width: 38px; height: 38px; border-radius: 8px; background: var(--sign); color: #fff; }
-.is-pending .booking-icon { background: none; box-shadow: inset 0 0 0 2px var(--field); color: var(--asphalt); }
+.is-pending .booking-icon { background: none; box-shadow: inset 0 0 0 2px var(--field); color: var(--ink-2); }
 .booking-name { display: grid; flex: 1 1 10.5rem; min-width: 0; color: var(--soft); font-size: .9375rem; line-height: 1.35; overflow-wrap: anywhere; }
 .booking-name strong { color: var(--ink); font: 700 1.125rem/1.2 var(--sign-font) }
 .booking-pending { color: var(--warn); font-weight: 600; }
 .booking-done { color: var(--good); font-weight: 600; }
 .booking-price { color: var(--ink); font-weight: 500; }
 /* A number plate, which is what a code is to read out at the desk. */
-.booking-code { flex: 0 1 auto; max-width: 100%; padding: 4px 8px 3px; border: 1.5px solid var(--ink); border-radius: 5px; background: #fff; font: 700 1.1875rem/1.1 var(--sign-font); letter-spacing: .04em; overflow-wrap: anywhere; }
+.booking-code { flex: 0 1 auto; max-width: 100%; padding: 4px 8px 3px; border: 1.5px solid var(--ink); border-radius: 5px; background: var(--card); font: 700 1.1875rem/1.1 var(--sign-font); letter-spacing: .04em; overflow-wrap: anywhere; }
 .booking-more { display: grid; gap: 4px; padding: 0 12px 12px 62px; font-size: .9375rem; }
 .booking-more dl { display: grid; gap: 6px; margin: 0; }
 .booking-more dl:empty { display: none; }
@@ -80,7 +80,7 @@
 .booking-form h2 { font: 700 1.3125rem/1.2 var(--sign-font) }
 .kinds { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; margin: 0; padding: 0; border: 0; }
 .kinds legend { margin-bottom: 4px; padding: 0; color: var(--soft); font-size: .875rem; font-weight: 500; }
-.form .kinds label { position: relative; display: flex; align-items: center; gap: 7px; min-height: 44px; padding: 4px 12px 4px 9px; border-radius: 8px; background: #fff; box-shadow: inset 0 0 0 1.5px var(--line); color: var(--ink); font-size: .9375rem; cursor: pointer; }
+.form .kinds label { position: relative; display: flex; align-items: center; gap: 7px; min-height: 44px; padding: 4px 12px 4px 9px; border-radius: 8px; background: var(--card); box-shadow: inset 0 0 0 1.5px var(--line); color: var(--ink); font-size: .9375rem; cursor: pointer; }
 .form .kinds input { position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; opacity: 0; }
 .form .kinds label:hover { box-shadow: inset 0 0 0 1.5px var(--ink); }
 .form .kinds label:has(:checked) { background: var(--sign); box-shadow: none; color: #fff; }
@@ -89,21 +89,21 @@
 .form .check input { width: 20px; height: 20px; }
 
 .choices { display: flex; flex-wrap: wrap; gap: 6px; }
-.choices button { min-height: 40px; padding: 4px 12px; border: 0; border-radius: 8px; background: #fff; box-shadow: inset 0 0 0 1.5px var(--line); font-size: .9375rem; font-weight: 600; }
+.choices button { min-height: 40px; padding: 4px 12px; border: 0; border-radius: 8px; background: var(--card); box-shadow: inset 0 0 0 1.5px var(--line); font-size: .9375rem; font-weight: 600; }
 .choices button:hover { box-shadow: inset 0 0 0 1.5px var(--ink); }
-.choices [aria-pressed="true"] { background: var(--ink); box-shadow: none; color: #fff; }
+.choices [aria-pressed="true"] { background: var(--ink); box-shadow: none; color: var(--card); }
 .finder .check { align-self: end; min-height: 44px; }
 .found { display: grid; gap: 10px; }
-.found > li { border-radius: 12px; background: #fff; }
+.found > li { border-radius: 12px; background: var(--card); }
 .found-title { font: 700 1.1875rem/1.2 var(--sign-font) }
 .found-price b { font: 700 1.5rem/1.15 var(--sign-font); }
 .found-price small { display: block; color: var(--soft); font-size: .875rem; }
 .stay { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 12px; padding: 10px; transition: box-shadow .2s; }
-.stay.is-hot { box-shadow: 0 0 0 2.5px var(--sign); }
+.stay.is-hot { box-shadow: 0 0 0 2.5px var(--link); }
 .stay h3 { font: 700 1.125rem/1.2 var(--sign-font); overflow-wrap: anywhere }
 .stay.is-plain { display: block; padding: 12px; }
 .stay h4 { margin: 0; font: 700 1.125rem/1.2 var(--sign-font); overflow-wrap: anywhere }
-.stay-phone { align-self: center; color: var(--sign); font-weight: 600; white-space: nowrap; }
+.stay-phone { align-self: center; color: var(--link); font-weight: 600; white-space: nowrap; }
 .open-stays { display: grid; gap: 12px; }
 .open-stays h3 { font: 700 1.375rem/1.2 var(--sign-font) }
 .open-stays > .quiet { justify-self: start; }
@@ -123,7 +123,7 @@
 .flight-end img { border-radius: 4px; }
 .flight-end > p:not(.found-price) { flex: 1 1 7rem; min-width: 0; }
 .flight-end > p > .place-muted { display: block; }
-.flight-chosen { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; padding: 10px 12px; border-radius: 8px; background: #E0EAF2; font-size: .9375rem; }
+.flight-chosen { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; padding: 10px 12px; border-radius: 8px; background: var(--tint); font-size: .9375rem; }
 
 /* Costs */
 .costs { container-type: inline-size; }
@@ -133,7 +133,7 @@
 .costs-main { font-size: 1rem; }
 .costs-main b { display: block; font: 700 2.125rem/1.1 var(--sign-font) }
 .costs-main + p { margin-top: 2px; color: var(--soft); font-size: .9375rem; }
-.people { display: flex; align-items: center; justify-self: start; border-radius: 9px; background: #fff; box-shadow: inset 0 0 0 1.5px var(--field); font-weight: 600; white-space: nowrap; }
+.people { display: flex; align-items: center; justify-self: start; border-radius: 9px; background: var(--card); box-shadow: inset 0 0 0 1.5px var(--field); font-weight: 600; white-space: nowrap; }
 .people button { width: 44px; height: 44px; border: 0; border-radius: 9px; background: none; font: 600 1.625rem/1 var(--sign-font); }
 .people button:hover:enabled { background: var(--hover); }
 .people span { min-width: 72px; text-align: center; }
@@ -146,8 +146,8 @@
 
 .cost-days { display: grid; gap: 20px; min-width: 0; }
 .cost-days > .quiet { justify-self: start; }
-.cost-table { width: 100%; border-spacing: 0; border-radius: 12px; background: #fff; box-shadow: 0 0 0 1px var(--line); font-size: 1rem; }
-.cost-table caption { padding: 0 2px 8px; color: var(--day); font: 700 1.3125rem/1.2 var(--sign-font); text-align: left; }
+.cost-table { width: 100%; border-spacing: 0; border-radius: 12px; background: var(--card); box-shadow: 0 0 0 1px var(--line); font-size: 1rem; }
+.cost-table caption { padding: 0 2px 8px; color: color-mix(in srgb, var(--day), #fff var(--day-light)); font: 700 1.3125rem/1.2 var(--sign-font); text-align: left; }
 .cost-table caption span { margin-left: 10px; color: var(--soft); font: 400 .9375rem/1.3 var(--font), sans-serif; }
 .cost-table :is(th, td) { padding: 4px 16px; font-weight: 400; text-align: left; }
 .cost-table tr > * { border-top: 1px solid var(--line); }
@@ -159,14 +159,14 @@
 .cost-table tbody .is-unknown { color: var(--warn); font-weight: 500; }
 .cost-table tbody tr:hover { background: var(--hover); }
 .cost-table tbody tr:has(.expense-form):hover { background: none; }
-.cost-table tfoot tr > * { padding-block: 11px; border-top: 2px solid var(--day); font-weight: 700; }
+.cost-table tfoot tr > * { padding-block: 11px; border-top: 2px solid color-mix(in srgb, var(--day), #fff var(--day-light)); font-weight: 700; }
 .cost-table tfoot small { display: block; color: var(--warn); font-size: .875rem; font-weight: 500; }
 .cost-what { display: flex; align-items: center; gap: 0 10px; }
 .cost-name { display: inline-flex; min-width: 0; align-items: baseline; gap: 14px; min-height: 40px; max-width: 100%; padding: 8px 0; border: 0; border-radius: 6px; background: none; text-align: left; overflow-wrap: anywhere; }
 .cost-name:hover span { text-decoration: underline; text-underline-offset: 3px; }
 .cost-name time { flex: none; min-width: 2.9em; color: var(--soft); }
-.cost-booked { flex: none; padding: 1px 8px; border-radius: 6px; background: var(--good); color: #fff; font-size: .8125rem; font-weight: 600; white-space: nowrap; }
-.cost-booked.is-pending { background: #fff; box-shadow: inset 0 0 0 1.5px var(--field); color: var(--ink); }
+.cost-booked { flex: none; padding: 1px 8px; border-radius: 6px; background: var(--good); color: var(--card); font-size: .8125rem; font-weight: 600; white-space: nowrap; }
+.cost-booked.is-pending { background: var(--card); box-shadow: inset 0 0 0 1.5px var(--field); color: var(--ink); }
 /* Beside the days where there is room, above them where there is not. */
 @container (min-width: 66rem) {
   .costs-page { grid-template-columns: minmax(0, 1fr) minmax(16rem, 19rem); gap: 40px; }
@@ -183,7 +183,7 @@
   .cost-table .cost-sum { width: 1%; }
   .cost-what { flex-wrap: wrap; padding-bottom: 2px; }
 }
-.expense-form { padding: 14px; border-radius: 12px; background: #fff; }
+.expense-form { padding: 14px; border-radius: 12px; background: var(--card); }
 
 /* Packing list */
 .packing h2:focus { outline: 0; }
@@ -192,19 +192,19 @@
 .pack-road span { display: block; height: 100%; border-radius: 7px; background: repeating-linear-gradient(90deg, #fff 0 14px, transparent 14px 28px) left / 100% 2.500px no-repeat, var(--asphalt); transition: width .4s var(--settle); }
 .packing h3 { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font: 700 1.1875rem/1.2 var(--sign-font); overflow-wrap: anywhere }
 .packing h3 span { flex: none; color: var(--soft); font-weight: 600; font-size: 1.1875rem; }
-.desk .pack-list { gap: 0; padding: 4px 0; border-radius: 12px; background: #fff; }
+.desk .pack-list { gap: 0; padding: 4px 0; border-radius: 12px; background: var(--card); }
 .pack-list:empty { display: none; }
 .pack-list li { display: flex; align-items: center; }
 .pack-list label { display: flex; flex: 1; align-items: center; gap: 12px; min-width: 0; min-height: 44px; padding: 6px 0 6px 14px; font-size: 1rem; line-height: 1.35; overflow-wrap: anywhere; cursor: pointer; }
-.pack-list input { flex: none; width: 21px; height: 21px; accent-color: var(--sign); }
+.pack-list input { flex: none; width: 21px; height: 21px; accent-color: var(--link); }
 .pack-list .is-done { color: var(--soft); text-decoration: line-through; text-decoration-thickness: 1.5px; }
 .pack-list button { display: grid; flex: none; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 8px; background: none; color: var(--soft); }
 .pack-list button svg { width: 13px; height: 13px; }
 .pack-list button:hover { background: var(--hover); color: var(--ink); }
 .pack-add { display: flex; gap: 8px; margin-top: 8px; }
 .pack-add input { flex: 1; min-width: 0; min-height: 44px; padding: 0 14px; border: 1.5px dashed var(--field); border-radius: 9px; background: none; font-size: 1rem; }
-.pack-add input:focus { border-style: solid; background: #fff; }
-.pack-undo { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 10px 14px; border-radius: 9px; background: #E0EAF2; font-size: .9375rem; }
+.pack-add input:focus { border-style: solid; background: var(--card); }
+.pack-undo { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 10px 14px; border-radius: 9px; background: var(--tint); font-size: .9375rem; }
 
 /* Free questions that are left */
 .chat-left { display: flex; flex: none; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; padding: 8px 14px; border-top: 1px solid var(--line); color: var(--soft); font-size: .875rem; }
@@ -212,10 +212,10 @@
 
 /* Rooms on the map. White, because the coloured signs are the stops. */
 /* Not relative: that takes the place of the map's own "absolute", and each sign then stands lower than the one before. */
-.pin-side { position: absolute; display: flex; flex-direction: column; align-items: center; padding: 0 0 7px; border: 0; background: none; color: var(--ink); filter: drop-shadow(0 2px 3px rgb(20 32 43 / .4)); }
+.pin-side { position: absolute; display: flex; flex-direction: column; align-items: center; padding: 0 0 7px; border: 0; background: none; color: var(--dark); filter: drop-shadow(0 2px 3px rgb(var(--shadow) / .4)); }
 .pin-side::after { content: ""; position: absolute; bottom: 1px; left: 50%; width: 12px; height: 7px; background: #fff; clip-path: polygon(0 0, 100% 0, 50% 100%); transform: translateX(-50%); }
 .pin-side span { display: grid; place-items: center; min-width: 32px; min-height: 28px; padding: 3px 8px; border-radius: 7px; background: #fff; font: 700 1.125rem/1 var(--sign-font); white-space: nowrap; }
-.pin-side b { position: absolute; bottom: calc(100% + 4px); width: max-content; max-width: 190px; padding: 5px 9px; border-radius: 7px; background: var(--ink); color: #fff; font: 600 1rem/1.15 var(--sign-font); opacity: 0; visibility: hidden; pointer-events: none; }
+.pin-side b { position: absolute; bottom: calc(100% + 4px); width: max-content; max-width: 190px; padding: 5px 9px; border-radius: 7px; background: var(--ink); color: var(--card); font: 600 1rem/1.15 var(--sign-font); opacity: 0; visibility: hidden; pointer-events: none; }
 .pin-side:is(.is-hot, :hover, :focus-visible) { z-index: 6; }
 .pin-side:is(.is-hot, :hover, :focus-visible) b { opacity: 1; visibility: visible; }
 .pin-side.is-hot span { background: var(--paint); }
@@ -228,10 +228,10 @@
 
 /* Which kinds of places are shown: over the map, and in the list where that covers the map. */
 .kind-filter { display: flex; gap: 2px }
-.kind-filter button { display: flex; flex: none; align-items: center; justify-content: center; gap: 6px; min-width: 36px; height: 36px; padding: 0 7px; border: 0; border-radius: 10px; background: none; color: #45535F; font-size: .8125rem; font-weight: 600; white-space: nowrap }
+.kind-filter button { display: flex; flex: none; align-items: center; justify-content: center; gap: 6px; min-width: 36px; height: 36px; padding: 0 7px; border: 0; border-radius: 10px; background: none; color: var(--ink-2); font-size: .8125rem; font-weight: 600; white-space: nowrap }
 .kind-filter button:hover { background: var(--hover); }
 .kind-filter [aria-pressed="true"], .kind-filter [aria-pressed="true"]:hover { background: var(--sign); color: #fff }
-.kind-filter.is-map { position: absolute; z-index: 2; top: 12px; left: calc(var(--side) + 12px); max-width: calc(100vw - var(--side) - var(--right) - 76px); padding: 4px; overflow-x: auto; border-radius: 14px; background: rgb(255 255 255 / .95); box-shadow: var(--lift); scrollbar-width: none }
+.kind-filter.is-map { position: absolute; z-index: 2; top: 12px; left: calc(var(--side) + 12px); max-width: calc(100vw - var(--side) - var(--right) - 76px); padding: 4px; overflow-x: auto; border-radius: 14px; background: color-mix(in srgb, var(--card) 95%, transparent); box-shadow: var(--lift); scrollbar-width: none }
 .kind-filter.is-list { display: none; flex: none; padding: 0 12px 8px; overflow-x: auto; scrollbar-width: none }
 
 .extras section + section { margin-top: 12px }
@@ -241,10 +241,10 @@
 .option-actions { position: relative; z-index: 1; display: flex; gap: 4px }
 .option .option-actions .quiet { min-height: 32px; padding: 2px 10px; border-radius: 9px; font-size: .8125rem }
 
-.kind-list { position: fixed; inset: auto; width: min(330px, calc(100vw - 16px)); max-height: calc(100dvh - 16px); margin: 0; padding: 12px; overflow-y: auto; border: 1px solid var(--line); border-radius: 16px; background: #fff; box-shadow: 0 14px 34px rgb(20 32 43 / .24); color: var(--ink); }
+.kind-list { position: fixed; inset: auto; width: min(330px, calc(100vw - 16px)); max-height: calc(100dvh - 16px); margin: 0; padding: 12px; overflow-y: auto; border: 1px solid var(--line); border-radius: 16px; background: var(--card); box-shadow: 0 14px 34px rgb(var(--shadow) / .24); color: var(--ink); }
 .kind-list fieldset { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 0; padding: 0; border: 0; }
 .kind-list legend { padding: 0 0 8px; font-weight: 600; }
-.kind-list label { position: relative; display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 4px 10px; border-radius: 10px; background: #F1F5F8; font-size: .9375rem; font-weight: 500; line-height: 1.2; }
+.kind-list label { position: relative; display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 4px 10px; border-radius: 10px; background: var(--pale); font-size: .9375rem; font-weight: 500; line-height: 1.2; }
 .kind-list label svg { flex: none; }
 .kind-list label svg:last-child:not(:first-of-type) { margin-left: auto; }
 .kind-list input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; }
@@ -260,7 +260,7 @@
   .trip[data-wide] :is(.map, .map-view, .map-tools, .map-back, .kind-filter, .panel-edge, .extras, .extras-open, .feedback:not(:has(.is-problem))) { visibility: hidden; }
   .trip[data-wide] .trip-head > * { max-width: calc(var(--side) - var(--gap) - 32px); }
   .trip[data-wide] .part-tabs { max-width: none; }
-  .trip[data-wide] .trip-list { padding: 18px 16px 84px; background: #EDF1F4; }
+  .trip[data-wide] .trip-list { padding: 18px 16px 84px; background: var(--desk); }
   .trip[data-wide] .chat-open { right: calc(var(--gap) + 18px); bottom: calc(var(--gap) + 16px); }
   .trip[data-wide] .desk { width: 100%; max-width: 1600px; font-size: 1rem; }
   /* What is over is shared out, but a lone card does not get as wide as the window. */

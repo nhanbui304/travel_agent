@@ -49,6 +49,13 @@ export const Speaker = ({ on }: { on: boolean }) => (
   </svg>
 );
 
+/** The sun when it is dark, for back to light, and the moon when it is light. */
+export const DayNight = ({ dark }: { dark: boolean }) => (
+  <svg {...line} width={20} height={20}>
+    <path d={dark ? SKIES.sun : "M20 14.500A8.500 8.500 0 0 1 9.500 4a8.500 8.500 0 1 0 10.500 10.500z"} />
+  </svg>
+);
+
 const line = { ...base, width: 22, height: 22, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinejoin: "round", strokeLinecap: "round" } as const;
 const SHAPES = {
   flight: "M10.500 13.500 3 11.200V9l7.500 1V4.500a1.500 1.500 0 0 1 3 0V10l7.500-1v2.200l-7.500 2.300v4.300l2.300 1.700v1.500L12 20l-3.800 1v-1.500l2.300-1.700z",

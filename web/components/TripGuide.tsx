@@ -1,3 +1,4 @@
+import { calendarWord } from "@/lib/googleCalendar";
 import { guideDone } from "@/lib/guide";
 import { AWAY, HALF, isPhone, type SheetStop } from "@/lib/useSheet";
 import Guide, { type GuideStop } from "./Guide";
@@ -84,8 +85,8 @@ export default function TripGuide({ sample, readOnly, onShow, onSheet, onClose }
       at: ".trip-bar",
       title: sample ? "Lưu lại rồi mang theo" : "Mang lịch đi cùng",
       text: sample
-        ? `Lưu chuyến để mở trên máy khác và rủ bạn bè cùng sửa. ${phone ? "Trong ba chấm, " : ""}“Tải lịch” đưa các điểm vào lịch trên điện thoại.`
-        : `${phone ? "Trong ba chấm, " : ""}“Tải lịch” đưa các điểm vào lịch trên điện thoại.${readOnly ? "" : " “Chia sẻ” để bạn bè cùng xem hoặc cùng sửa."}`,
+        ? `Lưu chuyến để mở trên máy khác và rủ bạn bè cùng sửa. ${phone ? "Trong ba chấm, " : ""}“${calendarWord()}” đưa các điểm vào lịch trên điện thoại.`
+        : `${phone ? "Trong ba chấm, " : ""}“${calendarWord()}” đưa các điểm vào lịch trên điện thoại.${readOnly ? "" : " “Chia sẻ” để bạn bè cùng xem hoặc cùng sửa."}`,
       arrive: plan,
     },
   ];

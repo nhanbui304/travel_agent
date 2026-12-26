@@ -1,10 +1,11 @@
 "use client";
 
 import "maplibre-gl/dist/maplibre-gl.css";
-import type { Map as MapLibreMap, Marker, StyleSpecification } from "maplibre-gl";
+import type { Map as MapLibreMap, Marker } from "maplibre-gl";
 import { useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
 import { CITIES, type City } from "@/lib/cities";
 import { keepView, MAP_WORDS, takeView } from "@/lib/mapCamera";
+import { styleNow, useMapLook } from "@/lib/mapLook";
 import { pops, whoosh } from "@/lib/sound";
 import { reducedMotion } from "@/lib/useFlash";
 import { isNarrow } from "@/lib/useSheet";
@@ -52,6 +53,7 @@ export default function CountryMap({ to, gap, own, hot, far }: Props) {
   const boxRef = useRef<HTMLDivElement>(null);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const opened = useRef(false);
+  useMapLook(loaded?.map);
 
   const camera = useEffectEvent((map: MapLibreMap) => {
     const box = map.getContainer().getBoundingClientRect();
@@ -85,7 +87,7 @@ export default function CountryMap({ to, gap, own, hot, far }: Props) {
       const before = takeView();
       map = new maplibre.Map({
         container: boxRef.current,
-        style: style.default as unknown as StyleSpecification,
+        style: styleNow(style.default),
         center: before?.center ?? [116, 17],
         zoom: before?.zoom ?? 2.8,
         interactive: false,

@@ -3,7 +3,7 @@ from datetime import date, datetime, time
 from icalendar import Calendar
 
 from travel_agent.models.itinerary import Itinerary, ItineraryActivity, ItineraryDay
-from travel_agent.services.calendar_service import generate_ics_content
+from travel_agent.services.calendar_service import generate_ics_content, google_calendar, time_zone
 from travel_agent.services.itinerary_service import (
 	needs_itinerary_cleanup,
 	parse_itinerary_text,
@@ -277,3 +277,41 @@ def test_calendar_shows_prices_in_the_money_of_the_trip():
 	content = generate_ics_content(Itinerary(days=[day]), date(2027, 1, 1), "Singapore", "SGD")
 	event = next(part for part in Calendar.from_ical(content).walk("VEVENT"))
 	assert "~5–8 SGD/người" in str(event["description"])
+
+
+def test_google_gets_the_same_events_with_the_same_marks_each_time():
+	day = ItineraryDay(1, "Bãi Sau", [
+		ItineraryActivity(1, "Hải đăng", start_time=time(8), end_time=time(9), id="a"),
+		ItineraryActivity(1, "Mua quà", id="c"),
+	])
+	trip = Itinerary(days=[day])
+	made = google_calendar(trip, date(2027, 1, 1), "Vũng Tàu", "VND", "VN")
+	assert made["name"] == "Vũng Tàu 01/01/2027"
+	whole_day, stop = made["events"]
+	assert (whole_day["start"], whole_day["end"]) == ({"date": "2027-01-01"}, {"date": "2027-01-02"})
+	assert stop["end"] == {"dateTime": "2027-01-01T09:00:00", "timeZone": "Asia/Ho_Chi_Minh"}
+	assert made == google_calendar(trip, date(2027, 1, 1), "Vũng Tàu", "VND", "VN")
+	file = Calendar.from_ical(generate_ics_content(trip, date(2027, 1, 1), "Vũng Tàu"))
+	marks = [event["extendedProperties"]["private"]["didaydido"] for event in made["events"]]
+	assert marks == [str(event["uid"]) for event in file.walk("VEVENT")]
+
+
+def test_the_clock_is_that_of_the_place():
+	def zone(country, lat=None, lon=None):
+		return time_zone(country, Itinerary(days=[ItineraryDay(1, activities=[ItineraryActivity(1, "A", lat=lat, lon=lon)])]))
+
+	assert zone("JP") == "Asia/Tokyo" and zone("??") == "Asia/Ho_Chi_Minh"
+	assert zone("ID", -6.2, 106.8) == "Asia/Jakarta" and zone("ID", -8.7, 115.2) == "Asia/Makassar"
+	assert zone("US") == "America/New_York" and zone("US", 34.05, -118.2) == "America/Los_Angeles"
+	assert zone("US", 41.9, -87.6) == "America/Chicago" and zone("US", 33.4, -112.1) == "America/Phoenix"
+	assert zone("AU", -33.9, 151.2) == "Australia/Sydney" and zone("AU", -27.5, 153.0) == "Australia/Brisbane"
+
+
+def test_every_country_has_a_zone_that_exists():
+	from zoneinfo import ZoneInfo
+
+	from travel_agent.services.calendar_service import _ZONES
+	from travel_agent.services.countries import COUNTRIES
+
+	assert set(COUNTRIES) - set(_ZONES) == {"ID", "AU", "US"}
+	assert all(ZoneInfo(zone) for zone in _ZONES.values())

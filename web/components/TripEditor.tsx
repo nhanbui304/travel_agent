@@ -21,6 +21,7 @@ import { clearDraft, readDraft, saveDraft } from "@/lib/draft";
 import { findPlace, isOption, isTab, nextPlace } from "@/lib/dragPlaces";
 import { describeEdit, dropTarget, moveLocally, sendEdit, type Advice, type EditOp } from "@/lib/edit";
 import { compactDong, dateOfDay, placeBookings, shortTotal, tripCost } from "@/lib/extras";
+import { calendarWord, googleClientId } from "@/lib/googleCalendar";
 import { downloadCalendar } from "@/lib/plan";
 import { todayOf } from "@/lib/late";
 import { saveEdit, saveUndo } from "@/lib/sharing";
@@ -56,6 +57,7 @@ import AddStop from "./AddStop";
 import AdviceCard from "./AdviceCard";
 import { ArrangeDay, ArrangeTrip } from "./Arrange";
 import Bookings, { type Desk } from "./Bookings";
+import CalendarDialog from "./CalendarDialog";
 import ChatBox from "./ChatBox";
 import Costs from "./Costs";
 import DayList from "./DayList";
@@ -222,6 +224,7 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
   const phone = usePhone();
   const sound = useSound();
   const [installing, setInstalling] = useState(false);
+  const [toCalendar, setToCalendar] = useState(false);
   const me = useMe();
   const router = useRouter();
 
@@ -453,6 +456,7 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
 
   const saveCalendar = async () => {
     setProblem(null);
+    if (googleClientId()) return setToCalendar(true);
     if (!(await downloadCalendar(data))) setProblem("Chưa tải được file lịch, thử lại nhé.");
   };
 
@@ -644,10 +648,10 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
               <button
                 type="button"
                 className="quiet on-wide"
-                title="File .ics, mở được bằng Google Calendar, Apple Calendar và Outlook"
+                title="Đưa cả chuyến vào Google Calendar, Apple Calendar hoặc Outlook"
                 onClick={saveCalendar}
               >
-                Tải lịch
+                {calendarWord()}
               </button>
               {data.access?.role === "owner" && (
                 <button type="button" className="quiet on-wide" onClick={() => setSharing(true)}>
@@ -662,9 +666,9 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
                   // There is no room for these buttons on a phone.
                   ...(phone
                     ? [
-                        { label: "Tải lịch", onSelect: saveCalendar },
+                        { label: calendarWord(), onSelect: saveCalendar },
                         ...(data.access?.role === "owner" ? [{ label: "Chia sẻ", onSelect: () => setSharing(true) }] : []),
-                        { label: "Cỡ chữ và kiểu chữ", onSelect: openLook },
+                        { label: "Giao diện và cỡ chữ", onSelect: openLook },
                         { label: sound ? "Tắt tiếng" : "Bật tiếng", onSelect: toggleSound },
                         { label: "Hướng dẫn", onSelect: showGuide },
                         ...(canInstall() ? [{ label: "Cài app vào điện thoại", onSelect: async () => setInstalling(!(await install())) }] : []),
@@ -981,6 +985,7 @@ export default function TripEditor({ original, welcome, onGone }: Props) {
           )}
         </div>
       )}
+      {toCalendar && <CalendarDialog data={data} email={me?.email} onClose={() => setToCalendar(false)} />}
       {installing && <InstallHelp onClose={() => setInstalling(false)} />}
       <div className="map-tools">
         <SoundToggle />
