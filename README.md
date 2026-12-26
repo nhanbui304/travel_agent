@@ -6,6 +6,32 @@ A web app that plans trips in Vietnam and abroad. Enter a city, or send the phot
 
 [![Itinerary page of the sample trip to Vũng Tàu](docs/images/trip.jpg)](https://didaydido.vercel.app/demo)
 
+## See it work
+
+**Write one sentence, get a trip.** The wait for the plan is cut out here.
+
+![Typing "3 days in Da Lat from next Friday, by motorbike", checking the summary and getting a day-by-day plan on a map](docs/images/plan.gif)
+
+**Drag a suggested place into a day.** The app finds a time that fits and says how much travel it adds.
+
+![Dragging a cafe from the panel on the right into day 1 of a trip](docs/images/add-place.gif)
+
+**Ask the assistant for a place that is not in the list,** then add it with one click.
+
+![Asking the assistant for a monastery and adding it to day 3](docs/images/assistant.gif)
+
+**Send the photo of a tour schedule.** The app finds the stops and moves times that are too tight.
+
+![A photo of a one-day schedule on the left, the plan with travel times and a map on the right](docs/images/tour-photo.jpg)
+
+**Add the trip to Google Calendar** as a calendar of its own, or download a file for other calendars.
+
+![The dialog that adds a trip to Google Calendar](docs/images/calendar.jpg)
+
+**Light or dark,** by hand or following the device.
+
+![The home page in light and in dark mode](docs/images/light-dark.jpg)
+
 ## Features
 
 - **Plan from a city:** choose the number of days, start date, pace and transport. It usually takes 1 to 2 minutes, and you can close the page and pick up where it left off.
@@ -23,7 +49,8 @@ A web app that plans trips in Vietnam and abroad. Enter a city, or send the phot
 - **Favourites:** save a place with a heart and it comes up again on your next trip there. Everybody sees which places in a city are loved, with a number from 3 people up and never with names.
 - **Guide:** a short drive over the trip page shows new visitors what is where. It can be started again from the menu.
 - **Sharing:** send a view-only or editable link, or invite people by email. Changes show up right away for everyone who has the trip open.
-- **Daily weather** and **`.ics` export** for Google Calendar, Apple Calendar and Outlook.
+- **Calendar:** one click puts the trip into Google Calendar as a calendar of its own, and doing it again updates it. There is an `.ics` file for Apple Calendar and Outlook.
+- **Daily weather** for the days of the trip.
 
 ### Countries
 
@@ -59,7 +86,7 @@ For unlimited plans and questions, enter your own [Gemini](https://aistudio.goog
 | Data sources | Tavily (travel articles), SerpAPI (Google Maps, Hotels and Flights), Overture Maps and OpenStreetMap (positions of places in Việt Nam, kept in the app), OpenRouteService (routes), Open-Meteo (weather), ExchangeRate-API (exchange rates) |
 | Hosting | Vercel, with the web app and API on one domain |
 
-More detail: [planning workflow](docs/workflow.md), [design decisions](docs/design.md), [design system](web/DESIGN.md).
+More detail: [planning workflow](docs/workflow.md), [design decisions](docs/design.md), [database](docs/database/README.md), [design system](web/DESIGN.md).
 
 ## Credits
 
