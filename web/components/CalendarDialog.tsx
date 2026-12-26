@@ -1,22 +1,24 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { addToGoogle, CalendarProblem, loadGoogle, type Added } from "@/lib/googleCalendar";
+import { addToGoogle, askGoogle, CalendarProblem, mayWrite, type Added } from "@/lib/googleCalendar";
 import { downloadCalendar } from "@/lib/plan";
 import type { TripData } from "@/lib/trip";
 
-/** Puts the trip into Google Calendar with one click, or hands out the file for any other calendar. */
+export const calendarProblem = (error: unknown) =>
+  error instanceof CalendarProblem ? error.message : "Chưa thêm được vào Google Lịch, thử lại nhé.";
+
+export const addedText = ({ again, name, count }: Added) =>
+  `${again ? "Đã cập nhật" : "Đã tạo"} nhóm lịch “${name}” với ${count} mục. Đổi lịch trình thì bấm Lưu lịch lần nữa để cập nhật.`;
+
+/** Puts the trip into Google Calendar, or hands out the file for any other calendar. */
 export default function CalendarDialog({ data, email, onClose }: { data: TripData; email?: string; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [busy, setBusy] = useState(false);
   const [added, setAdded] = useState<Added | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
 
-  useEffect(() => {
-    dialog.current?.showModal();
-    // A failure shows once the button is pressed.
-    loadGoogle().catch(() => {});
-  }, []);
+  useEffect(() => dialog.current?.showModal(), []);
 
   const run = async (work: () => Promise<void>) => {
     setBusy(true);
@@ -24,7 +26,7 @@ export default function CalendarDialog({ data, email, onClose }: { data: TripDat
     try {
       await work();
     } catch (error) {
-      setProblem(error instanceof CalendarProblem ? error.message : "Chưa thêm được vào Google Lịch, thử lại nhé.");
+      setProblem(calendarProblem(error));
     }
     setBusy(false);
   };
@@ -33,11 +35,12 @@ export default function CalendarDialog({ data, email, onClose }: { data: TripDat
     <dialog ref={dialog} className="share" aria-labelledby="calendar-title" onClose={onClose}>
       <h2 id="calendar-title">Đưa chuyến vào lịch</h2>
       {added ? (
-        <p role="status">
-          {added.again ? "Đã cập nhật" : "Đã tạo"} nhóm lịch “{added.name}” với {added.count} mục. Đổi lịch trình thì bấm lại nút này để cập nhật.
-        </p>
+        <p role="status">{addedText(added)}</p>
       ) : (
-        <p>App tạo một nhóm lịch riêng cho chuyến này trong Google Lịch, không xem được các lịch khác của bạn.</p>
+        <p>
+          App tạo một nhóm lịch riêng cho chuyến này trong Google Lịch, không xem được các lịch khác của bạn. Google sẽ hỏi bạn
+          cho phép, xong thì tự quay về đây.
+        </p>
       )}
       {problem && (
         <p className="share-problem" role="alert">
@@ -55,7 +58,12 @@ export default function CalendarDialog({ data, email, onClose }: { data: TripDat
               type="button"
               className="solid"
               disabled={busy}
-              onClick={() => run(async () => setAdded(await addToGoogle(data, email)))}
+              onClick={() =>
+                run(async () => {
+                  if (mayWrite()) setAdded(await addToGoogle(data));
+                  else askGoogle(data, location.pathname, email);
+                })
+              }
             >
               {busy ? "Đang thêm…" : "Thêm vào Google Lịch"}
             </button>

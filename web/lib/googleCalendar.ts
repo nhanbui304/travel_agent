@@ -10,28 +10,6 @@ const MARK = "didaydido";
 const AT_ONCE = 3;
 const TRIES = 4;
 
-type TokenAnswer = { access_token?: string; expires_in?: number | string; scope?: string; error?: string };
-type TokenClient = { requestAccessToken: () => void };
-type Google = {
-  accounts: {
-    oauth2: {
-      initTokenClient: (config: {
-        client_id: string;
-        scope: string;
-        prompt: string;
-        login_hint?: string;
-        callback: (answer: TokenAnswer) => void;
-        error_callback: (problem: { type: string }) => void;
-      }) => TokenClient;
-    };
-  };
-};
-declare global {
-  interface Window {
-    google?: Google;
-  }
-}
-
 type GoogleEvent = {
   id?: string;
   summary: string;
@@ -49,52 +27,59 @@ export const googleClientId = () => process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || 
 /** The button that leads to the calendar. Without Google it saves the file at once. */
 export const calendarWord = () => (googleClientId() ? "Lưu lịch" : "Tải lịch");
 
-let script: Promise<void> | null = null;
-/** Google's sign-in window only opens right after a click, so its script has to be there before. */
-export function loadGoogle(): Promise<void> {
-  if (window.google) return Promise.resolve();
-  script ??= new Promise((resolve, reject) => {
-    const tag = document.createElement("script");
-    tag.src = "https://accounts.google.com/gsi/client";
-    tag.onload = () => resolve();
-    tag.onerror = () => {
-      script = null;
-      tag.remove();
-      reject(new CalendarProblem("Chưa kết nối được với Google. Kiểm tra mạng rồi thử lại nhé."));
-    };
-    document.head.append(tag);
-  });
-  return script;
-}
+const WAITING = "google-calendar-trip";
+/** Where Google sends the person back to. The same address has to stand in the Google Cloud settings. */
+const RETURN_PATH = "/google-calendar";
+
+type Waiting = { state: string; trip: TripData; back: string };
+export type Arrival = { trip: TripData; back: string; problem: string | null };
 
 let held: { token: string; until: number } | null = null;
+/** The permission lasts an hour, and only in this page. */
+export const mayWrite = () => !!held && held.until > Date.now();
 
-function askToken(email?: string): Promise<string> {
-  if (held && held.until > Date.now()) return Promise.resolve(held.token);
-  return new Promise((resolve, reject) => {
-    const no = (message: string) => reject(new CalendarProblem(message));
-    window
-      .google!.accounts.oauth2.initTokenClient({
-        client_id: googleClientId()!,
-        scope: SCOPE,
-        // Asks for consent the first time only.
-        prompt: "",
-        login_hint: email,
-        callback: ({ access_token: token, expires_in: seconds, scope, error }) => {
-          if (error || !token || !scope?.split(" ").includes(SCOPE)) {
-            return no("Bạn chưa cho phép nên app chưa thêm được vào Google Lịch.");
-          }
-          held = { token, until: Date.now() + (Number(seconds) - 60) * 1000 };
-          resolve(token);
-        },
-        error_callback: ({ type }) =>
-          no(
-            type === "popup_failed_to_open"
-              ? "Trình duyệt đã chặn cửa sổ của Google. Cho phép cửa sổ bật lên rồi bấm lại nhé."
-              : "Cửa sổ của Google đã đóng trước khi xong. Bấm lại để thử lần nữa nhé.",
-          ),
-      })
-      .requestAccessToken();
+/** Leaves for Google in this same tab: browsers and ad blockers stop windows, never this. */
+export function askGoogle(trip: TripData, back: string, email?: string): void {
+  const state = crypto.randomUUID();
+  try {
+    sessionStorage.setItem(WAITING, JSON.stringify({ state, trip, back } satisfies Waiting));
+  } catch {
+    throw new CalendarProblem("Trình duyệt này không cho app nhớ chuyến khi sang Google. Bạn tải file lịch thay nhé.");
+  }
+  const ask = new URLSearchParams({
+    client_id: googleClientId()!,
+    redirect_uri: location.origin + RETURN_PATH,
+    response_type: "token",
+    scope: SCOPE,
+    state,
+    ...(email && { login_hint: email }),
+  });
+  location.assign(`https://accounts.google.com/o/oauth2/v2/auth?${ask}`);
+}
+
+let arrival: Arrival | null | undefined;
+/** What Google answered, or null when nobody was sent there from this tab. */
+export function arrive(): Arrival | null {
+  // Read once: React may ask twice, and the answer must not stay in the address.
+  if (arrival !== undefined) return arrival;
+  const answer = new URLSearchParams(location.hash.slice(1));
+  history.replaceState(null, "", location.pathname);
+  let waiting: Waiting | null = null;
+  try {
+    waiting = JSON.parse(sessionStorage.getItem(WAITING) ?? "null");
+    sessionStorage.removeItem(WAITING);
+  } catch {
+    // Then there is no trip to add.
+  }
+  // Another state means that this answer was not asked for here.
+  if (!waiting || answer.get("state") !== waiting.state) return (arrival = null);
+  const token = answer.get("access_token");
+  const allowed = token && answer.get("scope")?.split(" ").includes(SCOPE);
+  if (allowed) held = { token, until: Date.now() + (Number(answer.get("expires_in")) - 60) * 1000 };
+  return (arrival = {
+    trip: waiting.trip,
+    back: waiting.back,
+    problem: allowed ? null : "Bạn chưa cho phép nên app chưa thêm được vào Google Lịch.",
   });
 }
 
@@ -180,10 +165,9 @@ async function fewAtOnce(jobs: (() => Promise<unknown>)[]): Promise<void> {
  * Puts the trip into a Google calendar of its own. Again for the same trip it changes, adds and removes
  * its own events there; whatever the person wrote into that calendar stays.
  */
-export async function addToGoogle({ id: trip, request, itinerary }: TripData, email?: string): Promise<Added> {
-  // First, while the click still counts for opening the window.
-  if (!window.google) await loadGoogle();
-  const token = await askToken(email);
+export async function addToGoogle({ id: trip, request, itinerary }: TripData): Promise<Added> {
+  if (!held) throw new CalendarProblem("Google cần bạn cho phép lại. Bấm thêm lần nữa nhé.");
+  const { token } = held;
   const planned = await call<Planned>("POST", "/api/plan/calendar", { request, itinerary });
   if (!planned.ok) throw new CalendarProblem(planned.message);
   try {

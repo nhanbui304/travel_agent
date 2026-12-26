@@ -140,7 +140,7 @@
 .day-tabs button:focus-visible { box-shadow: var(--edge), 0 0 0 2px var(--ink); outline-offset: 1px; }
 .day-tabs [aria-pressed="true"] { --edge: inset 0 0 0 2px var(--day), inset 0 0 0 3.5px #fff; background: var(--day); color: #fff; font-weight: 700; }
 .day-tabs [aria-pressed="true"]::after { width: 16px; height: 8px; }
-.day-tabs .is-over { --edge: inset 0 0 0 2px var(--ink); background: var(--paint); color: var(--dark); transform: translateY(-2px) scale(1.04); }
+.day-tabs .is-over { --edge: inset 0 0 0 2px var(--dark); background: var(--paint); color: var(--dark); transform: translateY(-2px) scale(1.04); }
 
 .trip-list { flex: 1; min-height: 0; padding: 14px 14px 80px; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-color: var(--grip) transparent; scrollbar-width: thin }
 .trip-list:focus { outline: 0; box-shadow: none; }

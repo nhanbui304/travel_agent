@@ -70,7 +70,7 @@
 .is-big h2 { font-size: clamp(38px, 10vw, 54px); line-height: 1.02; }
 .is-big p { margin-top: 12px; font-size: 1.125rem; }
 
-.guide-board .guide-says { width: fit-content; margin: 12px 0 2px auto; padding: 8px 13px; border-radius: 12px 12px 3px; background: #fff; color: var(--ink); font-weight: 500; }
+.guide-board .guide-says { width: fit-content; margin: 12px 0 2px auto; padding: 8px 13px; border-radius: 12px 12px 3px; background: #fff; color: var(--dark); font-weight: 500; }
 .guide-says [style] { white-space: pre; animation: guide-type 1ms calc(var(--time) + .7s + var(--n) * 45ms) backwards; }
 @keyframes guide-type { from { opacity: 0; } }
 
@@ -84,7 +84,7 @@
 .is-big .guide-actions { margin-top: 24px; }
 .guide-actions > * { display: inline-flex; align-items: center; min-height: 44px; padding: 4px 16px; border: 2px solid #fff; border-radius: 9px; background: none; color: #fff; font: 600 1rem/1.2 var(--font), sans-serif; text-decoration: none; transition: background-color .15s, color .15s; }
 .guide-actions > :hover { background: #fff; color: var(--sign); }
-.guide-actions .guide-go { border-color: var(--paint); background: var(--paint); color: var(--ink); }
+.guide-actions .guide-go { border-color: var(--paint); background: var(--paint); color: var(--dark); }
 .guide-actions .guide-go:hover { border-color: #fff; background: #fff; }
 .guide-actions .guide-skip { margin-left: auto; padding: 4px 6px; border-color: transparent; font-weight: 500; text-decoration: underline; text-underline-offset: 4px; }
 .guide-actions .guide-skip:hover { background: none; color: #fff; text-decoration-thickness: 2px; }
