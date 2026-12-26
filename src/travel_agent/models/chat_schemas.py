@@ -139,6 +139,10 @@ class ChatIntent(BaseModel):
 	)
 
 
+class PlaceAnswer(BaseModel):
+	answer: str = Field(description="Câu trả lời ngắn bằng tiếng Việt cho câu hỏi về địa điểm đã có trong lịch.")
+
+
 class PlaceAdvice(BaseModel):
 	fit: Literal["good", "ok", "poor"] = Field(description="Mức độ hợp với lịch hiện tại.")
 	reason: str = Field(description="Lý do ngắn gọn bằng tiếng Việt.")

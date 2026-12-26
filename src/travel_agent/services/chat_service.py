@@ -5,19 +5,22 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, replace
 from datetime import date, time
 import logging
+import re
 from pathlib import Path
 from statistics import median
 
 from travel_agent.agents.llm import StructuredLLM, friendly_llm_error
 from travel_agent.config.settings import Settings
-from travel_agent.models.chat_schemas import ChatIntent, PlaceAdvice, PlanFill
-from travel_agent.models.itinerary import Itinerary, sanitize_price
+from travel_agent.models.chat_schemas import ChatIntent, PlaceAdvice, PlaceAnswer, PlanFill
+from travel_agent.models.itinerary import Itinerary, ItineraryActivity, sanitize_price
 from travel_agent.models.place import Place, merge_meals, normalize_name
 from travel_agent.prompts.chat_prompts import (
 	ADVICE_INSTRUCTIONS,
 	INTENT_INSTRUCTIONS,
+	PLANNED_INSTRUCTIONS,
 	build_advice_prompt,
 	build_intent_prompt,
+	build_planned_prompt,
 	trip_summary,
 )
 from travel_agent.services.countries import get_country
@@ -59,6 +62,10 @@ _FIT_LABELS = {
 	"ok": "Tạm được",
 	"poor": "Không hợp lắm",
 }
+# Map lists put these before the name of a sight, or leave them out.
+_SITE_WORDS = re.compile(r"\b(khu du lich|kdl|khu tham quan|diem tham quan|danh thang|di tich)\b")
+# Two entries of one place are this near each other. Farther away, the same name is another branch.
+_SAME_PLACE_KM = 1.0
 
 
 @dataclass
@@ -114,6 +121,34 @@ def _fits(query: str, name: str) -> bool:
 	"""Whether one has all the words of the other that say something: an article may shorten a name."""
 	asked, named = normalize_name(query).split(), normalize_name(name).split()
 	return set(core_tokens(query) or asked) <= set(named) or set(core_tokens(name) or named) <= set(asked)
+
+
+def _bare_name(name: str, city: str) -> frozenset[str]:
+	"""The words of a name without its city and what kind of site it is. All of them when nothing else is left."""
+	full = normalize_name(name)
+	bare = _SITE_WORDS.sub(" ", full)
+	if city_name := normalize_name(city):
+		bare = re.sub(rf"\b{re.escape(city_name)}\b", " ", bare)
+	return frozenset(bare.split() or full.split())
+
+
+def _planned_stop(ctx: "ChatContext", name: str, place: Place | None = None) -> ItineraryActivity | None:
+	"""The stop of the open trip that is this place, which may be written a little differently there."""
+	if ctx.itinerary is None or ctx.request is None:
+		return None
+	city = ctx.request.destination
+	wanted = _bare_name(name, city)
+	for day in ctx.itinerary.days:
+		for stop in day.activities:
+			if place is not None and place.place_id and stop.place_id == place.place_id:
+				return stop
+			if not wanted or wanted not in (_bare_name(stop.location or "", city), _bare_name(stop.title or "", city)):
+				continue
+			if place is None or None in (place.lat, place.lon, stop.lat, stop.lon):
+				return stop
+			if haversine_km((place.lat, place.lon), (stop.lat, stop.lon)) <= _SAME_PLACE_KM:
+				return stop
+	return None
 
 
 def _format_rating(place: Place) -> str:
@@ -208,7 +243,7 @@ class ChatService:
 				form_fill=intent.plan,
 			)
 		if intent.kind == "place_question":
-			result = self._handle_place_question(intent, ctx, summary)
+			result = self._handle_place_question(intent, ctx, summary, text)
 		elif intent.kind == "edit_trip":
 			if not has_open_trip:
 				result = ChatResult(reply=_NO_TRIP_EDIT_REPLY)
@@ -329,6 +364,7 @@ class ChatService:
 		intent: ChatIntent,
 		ctx: ChatContext,
 		summary: str,
+		question: str = "",
 	) -> ChatResult:
 		name = intent.place.name.strip()
 		if not name:
@@ -343,8 +379,14 @@ class ChatService:
 
 		near = _search_anchor(city, ctx)
 		# Saved places first, because each Google Maps lookup costs a credit.
+		place = match_place(name, load_catalog_places(self.places_store, city), destination=city)
+		planned = _planned_stop(ctx, name) if _same_city(city, ctx) else None
+		if planned is not None:
+			# A saved place may only have a like name, and its rating is then not that of the stop.
+			known = place if place is not None and _planned_stop(ctx, place.name, place) is planned else None
+			return self._answer_on_planned(planned, known, question, summary)
 		place = (
-			match_place(name, load_catalog_places(self.places_store, city), destination=city)
+			place
 			or self._web_lookup(name, city, intent.place.category, near, ctx)
 			or self._safe_lookup(name, city, intent.place.category, near)
 		)
@@ -353,7 +395,33 @@ class ChatService:
 				return ChatResult(reply=_MAPS_UNAVAILABLE_REPLY)
 			return ChatResult(reply=f"Mình không tìm thấy “{name}” ở {city}.")
 
+		if _same_city(city, ctx) and (planned := _planned_stop(ctx, place.name, place)):
+			return self._answer_on_planned(planned, place, question, summary)
 		return self._advise_on_place(place, ctx, summary, city=city)
+
+	def _answer_on_planned(
+		self, stop: ItineraryActivity, place: Place | None, question: str, summary: str
+	) -> ChatResult:
+		"""Say where a place is in the plan and answer the question. There is nothing to add or replace."""
+		name = stop.location or stop.title
+		rating = _format_rating(place) if place is not None else ""
+		at = f", lúc {stop.start_time:%H:%M}" if stop.start_time else ""
+		reply = f"{f'{name} {rating}'.strip()} đã có trong lịch ngày {stop.day_number}{at}."
+		if not question.strip():
+			return ChatResult(reply)
+		try:
+			answer = self.llm.run(
+				build_planned_prompt(question, " | ".join(filter(None, (name, rating))), summary),
+				PlaceAnswer,
+				step="tư vấn",
+				deadline=self.config.llm_extract_timeout,
+				instructions=PLANNED_INSTRUCTIONS,
+			).answer.strip()
+		except Exception as exc:
+			# Where it is in the plan is still worth knowing.
+			logger.warning("chat answer on a planned place failed: %s", type(exc).__name__)
+			answer = ""
+		return ChatResult(f"{reply} {answer}".strip())
 
 	def _advise_on_place(
 		self,

@@ -5,6 +5,7 @@ from travel_agent.models.chat_schemas import (
 	ChatIntent,
 	ListedPlace,
 	PlaceAdvice,
+	PlaceAnswer,
 	PlaceAsk,
 	PlanFill,
 	TourStop,
@@ -539,3 +540,72 @@ def test_advise_on_place_skips_maps_lookup_and_returns_add_place_payload():
 	assert res.payload["place"]["place_id"] == "pid-bb"
 	assert "Hải Sản Bờ Biển" in res.reply
 	assert "Hợp" in res.reply
+
+
+def _da_lat_trip(name="Thác Datanla Đà Lạt", place_id=None):
+	req = TripRequest(destination="Đà Lạt", num_days=1, start_date=date(2027, 1, 1))
+	fall = ItineraryActivity(
+		1, "Tham quan và chơi máng trượt", start_time=time(15, 30), location=name, lat=11.90118, lon=108.44884, place_id=place_id
+	)
+	return req, Itinerary(start_date=date(2027, 1, 1), days=[ItineraryDay(day_number=1, title="Ngày 1", activities=[fall])])
+
+
+def _da_lat_place(name, pid="p-new", lat=11.9035, lon=108.4500, category="sight"):
+	return Place(place_id=pid, name=name, category=category, city="Đà Lạt", lat=lat, lon=lon, rating=4.4, reviews=25800)
+
+
+def _ask_in_da_lat(asked, place, answer, trip=None):
+	store = InMemoryPlacesStore()
+	store.upsert([place])
+	llm = ScriptedLLM([ChatIntent(kind="place_question", place=PlaceAsk(name=asked, category=place.category)), answer])
+	maps = FakeMaps({asked: place})
+	req, it = trip or _da_lat_trip()
+	return _service(llm, maps, store).handle(f"{asked} có gì chơi vậy?", None, ChatContext(req, it, [])), llm, maps
+
+
+_SWAP = PlaceAdvice(fit="good", reason="Gần đó.", day=1, action="replace", time="15:30", replace_index=0)
+
+
+def test_a_place_in_the_plan_is_answered_and_not_offered_again():
+	# Regression: the fall was offered in place of itself, because the saved place has a longer name.
+	res, llm, maps = _ask_in_da_lat(
+		"thác Datanla", _da_lat_place("Khu du lịch Thác Datanla"), PlaceAnswer(answer="Có máng trượt xuyên rừng.")
+	)
+
+	assert res.payload is None
+	assert "đã có trong lịch" in res.reply and "ngày 1" in res.reply and "15:30" in res.reply
+	assert "★ 4.4 (25.8k)" in res.reply
+	assert res.reply.endswith("Có máng trượt xuyên rừng.")
+	assert "có gì chơi vậy?" in llm.calls[1]["prompt"]
+	assert maps.calls == []
+
+
+def test_a_place_in_the_plan_is_known_by_its_id_or_by_its_name_nearby():
+	trip = _da_lat_trip("Máng trượt Datanla", place_id="p-new")
+	res, _, _ = _ask_in_da_lat("thác Datanla", _da_lat_place("Thác Datanla"), PlaceAnswer(answer="Có."), trip)
+	assert res.payload is None
+
+	# What was asked for is another name of the place that is found.
+	res, _, _ = _ask_in_da_lat("Khu du lịch Thác Datanla mới", _da_lat_place("KDL Thác Datanla"), PlaceAnswer(answer="Có."))
+	assert res.payload is None
+
+
+def test_the_answer_still_says_it_is_in_the_plan_when_the_ai_fails():
+	res, _, _ = _ask_in_da_lat("thác Datanla", _da_lat_place("Thác Datanla"), RuntimeError("quota"))
+	assert res.payload is None
+	assert "đã có trong lịch" in res.reply
+
+
+def test_another_place_with_a_like_name_is_still_offered():
+	for place in (
+		_da_lat_place("Cầu kính Thác Datanla"),
+		_da_lat_place("Ga Đà Lạt"),
+		# The same name far away is another branch.
+		_da_lat_place("Thác Datanla", lat=11.99, lon=108.44),
+	):
+		asked = "chỗ đó" if place.name == "Thác Datanla" else place.name
+		store = InMemoryPlacesStore()
+		llm = ScriptedLLM([ChatIntent(kind="place_question", place=PlaceAsk(name=asked, category="sight")), _SWAP])
+		req, it = _da_lat_trip()
+		res = _service(llm, FakeMaps({asked: place}), store).handle(asked, None, ChatContext(req, it, []))
+		assert res.payload["type"] == "add_place", place.name

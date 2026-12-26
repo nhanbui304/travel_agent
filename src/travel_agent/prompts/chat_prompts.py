@@ -52,6 +52,14 @@ ADVICE_INSTRUCTIONS: list[str] = [
 ]
 
 
+PLANNED_INSTRUCTIONS: list[str] = [
+	"Trả lời câu hỏi của khách về một địa điểm đã có sẵn trong lịch, 1–3 câu tiếng Việt, đi thẳng vào điều khách hỏi.",
+	"Khách chỉ muốn ghé hoặc hỏi có nên đi thì nói ngắn ở đó có gì đáng xem, đáng làm hoặc nên thử món gì.",
+	"Không nhắc lại là địa điểm đã có trong lịch, không đề nghị thêm, thay hay dời điểm nào.",
+	"Giá vé và giờ mở cửa cụ thể thì không tự đưa số, bảo khách xem lại trước khi đi. Không khen kiểu 'dài nhất', 'lớn nhất'. Điều gì không chắc thì nói là không chắc.",
+]
+
+
 def trip_summary(request: TripRequest | None, itinerary: Itinerary | None) -> str:
 	if request is None and itinerary is None:
 		return "Chưa có lịch trình."
@@ -128,6 +136,14 @@ def build_price_estimate_prompt(
 		f"Danh sách địa điểm cần ước tính giá:\n{body}\n\n"
 		f"{price_rule(country)}\n"
 		"Trả về price_min và price_max (0/0 nếu miễn phí, null nếu không rõ) cho từng op_index."
+	)
+
+
+def build_planned_prompt(question: str, place_line: str, trip_summary_text: str) -> str:
+	return (
+		f"Địa điểm:\n{place_line}\n\n"
+		f"Lịch trình hiện tại:\n{trip_summary_text}\n\n"
+		f"Câu hỏi của khách:\n{question}"
 	)
 
 
